@@ -1,11 +1,15 @@
 from pathlib import Path
 from typing import Any
 
-from flask import Flask
+import structlog
+from flask import Flask, Response, request
 
 from jae.config import load_config
+from jae.logging import configure_logging
 
 __version__ = "0.1.0"
+
+_log = structlog.get_logger("jae.request")
 
 
 def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
@@ -14,4 +18,11 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     if config_overrides:
         app.config.update(config_overrides)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    configure_logging(str(app.config["LOG_LEVEL"]))
+
+    @app.after_request
+    def _log_request(response: Response) -> Response:
+        _log.info("request", method=request.method, path=request.path, status=response.status_code)
+        return response
+
     return app
