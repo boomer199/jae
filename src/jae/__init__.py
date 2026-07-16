@@ -20,6 +20,12 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     configure_logging(str(app.config["LOG_LEVEL"]))
 
+    from jae.extensions import db, migrate
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    from jae.core import models  # noqa: F401  (populate metadata for autogenerate)
+
     @app.after_request
     def _log_request(response: Response) -> Response:
         _log.info("request", method=request.method, path=request.path, status=response.status_code)
