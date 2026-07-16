@@ -341,7 +341,8 @@ goes in on day one.**
 > headings + **Inter** body + **JetBrains Mono** numerals. The authoritative tokens live in
 > `docs/superpowers/specs/2026-07-15-phase0-foundation-design.md` §3. The cream/terracotta
 > values below are kept for history only; everything else in this section (component library,
-> key screens, radii/spacing) still applies.
+> key screens, spacing) still applies — **except pill/capsule shapes: the 999px radius was
+> dropped on review and is never used. Tags/badges take the 8px control radius.**
 
 The target feel: **warm, editorial, calm, confident.** Anthropic's site vibe — cream paper
 backgrounds, a clay/terracotta accent, a serif display face for headings paired with a clean sans
@@ -377,7 +378,8 @@ Shape & space
 ```
 
 ### 6.2 Component library (build once, reuse)
-Buttons (primary/ghost/danger), Cards, Pills/Tags (with color), Score badge, Stat tile, Data
+Buttons (primary/ghost/danger), Cards, Tags (with color; rounded-rectangle, never
+pill/capsule-shaped), Score badge, Stat tile, Data
 table with expandable rows, Slider + intent-text control (for scoring), Toggle, Modal/confirm
 dialog, Toast, Empty state, Skeleton loader, Kanban column + card, Tag input, Diff viewer (for
 resume tailoring), Cost-confirm dialog (reusable spend gate).

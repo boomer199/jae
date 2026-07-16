@@ -62,10 +62,14 @@ Type
   Numeric/data:      JetBrains Mono, tabular-nums (scores, counts, money, times)
 
 Shape & space
-  --radius: 12px cards · 8px controls · 999px pills
+  --radius: 12px cards · 8px controls
   Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 / 48
   Motion: 150–200ms ease; prefers-reduced-motion respected
 ```
+
+**No pill shapes — ever.** Fully-rounded capsule corners (`border-radius: 999px`) are never
+used: tags, badges, counts, and buttons all take the 8px control radius. (Circular elements
+that aren't capsules — avatars, status dots — are unaffected.)
 
 Fonts are self-hosted woff2 in the repo (no CDN at runtime). Latin subsets suffice initially.
 
@@ -148,8 +152,8 @@ client/src/app/
 - The rail footer's health indicator calls `GET /api/health` through the generated client —
   the one live end-to-end path in Phase 0. If the API is unreachable, the indicator shows a
   quiet offline state (no toasts, no alarm).
-- **Base components (YAGNI-scoped):** Button (primary/ghost/danger), Card, Pill, StatTile,
-  EmptyState, Skeleton. Modal/toast/sliders/diff-viewer etc. are built with the screens that
+- **Base components (YAGNI-scoped):** Button (primary/ghost/danger), Card, Tag
+  (rounded-rectangle — never pill-shaped), StatTile, EmptyState, Skeleton. Modal/toast/sliders/diff-viewer etc. are built with the screens that
   need them.
 - Accessibility baseline from day one: visible focus states, keyboard-reachable nav,
   reduced-motion respected, AA contrast (already checked for the tokens).
