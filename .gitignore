@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+
+# Data & secrets
+*.sqlite3
+*.db
+instance/
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
