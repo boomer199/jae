@@ -1,0 +1,224 @@
+from typing import Any, Protocol
+
+from flask.views import MethodView
+from flask_jwt_extended import jwt_required
+from flask_smorest import Blueprint, abort
+
+from jae.api.schemas.settings import (
+    RoleTypePatchSchema,
+    RoleTypeSchema,
+    StageOrderSchema,
+    StagePatchSchema,
+    StageSchema,
+    TagPatchSchema,
+    TagSchema,
+    WritingSampleSchema,
+)
+from jae.core.models import RoleType, Stage, Tag, WritingSample
+from jae.core.security import current_user_id
+from jae.extensions import db
+
+blp = Blueprint("SettingsConfig", __name__, url_prefix="/api/settings", description="Config")
+
+
+class _OwnedRow(Protocol):
+    user_id: int
+
+
+def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
+    row = db.session.get(model, row_id)
+    if row is None or row.user_id != current_user_id():
+        abort(404, message="Not found.")
+    assert row is not None
+    return row
+
+
+@blp.route("/writing-samples")
+class WritingSamples(MethodView):
+    @blp.doc(operationId="listWritingSamples")
+    @blp.response(200, WritingSampleSchema(many=True))
+    @jwt_required()
+    def get(self) -> list[Any]:
+        return (
+            db.session.query(WritingSample)
+            .filter_by(user_id=current_user_id())
+            .order_by(WritingSample.id)
+            .all()
+        )
+
+    @blp.doc(operationId="createWritingSample")
+    @blp.arguments(WritingSampleSchema)
+    @blp.response(201, WritingSampleSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> WritingSample:
+        item = WritingSample(user_id=current_user_id(), **data)
+        db.session.add(item)
+        db.session.commit()
+        return item
+
+
+@blp.route("/writing-samples/<int:item_id>")
+class WritingSampleItem(MethodView):
+    @blp.doc(operationId="updateWritingSample")
+    @blp.arguments(WritingSampleSchema)
+    @blp.response(200, WritingSampleSchema)
+    @jwt_required()
+    def put(self, data: dict[str, Any], item_id: int) -> WritingSample:
+        item = _owned_or_404(WritingSample, item_id)
+        item.kind, item.title, item.body = data["kind"], data["title"], data["body"]
+        db.session.commit()
+        return item
+
+    @blp.doc(operationId="deleteWritingSample")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, item_id: int) -> None:
+        db.session.delete(_owned_or_404(WritingSample, item_id))
+        db.session.commit()
+
+
+@blp.route("/role-types")
+class RoleTypes(MethodView):
+    @blp.doc(operationId="listRoleTypes")
+    @blp.response(200, RoleTypeSchema(many=True))
+    @jwt_required()
+    def get(self) -> list[Any]:
+        return (
+            db.session.query(RoleType)
+            .filter_by(user_id=current_user_id())
+            .order_by(RoleType.id)
+            .all()
+        )
+
+    @blp.doc(operationId="createRoleType")
+    @blp.arguments(RoleTypeSchema)
+    @blp.response(201, RoleTypeSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> RoleType:
+        item = RoleType(user_id=current_user_id(), **data)
+        db.session.add(item)
+        db.session.commit()
+        return item
+
+
+@blp.route("/role-types/<int:item_id>")
+class RoleTypeItem(MethodView):
+    @blp.doc(operationId="updateRoleType")
+    @blp.arguments(RoleTypePatchSchema)
+    @blp.response(200, RoleTypeSchema)
+    @jwt_required()
+    def put(self, data: dict[str, Any], item_id: int) -> RoleType:
+        item = _owned_or_404(RoleType, item_id)
+        if "display_name" in data:
+            item.display_name = data["display_name"]
+        if "is_active" in data:
+            item.is_active = data["is_active"]
+        db.session.commit()
+        return item
+
+    @blp.doc(operationId="deleteRoleType")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, item_id: int) -> None:
+        db.session.delete(_owned_or_404(RoleType, item_id))
+        db.session.commit()
+
+
+@blp.route("/stages")
+class Stages(MethodView):
+    @blp.doc(operationId="listStages")
+    @blp.response(200, StageSchema(many=True))
+    @jwt_required()
+    def get(self) -> list[Any]:
+        return (
+            db.session.query(Stage).filter_by(user_id=current_user_id()).order_by(Stage.order).all()
+        )
+
+    @blp.doc(operationId="createStage")
+    @blp.arguments(StageSchema)
+    @blp.response(201, StageSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> Stage:
+        count = db.session.query(Stage).filter_by(user_id=current_user_id()).count()
+        item = Stage(user_id=current_user_id(), order=count, **data)
+        db.session.add(item)
+        db.session.commit()
+        return item
+
+
+@blp.route("/stages/order")
+class StageOrder(MethodView):
+    @blp.doc(operationId="reorderStages")
+    @blp.arguments(StageOrderSchema)
+    @blp.response(200, StageSchema(many=True))
+    @jwt_required()
+    def put(self, data: dict[str, Any]) -> list[Any]:
+        for index, stage_id in enumerate(data["ordered_ids"]):
+            _owned_or_404(Stage, stage_id).order = index
+        db.session.commit()
+        return (
+            db.session.query(Stage).filter_by(user_id=current_user_id()).order_by(Stage.order).all()
+        )
+
+
+@blp.route("/stages/<int:item_id>")
+class StageItem(MethodView):
+    @blp.doc(operationId="updateStage")
+    @blp.arguments(StagePatchSchema)
+    @blp.response(200, StageSchema)
+    @jwt_required()
+    def put(self, data: dict[str, Any], item_id: int) -> Stage:
+        item = _owned_or_404(Stage, item_id)
+        if "display_name" in data:
+            item.display_name = data["display_name"]
+        db.session.commit()
+        return item
+
+    @blp.doc(operationId="deleteStage")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, item_id: int) -> None:
+        db.session.delete(_owned_or_404(Stage, item_id))
+        db.session.commit()
+
+
+@blp.route("/tags")
+class Tags(MethodView):
+    @blp.doc(operationId="listTags")
+    @blp.response(200, TagSchema(many=True))
+    @jwt_required()
+    def get(self) -> list[Any]:
+        return db.session.query(Tag).filter_by(user_id=current_user_id()).order_by(Tag.id).all()
+
+    @blp.doc(operationId="createTag")
+    @blp.arguments(TagSchema)
+    @blp.response(201, TagSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> Tag:
+        item = Tag(user_id=current_user_id(), **data)
+        db.session.add(item)
+        db.session.commit()
+        return item
+
+
+@blp.route("/tags/<int:item_id>")
+class TagItem(MethodView):
+    @blp.doc(operationId="updateTag")
+    @blp.arguments(TagPatchSchema)
+    @blp.response(200, TagSchema)
+    @jwt_required()
+    def put(self, data: dict[str, Any], item_id: int) -> Tag:
+        item = _owned_or_404(Tag, item_id)
+        if "name" in data:
+            item.name = data["name"]
+        if "color" in data:
+            item.color = data["color"]
+        db.session.commit()
+        return item
+
+    @blp.doc(operationId="deleteTag")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, item_id: int) -> None:
+        db.session.delete(_owned_or_404(Tag, item_id))
+        db.session.commit()

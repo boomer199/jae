@@ -35,3 +35,55 @@ class ModelsSchema(Schema):
 
 class ModelsResultSchema(ModelsSchema):
     choices = fields.List(fields.String())
+
+
+class WritingSampleSchema(Schema):
+    id = fields.Integer(dump_only=True)
+    kind = fields.String(
+        required=True, validate=validate.OneOf(["cover_letter", "outreach", "bio"])
+    )
+    title = fields.String(required=True)
+    body = fields.String(load_default="")
+
+
+class RoleTypeSchema(Schema):
+    id = fields.Integer(dump_only=True)
+    key = fields.String(required=True)
+    display_name = fields.String(required=True)
+    is_active = fields.Boolean(load_default=True)
+
+
+class RoleTypePatchSchema(Schema):
+    display_name = fields.String()
+    is_active = fields.Boolean()
+
+
+class StageSchema(Schema):
+    id = fields.Integer(dump_only=True)
+    key = fields.String(required=True)
+    display_name = fields.String(required=True)
+    order = fields.Integer(dump_only=True)
+    group = fields.String(
+        attribute="group_",
+        required=True,
+        validate=validate.OneOf(["open", "interview", "offer", "closed"]),
+    )
+
+
+class StagePatchSchema(Schema):
+    display_name = fields.String()
+
+
+class StageOrderSchema(Schema):
+    ordered_ids = fields.List(fields.Integer(), required=True)
+
+
+class TagSchema(Schema):
+    id = fields.Integer(dump_only=True)
+    name = fields.String(required=True)
+    color = fields.String(load_default="#6E5DE7")
+
+
+class TagPatchSchema(Schema):
+    name = fields.String()
+    color = fields.String()
