@@ -1,11 +1,10 @@
-import { Component, signal } from '@angular/core';
+import { Component } from '@angular/core';
+import { ShellComponent } from './shell/shell.component';
 
 @Component({
   selector: 'app-root',
-  imports: [],
+  imports: [ShellComponent],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
-export class App {
-  protected readonly title = signal('client');
-}
+export class App {}

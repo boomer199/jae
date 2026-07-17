@@ -1,0 +1,38 @@
+export interface NavItem {
+  label: string;
+  path: string;
+}
+
+export interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+/** Sidebar groups per the approved shell design (spec §7). */
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Find',
+    items: [
+      { label: 'Inbox', path: '/inbox' },
+      { label: 'Sources', path: '/sources' },
+    ],
+  },
+  {
+    label: 'Track',
+    items: [
+      { label: 'Pipeline', path: '/pipeline' },
+      { label: 'Follow-ups', path: '/follow-ups' },
+    ],
+  },
+  {
+    label: 'Prepare',
+    items: [
+      { label: 'Materials', path: '/materials' },
+      { label: 'Network', path: '/network' },
+    ],
+  },
+  {
+    label: 'Learn',
+    items: [{ label: 'Insights', path: '/insights' }],
+  },
+];
