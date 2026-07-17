@@ -27,7 +27,7 @@ export class AuthStore {
   async login(email: string, password: string): Promise<void> {
     const r = await firstValueFrom(this.api.login({ body: { email, password } }));
     this.store(r.access!, r.refresh!);
-    void this.loadMe();
+    await this.loadMe();
   }
 
   async register(email: string, password: string, displayName: string): Promise<void> {
@@ -35,11 +35,9 @@ export class AuthStore {
       this.api.register({ body: { email, password, display_name: displayName } }),
     );
     this.store(r.access!, r.refresh!);
-    void this.loadMe();
+    await this.loadMe();
   }
 
-  // The jwt.interceptor attaches the refresh token as the Authorization header
-  // for this specific request (see its url check for '/api/auth/refresh').
   async refresh(): Promise<boolean> {
     if (!this.refreshToken) return false;
     try {

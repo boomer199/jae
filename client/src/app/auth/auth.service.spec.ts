@@ -21,9 +21,14 @@ describe('AuthStore', () => {
     httpMock.expectOne((r) => r.url.endsWith('/api/auth/login')).flush({
       access: 'ACCESS', refresh: 'REFRESH', user: { id: 1, email: 'a@example.com', display_name: 'A' },
     });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    httpMock
+      .expectOne((r) => r.url.endsWith('/api/auth/me'))
+      .flush({ user: { id: 1, email: 'a@example.com', display_name: 'A' }, setup: { has_api_key: false, role_type_count: 0 } });
     await p;
     expect(store.accessToken()).toBe('ACCESS');
     expect(localStorage.getItem('jae_refresh')).toBe('REFRESH');
+    expect(store.setup()).toEqual({ has_api_key: false, role_type_count: 0 });
   });
 
   it('clears tokens on logout', () => {
