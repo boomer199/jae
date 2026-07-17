@@ -1,0 +1,19 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { SettingsComponent } from './settings.component';
+
+describe('SettingsComponent', () => {
+  it('renders the section rail', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SettingsComponent);
+    await fixture.whenStable();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    for (const label of ['Profile', 'Anthropic', 'Writing samples', 'Resume', 'Role types', 'Stages']) {
+      expect(text).toContain(label);
+    }
+  });
+});

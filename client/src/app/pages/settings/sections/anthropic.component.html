@@ -1,0 +1,60 @@
+<h2 class="font-serif text-xl font-semibold text-ink">Anthropic</h2>
+<p class="mt-1 max-w-prose text-sm text-muted">
+  JAE scores and drafts with your own Anthropic key. Nothing is spent without your confirmation.
+</p>
+
+@if (!loading()) {
+  <section class="mt-6 max-w-xl">
+    <h3 class="text-sm font-semibold text-ink">API key</h3>
+    <div class="mt-2 flex items-center gap-2 text-sm">
+      <span
+        class="size-2 rounded-control"
+        [class.bg-ok]="status()?.configured"
+        [class.bg-muted]="!status()?.configured"
+      ></span>
+      @if (maskedKey()) {
+        <span class="font-mono text-ink">{{ maskedKey() }}</span>
+        <span class="text-xs text-muted">saved</span>
+      } @else {
+        <span class="text-xs text-muted">No key saved yet</span>
+      }
+    </div>
+
+    <div class="mt-4">
+      <jae-text-field label="New key" type="password" [(value)]="newKey" />
+    </div>
+    <div class="mt-3 flex items-center gap-3">
+      <button jae-button [disabled]="savingKey() || !newKey().trim()" (click)="saveKey()">
+        {{ savingKey() ? 'Saving…' : 'Save' }}
+      </button>
+      <button jae-button variant="ghost" [disabled]="validating() || !status()?.configured" (click)="validateKey()">
+        {{ validating() ? 'Validating…' : 'Validate' }}
+      </button>
+      @if (validation()) {
+        @if (validation()!.ok) {
+          <span class="text-xs font-semibold text-ok">Key is valid.</span>
+        } @else {
+          <span class="text-xs font-semibold text-danger">{{ validation()!.error ?? 'Invalid key.' }}</span>
+        }
+      }
+    </div>
+    <p class="mt-2 text-xs text-muted">Validating checks your key with Anthropic at no token cost.</p>
+  </section>
+
+  <section class="mt-8 max-w-xl">
+    <h3 class="text-sm font-semibold text-ink">Models</h3>
+    <p class="mt-1 text-xs text-muted">Which model scores jobs and which one drafts materials.</p>
+    <div class="mt-3 flex gap-4">
+      <jae-select label="Scoring model" class="flex-1" [options]="modelOptions()" [(value)]="scoringModel" />
+      <jae-select label="Drafting model" class="flex-1" [options]="modelOptions()" [(value)]="draftingModel" />
+    </div>
+    <div class="mt-3 flex items-center gap-3">
+      <button jae-button [disabled]="savingModels()" (click)="saveModels()">
+        {{ savingModels() ? 'Saving…' : 'Save' }}
+      </button>
+      @if (modelsSaved()) {
+        <span class="text-xs font-semibold text-ok">Saved.</span>
+      }
+    </div>
+  </section>
+}

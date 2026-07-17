@@ -5,6 +5,10 @@ import { PlaceholderPageComponent } from './pages/placeholder-page.component';
 import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { WelcomeComponent } from './pages/welcome.component';
+import { SettingsComponent } from './pages/settings/settings.component';
+import { ProfileSectionComponent } from './pages/settings/sections/profile.component';
+import { AnthropicSectionComponent } from './pages/settings/sections/anthropic.component';
+import { ResumeSectionComponent } from './pages/settings/sections/resume.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -30,7 +34,19 @@ export const routes: Routes = [
       { path: 'materials', ...placeholder('Materials', 'Phase 7', 'Tailored resumes, cover letters, and Q&A drafts.') },
       { path: 'network', ...placeholder('Network', 'Phase 8', 'Your imported connections, matched to companies.') },
       { path: 'insights', ...placeholder('Insights', 'Phase 9', 'Feedback themes, calibration, and funnel stats.') },
-      { path: 'settings', ...placeholder('Settings', 'Phase 1', 'API key, profile facts, writing samples, stages.') },
+      {
+        path: 'settings',
+        component: SettingsComponent,
+        children: [
+          { path: '', pathMatch: 'full', redirectTo: 'profile' },
+          { path: 'profile', component: ProfileSectionComponent },
+          { path: 'anthropic', component: AnthropicSectionComponent },
+          { path: 'writing-samples', ...placeholder('Writing samples', 'Phase 1', 'Manage cover-letter, outreach, and bio samples.') },
+          { path: 'resume', component: ResumeSectionComponent },
+          { path: 'role-types', ...placeholder('Role types', 'Phase 1', 'Manage the role types you are targeting.') },
+          { path: 'stages-tags', ...placeholder('Stages & tags', 'Phase 1', 'Manage pipeline stages and tags.') },
+        ],
+      },
     ],
   },
   { path: '**', redirectTo: '' },
