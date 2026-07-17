@@ -17,9 +17,13 @@ export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
     if (token) authed = bearer(token);
   }
 
+  const noRetry = ['/api/auth/login', '/api/auth/register', '/api/auth/refresh'].some((p) =>
+    req.url.includes(p),
+  );
+
   return next(authed).pipe(
     catchError((err: HttpErrorResponse) => {
-      if (err.status === 401 && store.refreshToken && !req.url.includes('/api/auth/')) {
+      if (err.status === 401 && store.refreshToken && !noRetry) {
         return from(store.refresh()).pipe(
           switchMap((ok) => {
             if (!ok) return throwError(() => err);
