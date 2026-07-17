@@ -3,6 +3,7 @@ from typing import Any, Protocol
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy.exc import IntegrityError
 
 from jae.api.schemas.settings import (
     RoleTypePatchSchema,
@@ -33,6 +34,14 @@ def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
     return row
 
 
+def _commit_or_409() -> None:
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        abort(409, message="Already exists.")
+
+
 @blp.route("/writing-samples")
 class WritingSamples(MethodView):
     @blp.doc(operationId="listWritingSamples")
@@ -53,7 +62,7 @@ class WritingSamples(MethodView):
     def post(self, data: dict[str, Any]) -> WritingSample:
         item = WritingSample(user_id=current_user_id(), **data)
         db.session.add(item)
-        db.session.commit()
+        _commit_or_409()
         return item
 
 
@@ -66,7 +75,7 @@ class WritingSampleItem(MethodView):
     def put(self, data: dict[str, Any], item_id: int) -> WritingSample:
         item = _owned_or_404(WritingSample, item_id)
         item.kind, item.title, item.body = data["kind"], data["title"], data["body"]
-        db.session.commit()
+        _commit_or_409()
         return item
 
     @blp.doc(operationId="deleteWritingSample")
@@ -74,7 +83,7 @@ class WritingSampleItem(MethodView):
     @jwt_required()
     def delete(self, item_id: int) -> None:
         db.session.delete(_owned_or_404(WritingSample, item_id))
-        db.session.commit()
+        _commit_or_409()
 
 
 @blp.route("/role-types")
@@ -97,7 +106,7 @@ class RoleTypes(MethodView):
     def post(self, data: dict[str, Any]) -> RoleType:
         item = RoleType(user_id=current_user_id(), **data)
         db.session.add(item)
-        db.session.commit()
+        _commit_or_409()
         return item
 
 
@@ -113,7 +122,7 @@ class RoleTypeItem(MethodView):
             item.display_name = data["display_name"]
         if "is_active" in data:
             item.is_active = data["is_active"]
-        db.session.commit()
+        _commit_or_409()
         return item
 
     @blp.doc(operationId="deleteRoleType")
@@ -121,7 +130,7 @@ class RoleTypeItem(MethodView):
     @jwt_required()
     def delete(self, item_id: int) -> None:
         db.session.delete(_owned_or_404(RoleType, item_id))
-        db.session.commit()
+        _commit_or_409()
 
 
 @blp.route("/stages")
@@ -142,7 +151,7 @@ class Stages(MethodView):
         count = db.session.query(Stage).filter_by(user_id=current_user_id()).count()
         item = Stage(user_id=current_user_id(), order=count, **data)
         db.session.add(item)
-        db.session.commit()
+        _commit_or_409()
         return item
 
 
@@ -155,7 +164,7 @@ class StageOrder(MethodView):
     def put(self, data: dict[str, Any]) -> list[Any]:
         for index, stage_id in enumerate(data["ordered_ids"]):
             _owned_or_404(Stage, stage_id).order = index
-        db.session.commit()
+        _commit_or_409()
         return (
             db.session.query(Stage).filter_by(user_id=current_user_id()).order_by(Stage.order).all()
         )
@@ -171,7 +180,7 @@ class StageItem(MethodView):
         item = _owned_or_404(Stage, item_id)
         if "display_name" in data:
             item.display_name = data["display_name"]
-        db.session.commit()
+        _commit_or_409()
         return item
 
     @blp.doc(operationId="deleteStage")
@@ -179,7 +188,7 @@ class StageItem(MethodView):
     @jwt_required()
     def delete(self, item_id: int) -> None:
         db.session.delete(_owned_or_404(Stage, item_id))
-        db.session.commit()
+        _commit_or_409()
 
 
 @blp.route("/tags")
@@ -197,7 +206,7 @@ class Tags(MethodView):
     def post(self, data: dict[str, Any]) -> Tag:
         item = Tag(user_id=current_user_id(), **data)
         db.session.add(item)
-        db.session.commit()
+        _commit_or_409()
         return item
 
 
@@ -213,7 +222,7 @@ class TagItem(MethodView):
             item.name = data["name"]
         if "color" in data:
             item.color = data["color"]
-        db.session.commit()
+        _commit_or_409()
         return item
 
     @blp.doc(operationId="deleteTag")
@@ -221,4 +230,4 @@ class TagItem(MethodView):
     @jwt_required()
     def delete(self, item_id: int) -> None:
         db.session.delete(_owned_or_404(Tag, item_id))
-        db.session.commit()
+        _commit_or_409()

@@ -61,11 +61,15 @@ export class WelcomeComponent {
 
   async continueFromRoles(): Promise<void> {
     this.rolesError.set('');
+    const chosen: RoleSuggestion[] = this.suggestions.filter((s) => this.isSelected(s.key));
+    const custom = this.customLabel().trim();
+    if (custom) chosen.push({ key: slugify(custom), label: custom });
+    if (chosen.length === 0) {
+      this.rolesError.set('Pick at least one role type to continue.');
+      return;
+    }
     this.savingRoles.set(true);
     try {
-      const chosen: RoleSuggestion[] = this.suggestions.filter((s) => this.isSelected(s.key));
-      const custom = this.customLabel().trim();
-      if (custom) chosen.push({ key: slugify(custom), label: custom });
       for (const role of chosen) {
         await firstValueFrom(
           this.configApi.createRoleType({ body: { key: role.key, display_name: role.label } }),

@@ -1,24 +1,28 @@
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { catchError, from, switchMap, throwError } from 'rxjs';
 import { AuthStore } from './auth.service';
 
+const isApi = (url: string) => url.startsWith('/api/');
+
 export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
   const store = inject(AuthStore);
+  const router = inject(Router);
 
   const bearer = (token: string) => req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
 
   let authed = req;
-  if (req.url.includes('/api/auth/refresh')) {
+  if (req.url.startsWith('/api/auth/refresh')) {
     const token = store.refreshToken;
     if (token) authed = bearer(token);
-  } else if (req.url.includes('/api/') && !req.url.includes('/api/auth/login') && !req.url.includes('/api/auth/register')) {
+  } else if (isApi(req.url) && !req.url.startsWith('/api/auth/login') && !req.url.startsWith('/api/auth/register')) {
     const token = store.accessToken();
     if (token) authed = bearer(token);
   }
 
   const noRetry = ['/api/auth/login', '/api/auth/register', '/api/auth/refresh'].some((p) =>
-    req.url.includes(p),
+    req.url.startsWith(p),
   );
 
   return next(authed).pipe(
@@ -26,7 +30,10 @@ export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
       if (err.status === 401 && store.refreshToken && !noRetry) {
         return from(store.refresh()).pipe(
           switchMap((ok) => {
-            if (!ok) return throwError(() => err);
+            if (!ok) {
+              router.navigateByUrl('/login');
+              return throwError(() => err);
+            }
             const retried = bearer(store.accessToken()!);
             return next(retried);
           }),

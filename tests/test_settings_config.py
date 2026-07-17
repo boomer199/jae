@@ -73,3 +73,63 @@ def test_cross_user_mutation_is_404(client: FlaskClient) -> None:
     ).get_json()["id"]
     assert client.delete(f"/api/settings/tags/{tid}", headers=hb).status_code == 404
     assert client.get("/api/settings/tags", headers=ha).get_json()[0]["id"] == tid
+
+
+def test_duplicate_creates_return_409(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.post("/api/settings/tags", headers=h, json={"name": "onsite", "color": "#6E5DE7"})
+    dup_tag = client.post(
+        "/api/settings/tags", headers=h, json={"name": "onsite", "color": "#111111"}
+    )
+    assert dup_tag.status_code == 409
+    client.post(
+        "/api/settings/role-types", headers=h, json={"key": "swe_intern", "display_name": "SWE"}
+    )
+    dup_role = client.post(
+        "/api/settings/role-types", headers=h, json={"key": "swe_intern", "display_name": "Dup"}
+    )
+    assert dup_role.status_code == 409
+    dup_stage = client.post(
+        "/api/settings/stages",
+        headers=h,
+        json={"key": "new", "display_name": "Dup", "group": "open"},
+    )
+    assert dup_stage.status_code == 409  # 'new' seeded on register
+
+
+def test_cross_user_isolation_all_families(client: FlaskClient) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+
+    ws = client.post(
+        "/api/settings/writing-samples",
+        headers=ha,
+        json={"kind": "cover_letter", "title": "A", "body": "x"},
+    ).get_json()["id"]
+    rt = client.post(
+        "/api/settings/role-types", headers=ha, json={"key": "swe_intern", "display_name": "A"}
+    ).get_json()["id"]
+    a_stage = client.get("/api/settings/stages", headers=ha).get_json()[0]["id"]
+
+    # B cannot delete or update A's rows
+    assert client.delete(f"/api/settings/writing-samples/{ws}", headers=hb).status_code == 404
+    assert (
+        client.put(
+            f"/api/settings/role-types/{rt}", headers=hb, json={"is_active": False}
+        ).status_code
+        == 404
+    )
+    assert client.delete(f"/api/settings/stages/{a_stage}", headers=hb).status_code == 404
+    # B reordering with A's stage id is rejected and does not mutate A's order
+    b_stages = client.get("/api/settings/stages", headers=hb).get_json()
+    assert (
+        client.put(
+            "/api/settings/stages/order",
+            headers=hb,
+            json={"ordered_ids": [a_stage] + [s["id"] for s in b_stages]},
+        ).status_code
+        == 404
+    )
+    # A's rows are intact
+    assert client.get("/api/settings/writing-samples", headers=ha).get_json()[0]["id"] == ws
+    assert client.get("/api/settings/role-types", headers=ha).get_json()[0]["is_active"] is True

@@ -3,6 +3,7 @@ from typing import Any
 from flask.views import MethodView
 from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy.exc import IntegrityError
 
 from jae.api.schemas.auth import (
     AccessSchema,
@@ -47,7 +48,11 @@ class Register(MethodView):
         db.session.add(UserSettings(user_id=user.id))
         db.session.add(CandidateProfile(user_id=user.id))
         seed_default_stages(user.id)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, message="Email already registered.")
         return _tokens(user)
 
 
