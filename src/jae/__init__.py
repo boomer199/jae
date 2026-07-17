@@ -29,6 +29,10 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     api.init_app(app)
     register_blueprints(api)
 
+    from jae.cli import register_cli
+
+    register_cli(app)
+
     @app.after_request
     def _log_request(response: Response) -> Response:
         structlog.get_logger("jae.request").info(

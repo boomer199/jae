@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api
+.PHONY: test lint dev-api codegen
 
 test:
 	uv run pytest
@@ -10,3 +10,6 @@ lint:
 
 dev-api:
 	uv run flask --app jae:create_app run --debug --port 5001
+
+codegen:
+	uv run flask --app jae:create_app openapi-export openapi.json
