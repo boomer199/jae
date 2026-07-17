@@ -1,3 +1,5 @@
+"""Tests for Alembic database migration up/down roundtrip."""
+
 from pathlib import Path
 
 from flask_migrate import downgrade, upgrade

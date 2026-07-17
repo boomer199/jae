@@ -1,3 +1,5 @@
+/** Sidebar navigation data model and content — grouped nav items rendered by ShellComponent. */
+
 export interface NavItem {
   label: string;
   path: string;

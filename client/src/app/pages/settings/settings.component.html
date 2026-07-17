@@ -1,0 +1,17 @@
+<h1 class="font-serif text-3xl font-semibold">Settings</h1>
+<div class="mt-6 flex gap-8">
+  <nav class="flex w-52 flex-none flex-col gap-1">
+    @for (section of sections; track section.path) {
+      <a
+        [routerLink]="section.path"
+        routerLinkActive="bg-accent-soft text-accent-text font-semibold"
+        class="rounded-control px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-raised"
+      >
+        {{ section.label }}
+      </a>
+    }
+  </nav>
+  <div class="min-w-0 flex-1">
+    <router-outlet />
+  </div>
+</div>

@@ -1,3 +1,5 @@
+/** Unit test for CardComponent — verifies content projection into the bordered surface. */
+
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { CardComponent } from './card.component';

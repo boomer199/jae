@@ -1,3 +1,5 @@
+"""Pytest fixtures — app factory with test DB, client for endpoint testing."""
+
 from pathlib import Path
 
 import pytest

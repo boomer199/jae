@@ -1,3 +1,8 @@
+"""JAE package root — exposes `create_app`, the Flask application factory.
+
+Wires config, logging, DB/JWT/migration extensions, and API blueprints together.
+"""
+
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +29,9 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
 
     db.init_app(app)
     migrate.init_app(app, db)
+    from jae.extensions import jwt
+
+    jwt.init_app(app)
     from jae.api import register_blueprints
     from jae.core import models  # noqa: F401  (populate metadata for autogenerate)
     from jae.extensions import api

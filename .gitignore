@@ -27,6 +27,5 @@ instance/
 .DS_Store
 .idea/
 .vscode/
-
+.docs/superpowers/
 .superpowers/
-.docs/

@@ -1,3 +1,5 @@
+"""Flask CLI commands — `flask seed` and `flask openapi-export` for the codegen pipeline."""
+
 import json
 from pathlib import Path
 

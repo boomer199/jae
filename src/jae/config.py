@@ -1,7 +1,12 @@
+"""Env-driven Flask config loader — every setting has a local-dev default."""
+
 import os
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
+
+_DEV_ONLY_JWT_SECRET_KEY = "dev-only-not-secret-jwt"
+_DEV_ONLY_ENCRYPTION_KEY = "xwk9Zwt7cFssfUUOTOYrgbhDzDQfTPQFOOmwgagluiA="
 
 
 def load_config() -> dict[str, object]:
@@ -17,4 +22,8 @@ def load_config() -> dict[str, object]:
         "API_VERSION": "v1",
         "OPENAPI_VERSION": "3.0.3",
         "OPENAPI_URL_PREFIX": "/api",
+        "JWT_SECRET_KEY": os.environ.get("JWT_SECRET_KEY", _DEV_ONLY_JWT_SECRET_KEY),
+        "JWT_ACCESS_TOKEN_EXPIRES": int(os.environ.get("JWT_ACCESS_MINUTES", "15")) * 60,
+        "JWT_REFRESH_TOKEN_EXPIRES": int(os.environ.get("JWT_REFRESH_DAYS", "30")) * 86400,
+        "ENCRYPTION_KEY": os.environ.get("ENCRYPTION_KEY", _DEV_ONLY_ENCRYPTION_KEY),
     }

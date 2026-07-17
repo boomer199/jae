@@ -1,7 +1,10 @@
+/**
+ * Generic "coming in Phase N" placeholder route — reused across not-yet-built
+ * pages; title/phase/description arrive via route data.
+ */
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
 
-/** Generic "coming in Phase N" page; title/phase/description arrive via route data. */
 @Component({
   selector: 'jae-placeholder-page',
   changeDetection: ChangeDetectionStrategy.OnPush,

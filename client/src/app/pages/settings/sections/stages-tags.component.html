@@ -1,0 +1,91 @@
+<h2 class="font-serif text-xl font-semibold text-ink">Stages & tags</h2>
+<p class="mt-1 max-w-prose text-sm text-muted">
+  The pipeline stages applications move through, and the free-form tags you use to label them.
+</p>
+
+@if (!loading()) {
+  <section class="mt-6 max-w-xl">
+    <h3 class="text-sm font-semibold text-ink">Stages</h3>
+    <div class="mt-3 flex flex-col gap-2">
+      @for (stage of stages(); track stage.id; let i = $index) {
+        <div class="flex items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5">
+          <div class="flex flex-none flex-col gap-0.5">
+            <button
+              type="button"
+              class="rounded-control px-1 text-xs text-muted hover:bg-raised disabled:opacity-30"
+              [disabled]="i === 0"
+              (click)="moveStageUp(i)"
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              class="rounded-control px-1 text-xs text-muted hover:bg-raised disabled:opacity-30"
+              [disabled]="i === stages().length - 1"
+              (click)="moveStageDown(i)"
+            >
+              ▼
+            </button>
+          </div>
+
+          @if (editingStageId() === stage.id) {
+            <div class="flex flex-1 items-center gap-2">
+              <jae-text-field label="Name" [(value)]="editStageLabel" class="flex-1" />
+              <button jae-button (click)="saveStageRename(stage.id!)">Save</button>
+              <button jae-button variant="ghost" (click)="cancelStageRename()">Cancel</button>
+            </div>
+          } @else {
+            <span class="flex-1 text-sm text-ink">{{ stage.display_name }}</span>
+            <span class="rounded-control bg-raised px-2 py-0.5 text-xs font-medium text-muted">
+              {{ stage.group }}
+            </span>
+            <button jae-button variant="ghost" (click)="startStageRename(stage)">Rename</button>
+            <button jae-button variant="danger" (click)="removeStage(stage.id!)">Delete</button>
+          }
+        </div>
+      } @empty {
+        <p class="text-sm text-muted">No stages yet — add one below.</p>
+      }
+    </div>
+
+    <div class="mt-4 flex items-end gap-3">
+      <jae-text-field label="New stage" [(value)]="newStageName" class="flex-1" />
+      <jae-select label="Group" [options]="groupOptions" [(value)]="newStageGroup" />
+      <button jae-button [disabled]="addingStage() || !newStageName().trim()" (click)="addStage()">
+        {{ addingStage() ? 'Adding…' : 'Add' }}
+      </button>
+    </div>
+  </section>
+
+  <section class="mt-8 max-w-xl">
+    <h3 class="text-sm font-semibold text-ink">Tags</h3>
+    <div class="mt-3 flex flex-col gap-2">
+      @for (tag of tags(); track tag.id) {
+        <div class="flex items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5">
+          @if (editingTagId() === tag.id) {
+            <input type="color" class="size-6 flex-none rounded-control border border-line" [(ngModel)]="editTagColor" />
+            <jae-text-field label="Name" [(value)]="editTagName" class="flex-1" />
+            <button jae-button (click)="saveTagEdit(tag.id!)">Save</button>
+            <button jae-button variant="ghost" (click)="cancelTagEdit()">Cancel</button>
+          } @else {
+            <span class="size-4 flex-none rounded-full" [style.background-color]="tag.color"></span>
+            <jae-tag>{{ tag.name }}</jae-tag>
+            <span class="flex-1"></span>
+            <button jae-button variant="ghost" (click)="startTagEdit(tag)">Edit</button>
+            <button jae-button variant="danger" (click)="removeTag(tag.id!)">Delete</button>
+          }
+        </div>
+      } @empty {
+        <p class="text-sm text-muted">No tags yet — add one below.</p>
+      }
+    </div>
+
+    <div class="mt-4 flex items-end gap-3">
+      <input type="color" class="size-9 flex-none rounded-control border border-line" [(ngModel)]="newTagColor" />
+      <jae-text-field label="New tag" [(value)]="newTagName" class="flex-1" />
+      <button jae-button [disabled]="addingTag() || !newTagName().trim()" (click)="addTag()">
+        {{ addingTag() ? 'Adding…' : 'Add' }}
+      </button>
+    </div>
+  </section>
+}

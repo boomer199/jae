@@ -1,3 +1,5 @@
+/** Unit test for HealthIndicatorComponent — verifies it surfaces /api/health status in the shell footer. */
+
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';

@@ -1,3 +1,5 @@
+/** Unit test for ButtonComponent — checks default/variant styling per the Ink & Iris design tokens. */
+
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ButtonComponent } from './button.component';

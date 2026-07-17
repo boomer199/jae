@@ -1,3 +1,5 @@
+/** Shell footer widget — polls the backend health endpoint and renders API version/DB status. */
+
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';

@@ -1,0 +1,45 @@
+<h2 class="font-serif text-xl font-semibold text-ink">Role types</h2>
+<p class="mt-1 max-w-prose text-sm text-muted">
+  The roles you're targeting. Inactive roles stay in your history but drop out of new scoring.
+</p>
+
+@if (!loading()) {
+  <div class="mt-6 flex flex-col gap-2 max-w-xl">
+    @for (role of roleTypes(); track role.id) {
+      <div class="flex items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5">
+        <button
+          type="button"
+          class="size-4 flex-none rounded-control border border-line"
+          [class.bg-ok]="role.is_active"
+          [class.bg-raised]="!role.is_active"
+          [attr.aria-label]="role.is_active ? 'Deactivate' : 'Activate'"
+          (click)="toggleActive(role)"
+        ></button>
+
+        @if (editingId() === role.id) {
+          <div class="flex flex-1 items-center gap-2">
+            <jae-text-field label="Name" [(value)]="editLabel" class="flex-1" />
+            <button jae-button [disabled]="savingEdit()" (click)="saveRename(role.id!)">Save</button>
+            <button jae-button variant="ghost" (click)="cancelEdit()">Cancel</button>
+          </div>
+        } @else {
+          <span class="flex-1 text-sm text-ink" [class.text-muted]="!role.is_active">
+            {{ role.display_name }}
+          </span>
+          <span class="font-mono text-xs text-muted">{{ role.key }}</span>
+          <button jae-button variant="ghost" (click)="startRename(role)">Rename</button>
+          <button jae-button variant="danger" (click)="remove(role.id!)">Delete</button>
+        }
+      </div>
+    } @empty {
+      <p class="text-sm text-muted">No role types yet — add one below.</p>
+    }
+  </div>
+
+  <div class="mt-6 flex max-w-xl items-end gap-3">
+    <jae-text-field label="New role type" [(value)]="newLabel" class="flex-1" />
+    <button jae-button [disabled]="adding() || !newLabel().trim()" (click)="add()">
+      {{ adding() ? 'Adding…' : 'Add' }}
+    </button>
+  </div>
+}

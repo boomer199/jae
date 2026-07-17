@@ -35,9 +35,8 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
 - **Frontend:** Angular 22 (`client/`) — standalone components, signals, zoneless, Vitest,
   ESLint, Tailwind v4, **pnpm** only.
 - **Contract:** `make codegen` → `flask openapi-export` writes `openapi.json` →
-  `ng-openapi-gen` writes `client/src/app/api/`. Both are **generated and gitignored** —
-  never hand-edit; `make build` / `make dev-client` regenerate automatically, and CI
-  runs `make codegen` before building the frontend.
+  `ng-openapi-gen` writes `client/src/app/api/`. Both are committed and **never hand-edited**;
+  CI fails if regeneration produces a diff.
 
 ## Run
 
@@ -49,8 +48,7 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
 
 - Backend: `make test` (pytest) · `make lint` (ruff check, ruff format --check, mypy).
 - Frontend: `cd client && pnpm exec ng test --watch=false` · `pnpm exec ng lint`.
-- Contract: `make codegen` regenerates the client at any time (output is gitignored);
-  fresh clones get it automatically via `make dev` / `make build`.
+- Contract: `make codegen` must be idempotent — run twice, `git status` clean.
 - Adapter tests (Phase 2+) run against saved fixture payloads; live network calls only in a
   manual opt-in suite, never CI.
 
@@ -68,13 +66,9 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
 
 ## Conventions
 
-- **Almost never write code comments.** Code must explain itself through naming and
-  structure. A comment is justified only for genuinely high-complexity code (a non-obvious
-  algorithm, a constraint the code cannot express). Never comment what a line does, where
-  code came from, or why a change is correct.
-- Angular components always use separate template files (templateUrl) — never inline
-  template strings; component-specific styles (rare — Tailwind utilities live in the
-  markup) go in a colocated .css via styleUrl, never inline styles arrays.
+- **File-header comment (required, one per file).** Every hand-written source file (`.py`, `.ts`)
+  opens with a ≤3-line header saying what the file does and its role in the wider JAE system.
+  Inline comments stay rare — reserve them for genuinely non-obvious logic.
 - Commit messages: imperative subject; end with
   `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`.
 - Every user-owned entity carries `user_id` — multi-user from day one, no shortcuts.
@@ -82,6 +76,3 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
   scraped postings and inbound email always in the user turn.
 - Secrets (API keys, webhook tokens) are encrypted at rest and never returned to the client
   in plaintext.
-- IMPORTANT: ALWAYS keep code as simple as possible, simple code wins over complicated code 99% of the time, 
-  the only time to write complex things is to save complexity or space on large datasets
-  on small things it does not matter
