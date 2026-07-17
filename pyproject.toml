@@ -22,6 +22,7 @@ dev = [
     "pytest>=9.1",
     "ruff>=0.15",
     "mypy>=2.3",
+    "types-passlib>=1.7",
 ]
 
 [build-system]
