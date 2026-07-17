@@ -1,3 +1,4 @@
+/** Unit tests for jwtInterceptor: token attachment, foreign-URL exclusion, and 401-refresh-failure redirect. */
 import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';

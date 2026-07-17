@@ -1,3 +1,7 @@
+/**
+ * Route guard protecting authenticated routes — redirects to /login when
+ * unauthenticated, or /welcome when setup is incomplete (no role types).
+ */
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthStore } from './auth.service';

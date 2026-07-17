@@ -1,3 +1,5 @@
+"""Seeds a new user's default pipeline stages (new/applied/interview/offer/closed)."""
+
 from jae.core.models import Stage
 from jae.extensions import db
 

@@ -1,3 +1,5 @@
+/** Unit tests for the app route table — covers auth-gated redirects and route composition. */
+
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { TestBed } from '@angular/core/testing';

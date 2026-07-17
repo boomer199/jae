@@ -1,3 +1,5 @@
+/** Unit test for SkeletonComponent — verifies configured width/height and pulse animation. */
+
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SkeletonComponent } from './skeleton.component';

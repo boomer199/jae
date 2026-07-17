@@ -1,3 +1,4 @@
+/** Unit tests for AuthStore covering login token persistence and logout token clearing. */
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';

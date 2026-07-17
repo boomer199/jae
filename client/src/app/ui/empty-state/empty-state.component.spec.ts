@@ -1,3 +1,5 @@
+/** Unit test for EmptyStateComponent — checks title, message, and projected action render. */
+
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EmptyStateComponent } from './empty-state.component';

@@ -1,3 +1,5 @@
+"""Marshmallow schemas for the auth API: register/login payloads and token/user responses."""
+
 from marshmallow import Schema, fields, validate
 
 

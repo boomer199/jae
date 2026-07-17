@@ -1,3 +1,5 @@
+"""Health API blueprint — reports app version, DB connectivity, and migration head."""
+
 from typing import Any
 
 import structlog

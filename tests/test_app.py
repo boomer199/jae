@@ -1,3 +1,5 @@
+"""Tests for Flask app factory, config overrides, DB initialization, JWT/encryption setup."""
+
 from pathlib import Path
 
 from cryptography.fernet import Fernet

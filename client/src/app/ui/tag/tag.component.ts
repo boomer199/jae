@@ -1,3 +1,5 @@
+/** Ink & Iris label primitive — small neutral or accent-toned tag, never pill-shaped per the design rules. */
+
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
 export type TagTone = 'neutral' | 'accent';

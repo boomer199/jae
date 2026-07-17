@@ -1,3 +1,7 @@
+/**
+ * Settings > Role types section — CRUD UI for the user's job-role-type
+ * config (label + auto-slugified key) used to scope job search/scoring.
+ */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SettingsConfigService } from '../../../api/services/settings-config.service';

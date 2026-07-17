@@ -1,3 +1,4 @@
+/** Unit tests for authGuard covering unauthenticated, incomplete-setup, and reload/refresh flows. */
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, provideRouter } from '@angular/router';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';

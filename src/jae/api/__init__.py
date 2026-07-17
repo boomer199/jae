@@ -1,3 +1,5 @@
+"""API package — registers all Flask-Smorest blueprints onto the app's Api instance."""
+
 from flask_smorest import Api
 
 from jae.api.auth import blp as auth_blp

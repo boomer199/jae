@@ -1,3 +1,5 @@
+/** Ink & Iris empty-state primitive — dashed-border placeholder with title, message, and a projected call-to-action. */
+
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 @Component({

@@ -1,3 +1,5 @@
+/** Unit test for TagComponent — verifies neutral/accent tones and that pill shapes are never used. */
+
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TagComponent } from './tag.component';

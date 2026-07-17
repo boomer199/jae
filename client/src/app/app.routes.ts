@@ -1,3 +1,8 @@
+/**
+ * Top-level route table for JAE — public auth/onboarding pages plus the
+ * authenticated shell (dashboard, settings sections) behind authGuard.
+ */
+
 import { Routes } from '@angular/router';
 import { ShellComponent } from './shell/shell.component';
 import { DashboardComponent } from './pages/dashboard.component';

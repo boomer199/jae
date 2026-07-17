@@ -1,3 +1,5 @@
+"""Anthropic API key validation via a zero-token `models.list` call."""
+
 import anthropic
 
 

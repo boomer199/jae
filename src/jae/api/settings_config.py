@@ -1,3 +1,8 @@
+"""Settings-config API blueprint — CRUD for writing samples, role types, stages, and tags.
+
+All rows are user-scoped; `_owned_or_404` enforces per-user ownership on every lookup.
+"""
+
 from typing import Any, Protocol
 
 from flask.views import MethodView

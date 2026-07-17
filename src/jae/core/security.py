@@ -1,3 +1,5 @@
+"""Password hashing (argon2) and JWT-identity helpers used across the API."""
+
 from flask_jwt_extended import get_jwt_identity
 from passlib.context import CryptContext
 

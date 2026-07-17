@@ -1,3 +1,7 @@
+/**
+ * Settings > Stages & tags section — CRUD UI for the user's pipeline stages
+ * (grouped open/interview/offer/closed) and free-form tags-not-stages labels.
+ */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom, forkJoin } from 'rxjs';

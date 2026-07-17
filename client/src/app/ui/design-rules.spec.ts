@@ -1,3 +1,5 @@
+/** Design-system guard test — scans all ui/ component sources and fails if any use the banned pill radius (rounded-full). */
+
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

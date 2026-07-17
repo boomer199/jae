@@ -1,3 +1,5 @@
+/** Unit test for TextAreaComponent — checks label, two-way value binding, and error rendering. */
+
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TextAreaComponent } from './text-area.component';

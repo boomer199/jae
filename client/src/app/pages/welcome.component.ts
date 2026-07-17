@@ -1,3 +1,7 @@
+/**
+ * First-run wizard — walks a new user through picking/adding role types
+ * (with suggestions) before routing into the app; seeds initial settings.
+ */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';

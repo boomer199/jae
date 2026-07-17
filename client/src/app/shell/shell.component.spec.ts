@@ -1,3 +1,5 @@
+/** Unit test for ShellComponent — asserts all nav groups and the status footer render. */
+
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ShellComponent } from './shell.component';

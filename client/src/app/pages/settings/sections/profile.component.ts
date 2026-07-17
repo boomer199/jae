@@ -1,3 +1,7 @@
+/**
+ * Settings > Profile section — edits the user's freeform facts and resume text
+ * used to ground scoring/drafting prompts.
+ */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SettingsCoreService } from '../../../api/services/settings-core.service';

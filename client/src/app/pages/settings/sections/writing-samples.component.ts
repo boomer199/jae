@@ -1,3 +1,7 @@
+/**
+ * Settings > Writing samples section — CRUD UI for the user's saved cover
+ * letter/outreach/bio samples that ground drafting output in their voice.
+ */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SettingsConfigService } from '../../../api/services/settings-config.service';

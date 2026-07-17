@@ -1,3 +1,5 @@
+/** Unit test for StatTileComponent — checks the mono value and muted label render. */
+
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { StatTileComponent } from './stat-tile.component';

@@ -1,3 +1,5 @@
+"""Tests for core settings API — profile, encrypted API key storage, model selection."""
+
 from unittest.mock import patch
 
 from flask.testing import FlaskClient

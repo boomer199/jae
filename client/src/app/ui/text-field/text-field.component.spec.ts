@@ -1,3 +1,5 @@
+/** Unit test for TextFieldComponent — checks label, two-way value binding, and error rendering. */
+
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TextFieldComponent } from './text-field.component';

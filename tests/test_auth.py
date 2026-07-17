@@ -1,3 +1,5 @@
+"""Tests for authentication API — register, login, refresh, me endpoints; token flows."""
+
 from flask.testing import FlaskClient
 
 

@@ -1,3 +1,5 @@
+"""Settings-core API blueprint — candidate profile, encrypted Anthropic API key, and model prefs."""
+
 from typing import Any
 
 from flask.views import MethodView

@@ -1,3 +1,5 @@
+"""Tests for Fernet encryption/decryption of secrets at rest."""
+
 from flask import Flask
 
 

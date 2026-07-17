@@ -1,3 +1,6 @@
+"""SQLAlchemy ORM models — the user-scoped 7-table schema (user, settings, profile,
+writing samples, role types, pipeline stages, tags)."""
+
 from datetime import UTC, datetime
 
 from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint

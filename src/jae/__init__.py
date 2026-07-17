@@ -1,3 +1,8 @@
+"""JAE package root — exposes `create_app`, the Flask application factory.
+
+Wires config, logging, DB/JWT/migration extensions, and API blueprints together.
+"""
+
 from pathlib import Path
 from typing import Any
 

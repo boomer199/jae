@@ -1,3 +1,5 @@
+"""Tests for argon2 password hashing and verification."""
+
 from jae.core import security
 
 

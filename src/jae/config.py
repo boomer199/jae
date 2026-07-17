@@ -1,3 +1,5 @@
+"""Env-driven Flask config loader — every setting has a local-dev default."""
+
 import os
 from pathlib import Path
 

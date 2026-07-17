@@ -1,3 +1,5 @@
+"""Tests for Anthropic API key validation (models.list zero-cost check)."""
+
 from unittest.mock import MagicMock, patch
 
 import anthropic

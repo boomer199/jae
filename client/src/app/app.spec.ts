@@ -1,3 +1,5 @@
+/** Unit test for the root App component — verifies unauthenticated users land on /login. */
+
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';

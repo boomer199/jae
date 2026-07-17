@@ -1,3 +1,5 @@
+"""Fernet symmetric encryption for at-rest secrets (e.g. the user's Anthropic API key)."""
+
 from cryptography.fernet import Fernet
 from flask import current_app
 

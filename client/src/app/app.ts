@@ -1,3 +1,5 @@
+/** Root Angular component — hosts the router outlet for the whole JAE SPA. */
+
 import { Component } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 

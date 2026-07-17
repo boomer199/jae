@@ -1,3 +1,5 @@
+/** Ink & Iris button primitive — applies primary/ghost/danger variant styling to native <button jae-button>. */
+
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
 export type ButtonVariant = 'primary' | 'ghost' | 'danger';

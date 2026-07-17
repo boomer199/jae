@@ -1,3 +1,5 @@
+/** Unit test for SelectComponent — verifies label, options, two-way value binding, and styling. */
+
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SelectComponent } from './select.component';

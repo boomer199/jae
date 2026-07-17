@@ -1,3 +1,7 @@
+/**
+ * Settings shell — renders the section-rail nav (Profile, Anthropic, Writing
+ * samples, Resume, Role types, Stages & tags) with a routed outlet for each.
+ */
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 

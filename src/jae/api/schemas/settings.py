@@ -1,3 +1,5 @@
+"""Marshmallow schemas for the settings API: profile, API key, models, and config rows."""
+
 from marshmallow import Schema, fields, validate
 
 MODEL_CHOICES = ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8"]

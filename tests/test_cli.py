@@ -1,3 +1,5 @@
+"""Tests for CLI commands — seed data and OpenAPI spec export."""
+
 import json
 from pathlib import Path
 

@@ -1,3 +1,4 @@
+/** Unit test verifying LoginComponent renders its email/password fields and sign-in button. */
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';

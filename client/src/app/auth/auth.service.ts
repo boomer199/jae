@@ -1,3 +1,7 @@
+/**
+ * AuthStore — signal-based auth state: holds the access token in memory and
+ * the refresh token in localStorage; login/register/refresh/loadMe/logout.
+ */
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService as AuthApi } from '../api/services/auth.service';

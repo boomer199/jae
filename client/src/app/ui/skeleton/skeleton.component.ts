@@ -1,3 +1,5 @@
+/** Ink & Iris loading placeholder — a pulsing block sized via width/height inputs. */
+
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 @Component({

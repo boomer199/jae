@@ -1,3 +1,5 @@
+/** Ink & Iris metric primitive — small card pairing a mono-font value with a muted label. */
+
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 @Component({

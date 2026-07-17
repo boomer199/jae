@@ -1,3 +1,4 @@
+/** Login screen — email/password form that authenticates via AuthStore and routes to /dashboard. */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from './auth.service';

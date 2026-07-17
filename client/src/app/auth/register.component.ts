@@ -1,3 +1,4 @@
+/** Registration screen — display name/email/password form that creates an account via AuthStore and routes to /welcome. */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from './auth.service';

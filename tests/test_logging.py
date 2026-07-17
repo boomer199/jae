@@ -1,3 +1,5 @@
+"""Tests for request logging via structlog."""
+
 from flask.testing import FlaskClient
 from structlog.testing import capture_logs
 

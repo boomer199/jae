@@ -1,3 +1,7 @@
+/**
+ * Settings > Anthropic section — lets the user set/validate their Fernet-encrypted
+ * API key (zero-cost check via models.list) and pick scoring/drafting models.
+ */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { SettingsCoreService } from '../../../api/services/settings-core.service';

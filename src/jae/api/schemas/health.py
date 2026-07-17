@@ -1,3 +1,5 @@
+"""Marshmallow schema for the health endpoint's response body."""
+
 from marshmallow import Schema, fields
 
 

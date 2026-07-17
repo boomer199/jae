@@ -1,3 +1,5 @@
+/** Ink & Iris form primitive — labeled <select> with two-way bound value and optional error state. */
+
 import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 
 export interface SelectOption {

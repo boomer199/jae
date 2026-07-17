@@ -1,3 +1,4 @@
+/** Unit test for WelcomeComponent — verifies the first-run wizard starts on the Roles step. */
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';

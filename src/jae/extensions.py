@@ -1,3 +1,5 @@
+"""Shared Flask extension instances (db, migrate, api, jwt) and the SQLAlchemy declarative base."""
+
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
 from flask_smorest import Api

@@ -1,3 +1,8 @@
+"""Auth API blueprint — register/login/refresh/me endpoints issuing JWTs.
+
+Registration also seeds a user's default settings, profile, and pipeline stages.
+"""
+
 from typing import Any
 
 from flask.views import MethodView

@@ -1,3 +1,5 @@
+"""Tests for health check and OpenAPI spec endpoints."""
+
 from flask.testing import FlaskClient
 
 

@@ -1,3 +1,7 @@
+/**
+ * Settings > Resume section — dedicated editor for the user's resume text,
+ * saved via the same profile endpoint as the Profile section (facts untouched).
+ */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SettingsCoreService } from '../../../api/services/settings-core.service';

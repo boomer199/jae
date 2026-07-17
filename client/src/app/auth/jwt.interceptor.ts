@@ -1,3 +1,7 @@
+/**
+ * HTTP interceptor that attaches the bearer token to /api requests and
+ * transparently retries once via refresh on a 401, else routes to /login.
+ */
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';

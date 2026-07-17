@@ -1,3 +1,5 @@
+"""Structlog setup — pretty console logs in dev (TTY), JSON logs in prod/CI."""
+
 import logging
 import sys
 
