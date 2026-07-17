@@ -6,14 +6,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
   selector: 'jae-placeholder-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EmptyStateComponent],
-  template: `
-    <h1 class="font-serif text-3xl font-semibold">{{ title() }}</h1>
-    <jae-empty-state
-      class="mt-6 block"
-      [title]="title() + ' arrives in ' + phase()"
-      [message]="description()"
-    />
-  `,
+  templateUrl: './placeholder-page.component.html',
 })
 export class PlaceholderPageComponent {
   readonly title = input.required<string>();

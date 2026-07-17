@@ -12,7 +12,7 @@ const TONES: Record<TagTone, string> = {
 @Component({
   selector: 'jae-tag',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<ng-content />`,
+  templateUrl: './tag.component.html',
   host: { '[class]': 'classes()' },
 })
 export class TagComponent {

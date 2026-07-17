@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 @Component({
   selector: 'jae-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<ng-content />`,
+  templateUrl: './card.component.html',
   host: { class: 'block rounded-card border border-line bg-surface' },
 })
 export class CardComponent {}

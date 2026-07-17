@@ -72,6 +72,9 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
   structure. A comment is justified only for genuinely high-complexity code (a non-obvious
   algorithm, a constraint the code cannot express). Never comment what a line does, where
   code came from, or why a change is correct.
+- Angular components always use separate template files (templateUrl) — never inline
+  template strings; component-specific styles (rare — Tailwind utilities live in the
+  markup) go in a colocated .css via styleUrl, never inline styles arrays.
 - Commit messages: imperative subject; end with
   `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`.
 - Every user-owned entity carries `user_id` — multi-user from day one, no shortcuts.

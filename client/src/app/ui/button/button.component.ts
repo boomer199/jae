@@ -16,7 +16,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 @Component({
   selector: 'button[jae-button]',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<ng-content />`,
+  templateUrl: './button.component.html',
   host: { '[class]': 'classes()' },
 })
 export class ButtonComponent {

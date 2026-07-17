@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 @Component({
   selector: 'jae-skeleton',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: ``,
+  templateUrl: './skeleton.component.html',
   host: {
     class: 'block animate-pulse motion-reduce:animate-none rounded-control bg-raised',
     '[style.width]': 'width()',
