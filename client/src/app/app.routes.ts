@@ -4,6 +4,7 @@ import { DashboardComponent } from './pages/dashboard.component';
 import { PlaceholderPageComponent } from './pages/placeholder-page.component';
 import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
+import { WelcomeComponent } from './pages/welcome.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -14,7 +15,7 @@ const placeholder = (title: string, phase: string, description: string) => ({
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
-  { path: 'welcome', ...placeholder('Welcome', 'Phase 1', 'First-run wizard lands next.') },
+  { path: 'welcome', component: WelcomeComponent },
   {
     path: '',
     component: ShellComponent,
