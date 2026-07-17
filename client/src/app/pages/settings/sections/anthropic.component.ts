@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, forkJoin } from 'rxjs';
 import { SettingsCoreService } from '../../../api/services/settings-core.service';
 import { ApiKeyStatus } from '../../../api/models/api-key-status';
 import { Validation } from '../../../api/models/validation';
@@ -37,19 +37,15 @@ export class AnthropicSectionComponent {
   readonly modelsSaved = signal(false);
 
   constructor() {
-    void this.load();
-  }
-
-  private async load(): Promise<void> {
-    const [status, models] = await Promise.all([
-      firstValueFrom(this.api.getApiKey()),
-      firstValueFrom(this.api.getModels()),
-    ]);
-    this.status.set(status);
-    this.modelOptions.set((models.choices ?? []).map((id) => ({ value: id, label: id })));
-    this.scoringModel.set(models.default_model_scoring);
-    this.draftingModel.set(models.default_model_drafting);
-    this.loading.set(false);
+    forkJoin({ status: this.api.getApiKey(), models: this.api.getModels() }).subscribe(
+      ({ status, models }) => {
+        this.status.set(status);
+        this.modelOptions.set((models.choices ?? []).map((id) => ({ value: id, label: id })));
+        this.scoringModel.set(models.default_model_scoring);
+        this.draftingModel.set(models.default_model_drafting);
+        this.loading.set(false);
+      },
+    );
   }
 
   async saveKey(): Promise<void> {

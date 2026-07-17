@@ -9,6 +9,9 @@ import { SettingsComponent } from './pages/settings/settings.component';
 import { ProfileSectionComponent } from './pages/settings/sections/profile.component';
 import { AnthropicSectionComponent } from './pages/settings/sections/anthropic.component';
 import { ResumeSectionComponent } from './pages/settings/sections/resume.component';
+import { WritingSamplesSectionComponent } from './pages/settings/sections/writing-samples.component';
+import { RoleTypesSectionComponent } from './pages/settings/sections/role-types.component';
+import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tags.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -41,10 +44,10 @@ export const routes: Routes = [
           { path: '', pathMatch: 'full', redirectTo: 'profile' },
           { path: 'profile', component: ProfileSectionComponent },
           { path: 'anthropic', component: AnthropicSectionComponent },
-          { path: 'writing-samples', ...placeholder('Writing samples', 'Phase 1', 'Manage cover-letter, outreach, and bio samples.') },
+          { path: 'writing-samples', component: WritingSamplesSectionComponent },
           { path: 'resume', component: ResumeSectionComponent },
-          { path: 'role-types', ...placeholder('Role types', 'Phase 1', 'Manage the role types you are targeting.') },
-          { path: 'stages-tags', ...placeholder('Stages & tags', 'Phase 1', 'Manage pipeline stages and tags.') },
+          { path: 'role-types', component: RoleTypesSectionComponent },
+          { path: 'stages-tags', component: StagesTagsSectionComponent },
         ],
       },
     ],

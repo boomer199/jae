@@ -1,0 +1,56 @@
+<h2 class="font-serif text-xl font-semibold text-ink">Writing samples</h2>
+<p class="mt-1 max-w-prose text-sm text-muted">
+  Real cover letters, outreach notes, and bios that ground tailored drafts in your voice.
+</p>
+
+@if (!loading()) {
+  <div class="mt-6 flex flex-col gap-3">
+    @for (sample of samples(); track sample.id) {
+      <div class="rounded-card border border-line bg-surface p-4">
+        @if (editingId() === sample.id) {
+          <div class="flex flex-col gap-3">
+            <jae-select label="Kind" [options]="kindOptions" [(value)]="editKind" />
+            <jae-text-field label="Title" [(value)]="editTitle" />
+            <jae-text-area label="Body" [rows]="6" [(value)]="editBody" />
+            <div class="flex gap-2">
+              <button jae-button [disabled]="savingEdit()" (click)="saveEdit(sample.id!)">
+                {{ savingEdit() ? 'Saving…' : 'Save' }}
+              </button>
+              <button jae-button variant="ghost" (click)="cancelEdit()">Cancel</button>
+            </div>
+          </div>
+        } @else {
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="rounded-control bg-raised px-2 py-0.5 text-xs font-medium text-muted">
+                  {{ kindLabel(sample.kind) }}
+                </span>
+                <span class="font-semibold text-ink">{{ sample.title }}</span>
+              </div>
+              <p class="mt-1.5 line-clamp-2 text-sm text-muted">{{ sample.body }}</p>
+            </div>
+            <div class="flex flex-none gap-2">
+              <button jae-button variant="ghost" (click)="startEdit(sample)">Edit</button>
+              <button jae-button variant="danger" (click)="remove(sample.id!)">Delete</button>
+            </div>
+          </div>
+        }
+      </div>
+    } @empty {
+      <p class="text-sm text-muted">No writing samples yet — add your first one below.</p>
+    }
+  </div>
+
+  <div class="mt-6 max-w-xl rounded-card border border-dashed border-line p-4">
+    <h3 class="text-sm font-semibold text-ink">Add a sample</h3>
+    <div class="mt-3 flex flex-col gap-3">
+      <jae-select label="Kind" [options]="kindOptions" [(value)]="newKind" />
+      <jae-text-field label="Title" [(value)]="newTitle" />
+      <jae-text-area label="Body" [rows]="6" [(value)]="newBody" />
+      <button jae-button class="self-start" [disabled]="adding() || !newTitle().trim()" (click)="add()">
+        {{ adding() ? 'Adding…' : 'Add sample' }}
+      </button>
+    </div>
+  </div>
+}

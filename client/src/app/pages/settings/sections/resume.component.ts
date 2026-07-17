@@ -19,14 +19,11 @@ export class ResumeSectionComponent {
   readonly saved = signal(false);
 
   constructor() {
-    void this.load();
-  }
-
-  private async load(): Promise<void> {
-    const profile = await firstValueFrom(this.api.getProfile());
-    this.facts = profile.facts ?? '';
-    this.resumeText.set(profile.resume_text ?? '');
-    this.loading.set(false);
+    this.api.getProfile().subscribe((profile) => {
+      this.facts = profile.facts ?? '';
+      this.resumeText.set(profile.resume_text ?? '');
+      this.loading.set(false);
+    });
   }
 
   async save(): Promise<void> {
