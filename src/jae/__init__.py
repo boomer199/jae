@@ -15,7 +15,9 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     app.config.update(load_config())
     if config_overrides:
         app.config.update(config_overrides)
-    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    uri = str(app.config["SQLALCHEMY_DATABASE_URI"])
+    if uri.startswith("sqlite:///"):
+        Path(uri.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     configure_logging(str(app.config["LOG_LEVEL"]))
 
     from jae.extensions import db, migrate
