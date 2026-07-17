@@ -1,4 +1,4 @@
-.PHONY: test lint dev-api dev-client dev codegen
+.PHONY: test lint dev-api dev-client dev codegen db-upgrade
 
 test:
 	uv run pytest
@@ -8,7 +8,10 @@ lint:
 	uv run ruff format --check src tests
 	uv run mypy
 
-dev-api:
+db-upgrade:
+	uv run flask --app jae:create_app db upgrade
+
+dev-api: db-upgrade
 	uv run flask --app jae:create_app run --debug --port 5001
 
 dev-client:
