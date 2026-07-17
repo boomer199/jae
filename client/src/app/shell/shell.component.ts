@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { HealthIndicatorComponent } from './health-indicator.component';
 import { NAV_GROUPS } from './nav';
 
 @Component({
   selector: 'jae-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, HealthIndicatorComponent],
   template: `
     <div class="flex min-h-dvh">
       <nav class="flex w-56 flex-none flex-col border-r border-line px-3 pb-4 pt-5">
@@ -33,7 +34,7 @@ import { NAV_GROUPS } from './nav';
         }
         <div class="flex-1"></div>
         <div class="flex flex-col gap-1.5 border-t border-line px-2.5 pt-3 text-xs text-muted">
-          <!-- health-indicator: Task 11 -->
+          <jae-health-indicator />
           <span>Next batch <span class="font-mono text-ink">—</span></span>
           <span>AI spend <span class="font-mono text-ink">$0.00</span> / mo</span>
           <a

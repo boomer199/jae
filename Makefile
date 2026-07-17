@@ -19,3 +19,4 @@ dev:
 
 codegen:
 	uv run flask --app jae:create_app openapi-export openapi.json
+	cd client && pnpm exec ng-openapi-gen
