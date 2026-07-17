@@ -66,6 +66,10 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
 
 ## Conventions
 
+- **Almost never write code comments.** Code must explain itself through naming and
+  structure. A comment is justified only for genuinely high-complexity code (a non-obvious
+  algorithm, a constraint the code cannot express). Never comment what a line does, where
+  code came from, or why a change is correct.
 - Commit messages: imperative subject; end with
   `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>`.
 - Every user-owned entity carries `user_id` — multi-user from day one, no shortcuts.
@@ -73,3 +77,6 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
   scraped postings and inbound email always in the user turn.
 - Secrets (API keys, webhook tokens) are encrypted at rest and never returned to the client
   in plaintext.
+- IMPORTANT: ALWAYS keep code as simple as possible, simple code wins over complicated code 99% of the time, 
+  the only time to write complex things is to save complexity or space on large datasets
+  on small things it does not matter

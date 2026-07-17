@@ -23,3 +23,6 @@ instance/
 .DS_Store
 .idea/
 .vscode/
+
+.superpowers/
+.docs/
