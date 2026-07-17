@@ -3,14 +3,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
 
-# Dev-only fallback secrets. Each is independent of SECRET_KEY and of each
-# other so that a leak of one (e.g. SECRET_KEY, which also signs Flask
-# sessions) does not automatically compromise JWT signing or Fernet
-# encryption of secrets at rest. In any non-local environment, set
-# JWT_SECRET_KEY and ENCRYPTION_KEY explicitly via env vars — do not rely on
-# these defaults.
 _DEV_ONLY_JWT_SECRET_KEY = "dev-only-not-secret-jwt"
-# A fixed, valid Fernet key. Not derived from SECRET_KEY or any other secret.
 _DEV_ONLY_ENCRYPTION_KEY = "xwk9Zwt7cFssfUUOTOYrgbhDzDQfTPQFOOmwgagluiA="
 
 
