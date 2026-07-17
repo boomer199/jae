@@ -10,6 +10,11 @@ dependencies = [
     "flask-migrate>=4.1",
     "sqlalchemy>=2.0",
     "structlog>=26.1",
+    "flask-jwt-extended>=4.7",
+    "passlib[argon2]>=1.7",
+    "argon2-cffi>=25",
+    "cryptography>=49",
+    "anthropic>=0.117",
 ]
 
 [dependency-groups]
