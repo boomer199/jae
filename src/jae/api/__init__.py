@@ -7,3 +7,7 @@ from jae.api.health import blp as health_blp
 def register_blueprints(api: Api) -> None:
     api.register_blueprint(health_blp)
     api.register_blueprint(auth_blp)
+
+    from jae.api.settings_core import blp as settings_core_blp
+
+    api.register_blueprint(settings_core_blp)
