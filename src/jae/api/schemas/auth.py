@@ -1,0 +1,38 @@
+from marshmallow import Schema, fields, validate
+
+
+class RegisterSchema(Schema):
+    email = fields.Email(required=True)
+    password = fields.String(required=True, validate=validate.Length(min=8))
+    display_name = fields.String(required=True, validate=validate.Length(min=1))
+
+
+class LoginSchema(Schema):
+    email = fields.Email(required=True)
+    password = fields.String(required=True)
+
+
+class UserSchema(Schema):
+    id = fields.Integer()
+    email = fields.String()
+    display_name = fields.String()
+
+
+class SetupSchema(Schema):
+    has_api_key = fields.Boolean()
+    role_type_count = fields.Integer()
+
+
+class TokenPairSchema(Schema):
+    access = fields.String()
+    refresh = fields.String()
+    user = fields.Nested(UserSchema)
+
+
+class AccessSchema(Schema):
+    access = fields.String()
+
+
+class MeSchema(Schema):
+    user = fields.Nested(UserSchema)
+    setup = fields.Nested(SetupSchema)

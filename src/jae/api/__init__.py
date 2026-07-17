@@ -1,7 +1,9 @@
 from flask_smorest import Api
 
+from jae.api.auth import blp as auth_blp
 from jae.api.health import blp as health_blp
 
 
 def register_blueprints(api: Api) -> None:
     api.register_blueprint(health_blp)
+    api.register_blueprint(auth_blp)
