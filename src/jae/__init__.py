@@ -9,8 +9,6 @@ from jae.logging import configure_logging
 
 __version__ = "0.1.0"
 
-_log = structlog.get_logger("jae.request")
-
 
 def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     app = Flask(__name__)
@@ -33,7 +31,9 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
 
     @app.after_request
     def _log_request(response: Response) -> Response:
-        _log.info("request", method=request.method, path=request.path, status=response.status_code)
+        structlog.get_logger("jae.request").info(
+            "request", method=request.method, path=request.path, status=response.status_code
+        )
         return response
 
     return app
