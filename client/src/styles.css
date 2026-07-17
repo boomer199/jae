@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "./theme/tokens.css";
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-serif);
+  text-wrap: balance;
+}

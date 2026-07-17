@@ -1,0 +1,45 @@
+from pathlib import Path
+from typing import Any
+
+import structlog
+from flask import Flask, Response, request
+
+from jae.config import load_config
+from jae.logging import configure_logging
+
+__version__ = "0.1.0"
+
+
+def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
+    app = Flask(__name__)
+    app.config.update(load_config())
+    if config_overrides:
+        app.config.update(config_overrides)
+    uri = str(app.config["SQLALCHEMY_DATABASE_URI"])
+    if uri.startswith("sqlite:///"):
+        Path(uri.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+    configure_logging(str(app.config["LOG_LEVEL"]))
+
+    from jae.extensions import db, migrate
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    from jae.api import register_blueprints
+    from jae.core import models  # noqa: F401  (populate metadata for autogenerate)
+    from jae.extensions import api
+
+    api.init_app(app)
+    register_blueprints(api)
+
+    from jae.cli import register_cli
+
+    register_cli(app)
+
+    @app.after_request
+    def _log_request(response: Response) -> Response:
+        structlog.get_logger("jae.request").info(
+            "request", method=request.method, path=request.path, status=response.status_code
+        )
+        return response
+
+    return app

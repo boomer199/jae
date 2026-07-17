@@ -1,0 +1,12 @@
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+
+@Component({
+  selector: 'jae-stat-tile',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './stat-tile.component.html',
+  host: { class: 'block min-w-28 rounded-card border border-line bg-surface px-4 py-3' },
+})
+export class StatTileComponent {
+  readonly value = input.required<string>();
+  readonly label = input.required<string>();
+}
