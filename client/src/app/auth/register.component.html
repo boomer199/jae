@@ -1,0 +1,19 @@
+<div class="flex min-h-dvh items-center justify-center bg-bg px-4">
+  <div class="w-full max-w-[380px] rounded-card border border-line bg-surface p-8">
+    <div class="mb-6 font-serif text-2xl font-semibold text-ink">JAE</div>
+    <h1 class="mb-6 text-sm font-semibold text-muted">Create your account</h1>
+    <form class="flex flex-col gap-4" (submit)="$event.preventDefault(); submit()">
+      <jae-text-field label="Display name" [(value)]="displayName" />
+      <jae-text-field label="Email" type="email" [(value)]="email" />
+      <jae-text-field label="Password" type="password" [(value)]="password" />
+      @if (error()) {
+        <p class="text-xs text-danger">{{ error() }}</p>
+      }
+      <button jae-button type="submit" class="w-full justify-center">Create account</button>
+    </form>
+    <p class="mt-5 text-center text-xs text-muted">
+      Already have an account?
+      <a routerLink="/login" class="font-medium text-accent-text hover:underline">Sign in</a>
+    </p>
+  </div>
+</div>
