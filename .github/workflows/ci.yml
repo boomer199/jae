@@ -19,26 +19,6 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: client
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: client/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: client/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec ng lint
-      - run: pnpm exec ng test --watch=false
-      - run: pnpm exec ng build
-
-  contract:
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -51,6 +31,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: client/pnpm-lock.yaml
       - run: uv sync --locked
-      - run: uv run flask --app jae:create_app openapi-export openapi.json
-      - run: cd client && pnpm install --frozen-lockfile && pnpm exec ng-openapi-gen
-      - run: git diff --exit-code && test -z "$(git status --porcelain)"
+      - run: cd client && pnpm install --frozen-lockfile
+      - run: make codegen
+      - run: cd client && pnpm exec ng lint
+      - run: cd client && pnpm exec ng test --watch=false
+      - run: cd client && pnpm exec ng build

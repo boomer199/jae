@@ -12,6 +12,10 @@ node_modules/
 dist/
 .angular/
 
+# Generated API contract (rebuild with `make codegen`)
+openapi.json
+client/src/app/api/
+
 # Data & secrets
 *.sqlite3
 *.db

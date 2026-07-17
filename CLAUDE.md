@@ -35,8 +35,9 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
 - **Frontend:** Angular 22 (`client/`) — standalone components, signals, zoneless, Vitest,
   ESLint, Tailwind v4, **pnpm** only.
 - **Contract:** `make codegen` → `flask openapi-export` writes `openapi.json` →
-  `ng-openapi-gen` writes `client/src/app/api/`. Both are committed and **never hand-edited**;
-  CI fails if regeneration produces a diff.
+  `ng-openapi-gen` writes `client/src/app/api/`. Both are **generated and gitignored** —
+  never hand-edit; `make build` / `make dev-client` regenerate automatically, and CI
+  runs `make codegen` before building the frontend.
 
 ## Run
 
@@ -48,7 +49,8 @@ real writing, watches favorites, reads a dedicated inbox, and learns from outcom
 
 - Backend: `make test` (pytest) · `make lint` (ruff check, ruff format --check, mypy).
 - Frontend: `cd client && pnpm exec ng test --watch=false` · `pnpm exec ng lint`.
-- Contract: `make codegen` must be idempotent — run twice, `git status` clean.
+- Contract: `make codegen` regenerates the client at any time (output is gitignored);
+  fresh clones get it automatically via `make dev` / `make build`.
 - Adapter tests (Phase 2+) run against saved fixture payloads; live network calls only in a
   manual opt-in suite, never CI.
 

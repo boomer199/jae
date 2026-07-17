@@ -19,7 +19,7 @@ Open http://localhost:4200 — you land on the Dashboard.
 
     make test               # backend pytest
     make lint               # ruff + mypy
-    make codegen            # openapi.json -> client/src/app/api (committed)
+    make codegen            # openapi.json -> client/src/app/api (generated, gitignored)
     cd client && pnpm exec ng test --watch=false   # frontend tests
 
 Phase 0 delivers the styled shell and plumbing; features arrive phase-by-phase
