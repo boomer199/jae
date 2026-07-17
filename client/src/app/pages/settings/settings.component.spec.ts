@@ -7,7 +7,7 @@ import { SettingsComponent } from './settings.component';
 describe('SettingsComponent', () => {
   it('renders the section rail', async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(SettingsComponent);
     await fixture.whenStable();

@@ -15,7 +15,7 @@ describe('jwtInterceptor', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '**', children: [] }]),
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
       ],

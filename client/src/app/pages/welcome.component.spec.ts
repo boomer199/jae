@@ -7,7 +7,7 @@ import { WelcomeComponent } from './welcome.component';
 describe('WelcomeComponent', () => {
   it('starts on the Roles step with the two suggestions', async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(WelcomeComponent);
     await fixture.whenStable();

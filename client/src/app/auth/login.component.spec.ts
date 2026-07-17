@@ -7,7 +7,7 @@ import { LoginComponent } from './login.component';
 describe('LoginComponent', () => {
   it('renders email + password fields and a sign-in button', async () => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(LoginComponent);
     await fixture.whenStable();
