@@ -1,0 +1,11 @@
+import { inject } from '@angular/core';
+import { CanActivateFn, Router } from '@angular/router';
+import { AuthStore } from './auth.service';
+
+export const authGuard: CanActivateFn = () => {
+  const store = inject(AuthStore);
+  const router = inject(Router);
+  if (!store.accessToken() && !store.refreshToken) return router.parseUrl('/login');
+  if (store.setup()?.role_type_count === 0) return router.parseUrl('/welcome');
+  return true;
+};
