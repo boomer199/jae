@@ -1,3 +1,4 @@
 uv.lock linguist-generated=true
 client/pnpm-lock.yaml linguist-generated=true
 migrations/versions/*.py linguist-generated=true
+tests/fixtures/scraping/** linguist-generated=true
