@@ -100,3 +100,54 @@ def test_apple_and_meta_best_effort_never_raise(monkeypatch) -> None:
 
     assert DirectAdapter().fetch(_Src("apple"), FetchOptions()) == []
     assert DirectAdapter().fetch(_Src("meta"), FetchOptions()) == []
+
+
+def test_amazon_returns_partial_results_on_mid_pagination_error(monkeypatch) -> None:
+    """A page-1 success followed by a page-2 exception must return the page-1 job,
+    not discard it — the adapter contract is 'catch all, log, return partial'."""
+    page1 = {
+        "hits": 200,  # more than one page's worth, so the loop pages again
+        "jobs": [
+            {
+                "id": "AMZ1",
+                "title": "SWE Intern",
+                "normalized_location": "Seattle, WA",
+                "job_path": "/en/jobs/AMZ1",
+                "posted_date": "2026-07-01",
+            }
+        ],
+    }
+    calls = {"n": 0}
+
+    def _get_json(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return page1
+        raise RuntimeError("simulated network failure on page 2")
+
+    monkeypatch.setattr("jae.scraping.adapters.direct.get_json", _get_json)
+
+    jobs = DirectAdapter().fetch(_Src("amazon"), FetchOptions())
+
+    assert calls["n"] == 2  # confirms the second page really was attempted and failed
+    assert len(jobs) == 1
+    assert jobs[0].source_job_id == "AMZ1"
+
+
+def test_health_check_reflects_actual_fetch_success(monkeypatch) -> None:
+    payload = json.loads((FIX / "direct_amazon.json").read_text())
+    monkeypatch.setattr("jae.scraping.adapters.direct.get_json", lambda *a, **k: payload)
+
+    assert DirectAdapter().health_check(_Src("amazon")) is True
+
+
+def test_health_check_reflects_actual_fetch_failure(monkeypatch) -> None:
+    """A porter that swallows its exception and returns [] (e.g. a fully blocked
+    endpoint) must report unhealthy, not healthy — health_check must not just check
+    that fetch() didn't raise, since it never raises by contract."""
+    monkeypatch.setattr(
+        "jae.scraping.adapters.direct.get_json",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("simulated 403")),
+    )
+
+    assert DirectAdapter().health_check(_Src("amazon")) is False

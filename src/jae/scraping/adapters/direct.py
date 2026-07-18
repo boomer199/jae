@@ -85,7 +85,6 @@ def _fetch_amazon(source: Any, opts: FetchOptions) -> list[RawJobData]:
         structlog.get_logger("jae.scraping").warning(
             "adapter_fetch_error", source_type="direct", company="amazon", exc_info=True
         )
-        return []
     return out
 
 
@@ -149,7 +148,6 @@ def _fetch_google(source: Any, opts: FetchOptions) -> list[RawJobData]:
         structlog.get_logger("jae.scraping").warning(
             "adapter_fetch_error", source_type="direct", company="google", exc_info=True
         )
-        return []
     return out
 
 
@@ -214,7 +212,6 @@ def _fetch_microsoft(source: Any, opts: FetchOptions) -> list[RawJobData]:
         structlog.get_logger("jae.scraping").warning(
             "adapter_fetch_error", source_type="direct", company="microsoft", exc_info=True
         )
-        return []
     return out
 
 
@@ -282,7 +279,6 @@ def _fetch_apple(source: Any, opts: FetchOptions) -> list[RawJobData]:
         structlog.get_logger("jae.scraping").warning(
             "adapter_fetch_error", source_type="direct", company="apple", exc_info=True
         )
-        return []
     return out
 
 
@@ -325,7 +321,6 @@ def _fetch_tesla(source: Any, opts: FetchOptions) -> list[RawJobData]:
         structlog.get_logger("jae.scraping").warning(
             "adapter_fetch_error", source_type="direct", company="tesla", exc_info=True
         )
-        return []
     return out
 
 
@@ -385,7 +380,6 @@ def _fetch_meta(source: Any, opts: FetchOptions) -> list[RawJobData]:
         structlog.get_logger("jae.scraping").warning(
             "adapter_fetch_error", source_type="direct", company="meta", exc_info=True
         )
-        return []
     return out
 
 
@@ -416,8 +410,12 @@ class DirectAdapter(SourceAdapter):
         fn = _DISPATCH.get(company)
         if fn is None:
             return False
-        try:
-            fn(source, FetchOptions(max_items=1, timeout=5.0))
-            return True
-        except Exception:
-            return False
+        # Every porter already swallows all exceptions (never-raises contract), so a
+        # try/except here would be dead code. The real connectivity signal is whether
+        # the call actually yielded a job, mirroring workday.py/ats.py's `payload is
+        # not None` check: an unreachable/blocked endpoint returns [] just the same as
+        # a legitimately empty result set, so this can't perfectly disambiguate the
+        # two, but it correctly flips a 403'd/blocked endpoint from "healthy" to
+        # "unhealthy" instead of trusting a call that can never raise.
+        jobs = fn(source, FetchOptions(max_items=1, timeout=5.0))
+        return bool(jobs)
