@@ -1,0 +1,25 @@
+{
+  "operationResult": {
+    "result": {
+      "totalJobs": 2,
+      "jobs": [
+        {
+          "jobId": "1234567",
+          "title": "Software Engineer Intern",
+          "properties": {
+            "locations": ["Redmond, Washington, United States"],
+            "postingDate": "2026-07-10T00:00:00Z"
+          }
+        },
+        {
+          "jobId": "1234568",
+          "title": "Hardware Engineer Intern",
+          "properties": {
+            "locations": ["Mountain View, California, United States"],
+            "postingDate": "2026-07-11T00:00:00Z"
+          }
+        }
+      ]
+    }
+  }
+}
