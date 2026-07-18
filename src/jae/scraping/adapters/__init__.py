@@ -1,4 +1,4 @@
-"""Keyless + gated ATS adapters: importing this package registers all ten in the registry."""
+"""All source adapters: importing this package registers all fifteen in the registry."""
 
 from jae.scraping.adapters import (  # noqa: F401
     ashby,
@@ -6,8 +6,13 @@ from jae.scraping.adapters import (  # noqa: F401
     eightfold,
     gem,
     greenhouse,
+    hn,
     lever,
+    muse,
     phenom,
+    remoteok,
+    remotive,
+    simplify,
     smartrecruiters,
     vc_boards,
     workday,

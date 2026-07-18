@@ -1,0 +1,27 @@
+{
+  "job-count": 2,
+  "jobs": [
+    {
+      "id": 987654,
+      "url": "https://remotive.com/remote-jobs/software-dev/backend-intern-987654",
+      "title": "Backend Engineering Intern",
+      "company_name": "Remotia",
+      "candidate_required_location": "USA",
+      "publication_date": "2026-06-10T00:00:00",
+      "description": "<p>Work on our <strong>backend</strong> systems.</p>",
+      "job_type": "internship",
+      "category": "Software Development"
+    },
+    {
+      "id": 987655,
+      "url": "https://remotive.com/remote-jobs/software-dev/frontend-intern-987655",
+      "title": "Frontend Engineering Intern",
+      "company_name": "Remotia",
+      "candidate_required_location": "Worldwide",
+      "publication_date": "2026-06-11T00:00:00",
+      "description": "<p>Work on our frontend UI.</p>",
+      "job_type": "internship",
+      "category": "Software Development"
+    }
+  ]
+}

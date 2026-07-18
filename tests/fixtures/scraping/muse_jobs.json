@@ -1,0 +1,30 @@
+{
+  "page": 0,
+  "page_count": 1,
+  "results": [
+    {
+      "id": 111111,
+      "name": "Software Engineering Intern, Summer 2027",
+      "company": { "name": "Acme Corp" },
+      "locations": [{ "name": "San Francisco, CA" }],
+      "contents": "<p>Join our team as a <b>software engineering intern</b>.</p>",
+      "refs": {
+        "landing_page": "https://www.themuse.com/jobs/acmecorp/software-engineering-intern"
+      },
+      "publication_date": "2026-06-01T12:00:00Z",
+      "levels": [{ "name": "Internship" }]
+    },
+    {
+      "id": 222222,
+      "name": "Data Science Intern",
+      "company": { "name": "Beta Inc" },
+      "locations": [{ "name": "Remote" }],
+      "contents": "<p>Data science internship for undergrads.</p>",
+      "refs": {
+        "landing_page": "https://www.themuse.com/jobs/betainc/data-science-intern"
+      },
+      "publication_date": "2026-06-05T09:00:00Z",
+      "levels": [{ "name": "Internship" }]
+    }
+  ]
+}
