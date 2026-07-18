@@ -1,9 +1,11 @@
-"""SQLAlchemy ORM models — the user-scoped 7-table schema (user, settings, profile,
-writing samples, role types, pipeline stages, tags)."""
+"""SQLAlchemy ORM models — the user-scoped 7-table Phase 1 schema (user, settings, profile,
+writing samples, role types, pipeline stages, tags) plus the Phase 2 discovery schema
+(job sources, import runs, raw jobs, jobs)."""
 
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from jae.extensions import db
@@ -90,3 +92,89 @@ class Tag(db.Model):  # type: ignore[name-defined, misc]
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))
     color: Mapped[str] = mapped_column(String(16), default="#6E5DE7")
+
+
+class JobSource(db.Model):  # type: ignore[name-defined, misc]
+    """A discoverable job source (global catalog row when user_id is NULL, else user-owned)."""
+
+    __tablename__ = "job_source"
+    __table_args__ = (UniqueConstraint("user_id", "key", "source_type"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"), index=True, default=None)
+    key: Mapped[str] = mapped_column(String(128))
+    source_type: Mapped[str] = mapped_column(String(32), index=True)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    last_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class ImportRun(db.Model):  # type: ignore[name-defined, misc]
+    """One discovery run for a user; parent of RawJobs and per-source stat rows."""
+
+    __tablename__ = "import_run"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    started_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    triggered_by: Mapped[str] = mapped_column(String(16), default="manual")
+    status: Mapped[str] = mapped_column(String(16), default="running")
+
+
+class ImportRunSource(db.Model):  # type: ignore[name-defined, misc]
+    """Per-source yield stats for one run (backs the Data Sources page + staleness guard)."""
+
+    __tablename__ = "import_run_source"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_run_id: Mapped[int] = mapped_column(ForeignKey("import_run.id"), index=True)
+    job_source_id: Mapped[int] = mapped_column(ForeignKey("job_source.id"), index=True)
+    fetched: Mapped[int] = mapped_column(Integer, default=0)
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, default=0)
+    errors: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    error_detail: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class RawJob(db.Model):  # type: ignore[name-defined, misc]
+    """Two-level staging: the raw fetched item, before normalization into a Job."""
+
+    __tablename__ = "raw_job"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_run_id: Mapped[int] = mapped_column(ForeignKey("import_run.id"), index=True)
+    source_key: Mapped[str] = mapped_column(String(128))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    processed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Job(db.Model):  # type: ignore[name-defined, misc]
+    """A discovered job posting, user-scoped; score columns stay null until Phase 3."""
+
+    __tablename__ = "job"
+    __table_args__ = (UniqueConstraint("user_id", "dedup_hash"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    dedup_hash: Mapped[str] = mapped_column(String(64), index=True)
+    company: Mapped[str] = mapped_column(String(255))
+    title: Mapped[str] = mapped_column(String(512))
+    location: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    requirements: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    compensation: Mapped[str] = mapped_column(String(255), default="")
+    apply_url: Mapped[str] = mapped_column(Text, default="")
+    source_key: Mapped[str] = mapped_column(String(128))
+    source_job_id: Mapped[str] = mapped_column(String(255), default="")
+    date_posted: Mapped[str | None] = mapped_column(String(32), default=None)
+    discovered_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+    review_status: Mapped[str] = mapped_column(String(16), default="new")
+    role_type_id: Mapped[int | None] = mapped_column(ForeignKey("role_type.id"), default=None)
+    deterministic_score: Mapped[int | None] = mapped_column(Integer, default=None)
+    deterministic_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    ai_score: Mapped[int | None] = mapped_column(Integer, default=None)
+    ai_explanation: Mapped[str | None] = mapped_column(Text, default=None)
+    ai_strengths: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    ai_concerns: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    ai_flags: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
