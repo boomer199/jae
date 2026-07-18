@@ -1,0 +1,27 @@
+[
+  { "legal": "https://remoteok.com/legal", "id": "legal" },
+  {
+    "id": "1122334",
+    "slug": "swe-intern-remoteco",
+    "company": "RemoteCo",
+    "position": "Software Engineer Intern",
+    "description": "<p>Join RemoteCo as a software engineer intern.</p>",
+    "location": "Remote",
+    "tags": ["intern", "python", "remote"],
+    "url": "https://remoteok.com/remote-jobs/1122334",
+    "date": "2026-06-12T00:00:00+00:00",
+    "epoch": 1781740800
+  },
+  {
+    "id": "1122335",
+    "slug": "senior-swe-remoteco",
+    "company": "RemoteCo",
+    "position": "Senior Software Engineer",
+    "description": "<p>Senior engineering role.</p>",
+    "location": "Remote",
+    "tags": ["senior", "python"],
+    "url": "https://remoteok.com/remote-jobs/1122335",
+    "date": "2026-06-12T00:00:00+00:00",
+    "epoch": 1781740800
+  }
+]

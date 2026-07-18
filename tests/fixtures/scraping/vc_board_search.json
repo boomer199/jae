@@ -1,0 +1,883 @@
+{
+  "version": {
+    "client": {
+      "git": "b693321b623132024ba4a727fae613125e325ac7",
+      "date": "2026-07-17T19:54:55.061Z"
+    },
+    "server": {
+      "git": "b693321b623132024ba4a727fae613125e325ac7",
+      "date": "2026-07-17T19:54:55.061Z"
+    }
+  },
+  "jobs": [
+    {
+      "applyUrl": "https://www.revolut.com/en-US/careers/position/6888ecfb-6b75-4728-8a3c-f5717a0d6082/",
+      "companyDomain": "revolut.com",
+      "companyLogos": {
+        "manual": {
+          "height": 160,
+          "src": "https://dzh2zima160vx.cloudfront.net/logo/39beab6571c9decc73fd0dbf9908b6e8_192_160?Expires=1861920000&Signature=K2kXiEbjYSu3jEdcFVFI~uCnKb-ipFcWL8XWkhoTX67s0-fyiTCbucbna1AoZ05awwxHB0VcBp9JxAi8U~Hm~MmnqqFX0oOzA9Cvx5-L~pyrpyCzsTAzWGp3Nf8OZR9Zm0OvSsuXLPqIbjq9zVDJqWkfBBzI7P8qNOw2dU4s2yEmKDhf7efJ~JGplzwOne-SfgYIiT8fnhpkbEFfNAYbHVC6DCex~bUqdEQSxwyBd3HYi27dGFsdizzU-AL-dmMalTx2gLQmLTVMOa27To287F5~A-PmvuRxcIGcrT2VzOYurS9390WhFO6rUds5aZ~x3M1c-V29EX9AndcccFimVQ__&Key-Pair-Id=APKAII5OVX4LZ3WT422Q",
+          "width": 192
+        },
+        "linkedin": {
+          "height": 100,
+          "src": "https://dzh2zima160vx.cloudfront.net/profile/34b8534a65156bf205969bcf2ffcb916_100_100?Expires=1893456000&Signature=BiKmcxiNPbuqjhwxw~Nt7lj3XivNqPSJd-kol35597ZER91tDwpzk7Cpzfcz9OlrgPKWJi9kHZW64YPQXQy2ek7N1-Q85-xmz1wPLHAQOnZbQqlUN6hgwiAIE-kryImkAEKSvMfuGonxXOEeTZ5Yem~v80UYet4bR9tsRzuS9pGjCn4ZNKi423DW1D41s9mUSp~fpxJbYrPOTQB15m~B6zvsrgKP-xsa4JgflEUkpDvOyml-v4ujV9~0sZ1YKt8-t70F49GY2fpmgEJUTNVgv0OmxNh3Azb9ACuswCFoyliJ0xPCfi4rQApFG96xcm4y66O9aDU4TT5Cv02ExRFuOg__&Key-Pair-Id=APKAII5OVX4LZ3WT422Q",
+          "width": 100
+        }
+      },
+      "companyId": "Revolut",
+      "companySlug": "revolut",
+      "companyName": "Revolut",
+      "companyStaffCount": 18271,
+      "considerHosted": false,
+      "departments": [
+        "Sales"
+      ],
+      "jobTypes": [
+        {
+          "id": "school-student",
+          "label": "Intern",
+          "value": "school-student"
+        },
+        {
+          "id": "sales",
+          "label": "Sales",
+          "value": "sales"
+        }
+      ],
+      "jobFunctions": [
+        {
+          "id": "Sales",
+          "label": "Sales",
+          "value": "Sales"
+        }
+      ],
+      "locations": [
+        "Barcelona, Spain",
+        "Dublin, Ireland",
+        "Ireland - Remote, Ireland",
+        "Krakow, Poland",
+        "Lisbon, Portugal",
+        "Lithuania - Remote, Lithuania",
+        "London, United Kingdom",
+        "Madrid, Spain",
+        "Poland - Remote, Poland",
+        "Porto - Remote, Portugal",
+        "Portugal - Remote, Portugal",
+        "Romania - Remote, Romania",
+        "Spain - Remote, Spain",
+        "UK - Remote, United Kingdom"
+      ],
+      "normalizedLocations": [
+        {
+          "id": "Spain",
+          "label": "Spain",
+          "value": "Spain"
+        },
+        {
+          "id": "Portugal",
+          "label": "Portugal",
+          "value": "Portugal"
+        },
+        {
+          "id": "Barcelona, Catalonia, Spain",
+          "label": "Barcelona, Catalonia, Spain",
+          "value": "Barcelona, Catalonia, Spain"
+        },
+        {
+          "id": "Romania",
+          "label": "Romania",
+          "value": "Romania"
+        },
+        {
+          "id": "Krakow",
+          "label": "Krakow",
+          "value": "Krakow"
+        },
+        {
+          "id": "Madrid, Madrid, Spain",
+          "label": "Madrid, Spain",
+          "value": "Madrid, Madrid, Spain"
+        },
+        {
+          "id": "Ireland",
+          "label": "Ireland",
+          "value": "Ireland"
+        },
+        {
+          "id": "Lithuania",
+          "label": "Lithuania",
+          "value": "Lithuania"
+        },
+        {
+          "id": "United Kingdom",
+          "label": "United Kingdom",
+          "value": "United Kingdom"
+        },
+        {
+          "id": "Poland",
+          "label": "Poland",
+          "value": "Poland"
+        },
+        {
+          "id": "London, Greater London, United Kingdom",
+          "label": "London",
+          "value": "London, Greater London, United Kingdom"
+        },
+        {
+          "id": "Dublin, Leinster, Ireland",
+          "label": "Dublin, Ireland",
+          "value": "Dublin, Leinster, Ireland"
+        }
+      ],
+      "skills": [
+        {
+          "id": "resume:English",
+          "label": "English",
+          "value": "resume:English"
+        },
+        {
+          "id": "resume:LinkedIn",
+          "label": "LinkedIn",
+          "value": "resume:LinkedIn"
+        },
+        {
+          "id": "resume:Case Studies",
+          "label": "Case Studies",
+          "value": "resume:Case Studies"
+        },
+        {
+          "id": "resume:Account Management",
+          "label": "Account Management",
+          "value": "resume:Account Management"
+        },
+        {
+          "id": "resume:Cold Calling",
+          "label": "Cold Calling",
+          "value": "resume:Cold Calling"
+        },
+        {
+          "id": "resume:Positioning",
+          "label": "Positioning",
+          "value": "resume:Positioning"
+        },
+        {
+          "id": "resume:Latvian",
+          "label": "Latvian",
+          "value": "resume:Latvian"
+        },
+        {
+          "id": "resume:Voter Targeting",
+          "label": "Voter Targeting/Outreach",
+          "value": "resume:Voter Targeting"
+        },
+        {
+          "id": "resume:Strategic Thinking",
+          "label": "Strategic Thinking",
+          "value": "resume:Strategic Thinking"
+        }
+      ],
+      "requiredSkills": [
+        {
+          "id": "resume:English",
+          "label": "English",
+          "value": "resume:English"
+        },
+        {
+          "id": "resume:LinkedIn",
+          "label": "LinkedIn",
+          "value": "resume:LinkedIn"
+        },
+        {
+          "id": "resume:Case Studies",
+          "label": "Case Studies",
+          "value": "resume:Case Studies"
+        }
+      ],
+      "preferredSkills": [
+        {
+          "id": "resume:Account Management",
+          "label": "Account Management",
+          "value": "resume:Account Management"
+        },
+        {
+          "id": "resume:Cold Calling",
+          "label": "Cold Calling",
+          "value": "resume:Cold Calling"
+        },
+        {
+          "id": "resume:Positioning",
+          "label": "Positioning",
+          "value": "resume:Positioning"
+        },
+        {
+          "id": "resume:Latvian",
+          "label": "Latvian",
+          "value": "resume:Latvian"
+        },
+        {
+          "id": "resume:Voter Targeting",
+          "label": "Voter Targeting/Outreach",
+          "value": "resume:Voter Targeting"
+        },
+        {
+          "id": "resume:Strategic Thinking",
+          "label": "Strategic Thinking",
+          "value": "resume:Strategic Thinking"
+        }
+      ],
+      "manager": false,
+      "consultant": false,
+      "contractor": false,
+      "considerLevels": [],
+      "regions": [
+        {
+          "id": "Eastern Europe",
+          "label": "Eastern Europe",
+          "value": "Eastern Europe"
+        },
+        {
+          "id": "Western Europe",
+          "label": "Western Europe",
+          "value": "Western Europe"
+        },
+        {
+          "id": "EMEA",
+          "label": "EMEA",
+          "value": "EMEA"
+        }
+      ],
+      "stages": [
+        {
+          "id": "1000+ employees",
+          "label": "1000+ employees",
+          "value": "1000+ employees"
+        },
+        {
+          "id": "Growth",
+          "label": "Growth",
+          "value": "Growth"
+        }
+      ],
+      "fundingLV": {
+        "id": "Growth",
+        "label": "Growth",
+        "value": "Growth"
+      },
+      "markets": [],
+      "timeStamp": "2026-07-17T17:57:51Z",
+      "title": "Graduate Sales Executive (Latvian Market)",
+      "url": "https://www.revolut.com/en-US/careers/position/6888ecfb-6b75-4728-8a3c-f5717a0d6082/",
+      "jobId": "6888ecfb-6b75-4728-8a3c-f5717a0d6082",
+      "remote": true,
+      "hybrid": false,
+      "scores": {
+        "score": 1001.0923963515108,
+        "matchScore": 0,
+        "ageScore": 0.9923963515108025,
+        "richnessScore": 1
+      },
+      "atsJobs": [],
+      "matchingTalent": {
+        "count": 0,
+        "matches": []
+      },
+      "jobSeniorities": [
+        {
+          "id": "intern",
+          "label": "Intern",
+          "value": "intern"
+        }
+      ],
+      "jobSeniorityIds": [
+        "intern"
+      ],
+      "isFeatured": false
+    },
+    {
+      "applyUrl": "https://jobs.ashbyhq.com/Bounce/018c40be-f9eb-46ca-84fa-90de5bf9f97c?utm_source=jobs.a16z.com",
+      "companyDomain": "usebounce.com",
+      "companyLogos": {
+        "manual": {
+          "height": 160,
+          "src": "https://dzh2zima160vx.cloudfront.net/logo/73c6d52c25cdd3ca5a783977c76f7614_254_160?Expires=1861920000&Signature=a~pMlwn8iGpJi4Llk2BpkZe7rZX9z1Jo~epTLBg3ppicDSaG7SxFWwJkF0-D47Yr1qt2X5tE1yfK~bXjyXzxzTQW2yKUnBacR~u6seKK~1IoSqPEMWax~7zvfgUCSIBlZbKr-WI65J2tTeyojykRA61h7HOq3LNYavXbZUbUmdKYWNugoctZtmHjIQhCtOA4vJCRzJZnIZYKXniMaumxMZk7jJ4WvJ8wl31vG4UR0wHnKcrIqtAQvIzKT3SEIyQYQ7OTJu34Jci9Yc719W2F9PVv5cuGdc6B8tuhv9RDnlco05hk-09PgfSPeYLmcjs05UcC0EfSiAwuyQFQrH~c1w__&Key-Pair-Id=APKAII5OVX4LZ3WT422Q",
+          "width": 254
+        },
+        "linkedin": {
+          "height": 100,
+          "src": "https://dzh2zima160vx.cloudfront.net/profile/5af70083f1019906d75c1003b0dc134b_100_100?Expires=1893456000&Signature=soYtCNwCN9d0yZHV8O1JRlxa4xPhpDyrnHjIDL1Lit9vnQDqZbKPe0eza0Sr4-U1SYmp1x0oKFO3SLPIil0RvcdY0LcZgwoYhW8jjEc9xyhDrv6w9HFyXR3iLmlOe9vCn8hm8YaCoKT8YJnIa7U1k3Mb0nDd-ew~jkOHbBAyoY6XJTxiGczhww4nNfA13maBJEAAxzv~aOv0cGYosCwkssGkwPaML9afVPQNfRl7e1KMABPcbRSC2EvJARqcSDxFl0uUoWaLEjAPrVv27YVp4xiCbGx0~c3isONMXg3TRJbtlSFyyJeF2Uy6BMoI5plBUF9aLoswOJEDMrb1ql~2Ww__&Key-Pair-Id=APKAII5OVX4LZ3WT422Q",
+          "width": 100
+        }
+      },
+      "companyId": "Use Bounce",
+      "companySlug": "use-bounce",
+      "companyName": "Bounce",
+      "companyStaffCount": 149,
+      "considerHosted": false,
+      "departments": [
+        "Growth"
+      ],
+      "jobTypes": [
+        {
+          "id": "school-student",
+          "label": "Intern",
+          "value": "school-student"
+        },
+        {
+          "id": "user-marketing",
+          "label": "Growth Manager",
+          "value": "user-marketing"
+        },
+        {
+          "id": "marketing-engagement",
+          "label": "Marketing Engagement",
+          "value": "marketing-engagement"
+        },
+        {
+          "id": "marketing-growth",
+          "label": "Marketing Growth",
+          "value": "marketing-growth"
+        },
+        {
+          "id": "marketing-acquisition",
+          "label": "Marketing Acquisition",
+          "value": "marketing-acquisition"
+        }
+      ],
+      "jobFunctions": [
+        {
+          "id": "Marketing",
+          "label": "Marketing",
+          "value": "Marketing"
+        }
+      ],
+      "locations": [
+        "Lisbon, Portugal, Portugal",
+        "Portugal"
+      ],
+      "normalizedLocations": [
+        {
+          "id": "Portugal",
+          "label": "Portugal",
+          "value": "Portugal"
+        }
+      ],
+      "skills": [
+        {
+          "id": "resume:Artificial Intelligence",
+          "label": "Artificial Intelligence",
+          "value": "resume:Artificial Intelligence"
+        },
+        {
+          "id": "resume:Storage",
+          "label": "Storage",
+          "value": "resume:Storage"
+        },
+        {
+          "id": "resume:Cloud Storage",
+          "label": "Cloud Storage",
+          "value": "resume:Cloud Storage"
+        },
+        {
+          "id": "resume:Quality Assurance",
+          "label": "Quality Assurance",
+          "value": "resume:Quality Assurance"
+        },
+        {
+          "id": "resume:Experimentation",
+          "label": "Experimentation",
+          "value": "resume:Experimentation"
+        },
+        {
+          "id": "resume:Attention to Detail",
+          "label": "Attention to Detail",
+          "value": "resume:Attention to Detail"
+        },
+        {
+          "id": "resume:Marketplace",
+          "label": "Marketplace",
+          "value": "resume:Marketplace"
+        },
+        {
+          "id": "resume:Audit",
+          "label": "Audit",
+          "value": "resume:Audit"
+        },
+        {
+          "id": "resume:SEO",
+          "label": "SEO",
+          "value": "resume:SEO"
+        }
+      ],
+      "requiredSkills": [
+        {
+          "id": "resume:Artificial Intelligence",
+          "label": "Artificial Intelligence",
+          "value": "resume:Artificial Intelligence"
+        },
+        {
+          "id": "resume:Storage",
+          "label": "Storage",
+          "value": "resume:Storage"
+        },
+        {
+          "id": "resume:Cloud Storage",
+          "label": "Cloud Storage",
+          "value": "resume:Cloud Storage"
+        }
+      ],
+      "preferredSkills": [
+        {
+          "id": "resume:Quality Assurance",
+          "label": "Quality Assurance",
+          "value": "resume:Quality Assurance"
+        },
+        {
+          "id": "resume:Experimentation",
+          "label": "Experimentation",
+          "value": "resume:Experimentation"
+        },
+        {
+          "id": "resume:Attention to Detail",
+          "label": "Attention to Detail",
+          "value": "resume:Attention to Detail"
+        },
+        {
+          "id": "resume:Marketplace",
+          "label": "Marketplace",
+          "value": "resume:Marketplace"
+        },
+        {
+          "id": "resume:Audit",
+          "label": "Audit",
+          "value": "resume:Audit"
+        },
+        {
+          "id": "resume:SEO",
+          "label": "SEO",
+          "value": "resume:SEO"
+        }
+      ],
+      "manager": false,
+      "consultant": false,
+      "contractor": false,
+      "considerLevels": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ],
+      "regions": [
+        {
+          "id": "Western Europe",
+          "label": "Western Europe",
+          "value": "Western Europe"
+        },
+        {
+          "id": "EMEA",
+          "label": "EMEA",
+          "value": "EMEA"
+        }
+      ],
+      "stages": [
+        {
+          "id": "100-1000 employees",
+          "label": "100-1000 employees",
+          "value": "100-1000 employees"
+        },
+        {
+          "id": "Growth",
+          "label": "Growth",
+          "value": "Growth"
+        }
+      ],
+      "fundingLV": {
+        "id": "Growth",
+        "label": "Growth",
+        "value": "Growth"
+      },
+      "markets": [
+        {
+          "id": "Consumer",
+          "label": "Consumer",
+          "value": "Consumer"
+        }
+      ],
+      "timeStamp": "2026-07-16T00:00:00Z",
+      "title": "Organic Growth Intern",
+      "url": "https://jobs.ashbyhq.com/Bounce/018c40be-f9eb-46ca-84fa-90de5bf9f97c",
+      "jobId": "018c40be-f9eb-46ca-84fa-90de5bf9f97c",
+      "remote": false,
+      "hybrid": false,
+      "scores": {
+        "score": 1001.0341133930235,
+        "matchScore": 0,
+        "ageScore": 0.9341133930235339,
+        "richnessScore": 1
+      },
+      "atsJobs": [],
+      "matchingTalent": {
+        "count": 0,
+        "matches": []
+      },
+      "jobSeniorities": [
+        {
+          "id": "intern",
+          "label": "Intern",
+          "value": "intern"
+        }
+      ],
+      "jobSeniorityIds": [
+        "intern"
+      ],
+      "isFeatured": false
+    },
+    {
+      "applyUrl": "https://jobs.ashbyhq.com/opengov/157f626c-df8b-478d-97ef-78426f2af67d?utm_source=jobs.a16z.com",
+      "companyDomain": "opengov.com",
+      "companyLogos": {
+        "manual": {
+          "height": 160,
+          "src": "https://dzh2zima160vx.cloudfront.net/logo/57eee65cebbab28a8df4ca44e5105dd1_289_160?Expires=1861920000&Signature=ZuQKyX48PiPXupEj-H1Es68ysIHnG1wq5xTfz6qsbQ9FmOU4rK~Ll-VWycRQRb~l2U06dxs6~byRSwInYYKbT~qx28zWkArGyyn6nKlPrnClq2PLS4asYIlBPtJqG2rW-OAxz78YJJhkSwF9nXcJp-snoZoLOv12L4QSw~rCf1S6DhYTS5gXhK~-a8DFswQENROTHOBmShWG0QiwNjcRp2PBuvvHfLS1eoscKUfe7CXs4FEl4OX407kxF4d50cjfvMnX5PSd9ZiwfNJUPf2MxWgkyBnv5hAYL85Xc2QZhCBAv3HvewQ8yTCgnbgXqeL8cSeyRRz51IlZTirEYG6Bag__&Key-Pair-Id=APKAII5OVX4LZ3WT422Q",
+          "width": 289
+        },
+        "linkedin": {
+          "height": 100,
+          "src": "https://dzh2zima160vx.cloudfront.net/profile/78f9c6462e0c4314f04c02885a101be9_100_100?Expires=1893456000&Signature=TP0byh1tR4CRTx7uxlWuPrUwFH~m0CcAFluoWeFqxBzAKhp3ET6rZ7WRmsEfWYnQaYJ211LcOp2evYAaeqckYoJyivrBVbFAEfmo~ZwCaQnIzdFDYLy1csOSagGNbNNwW1BAqjS5Z~d-OtOHtAuqWy4vVFDEHil7LYEQXo9ZOiXMhcKInoCfeHePUQr3N36ra2DWxTdqW3aLCvScd2jVpbHVwfAXa~VphJHz3TSg11k5WCM7~g8i77Q2MzUkix1fThf1dQrQxov49H3aCEtEt0ix-cwDtRdp-rLip~3YLP6l5UyZpsIdRfvHQWg2RRQWHb14A9yhowh-Zb1~IHX6sQ__&Key-Pair-Id=APKAII5OVX4LZ3WT422Q",
+          "width": 100
+        }
+      },
+      "companyId": "OpenGov",
+      "companySlug": "opengov",
+      "companyName": "OpenGov",
+      "companyStaffCount": 1009,
+      "considerHosted": false,
+      "departments": [
+        "Marketing"
+      ],
+      "jobTypes": [
+        {
+          "id": "school-student",
+          "label": "Intern",
+          "value": "school-student"
+        }
+      ],
+      "jobFunctions": [],
+      "locations": [
+        "Chicago, Illinois, United States",
+        "US | Illinois | Chicago"
+      ],
+      "normalizedLocations": [
+        {
+          "id": "Illinois",
+          "label": "Illinois",
+          "value": "Illinois"
+        },
+        {
+          "id": "Chicago, Illinois",
+          "label": "Chicago, Illinois",
+          "value": "Chicago, Illinois"
+        }
+      ],
+      "salary": {
+        "period": {
+          "label": "Hour",
+          "value": "hour"
+        },
+        "minValue": 20,
+        "maxValue": 21,
+        "currency": {
+          "label": "USD",
+          "value": "USD"
+        },
+        "isOriginal": true
+      },
+      "skills": [
+        {
+          "id": "resume:Service",
+          "label": "Service",
+          "value": "resume:Service"
+        },
+        {
+          "id": "resume:ROI",
+          "label": "ROI",
+          "value": "resume:ROI"
+        },
+        {
+          "id": "resume:ERP",
+          "label": "ERP",
+          "value": "resume:ERP"
+        },
+        {
+          "id": "resume:State & Local",
+          "label": "State & Local",
+          "value": "resume:State & Local"
+        },
+        {
+          "id": "resume:Artificial Intelligence",
+          "label": "Artificial Intelligence",
+          "value": "resume:Artificial Intelligence"
+        },
+        {
+          "id": "resume:Vendor Management",
+          "label": "Vendor Management",
+          "value": "resume:Vendor Management"
+        },
+        {
+          "id": "resume:Procurement",
+          "label": "Procurement",
+          "value": "resume:Procurement"
+        },
+        {
+          "id": "resume:Logistics",
+          "label": "Logistics",
+          "value": "resume:Logistics"
+        },
+        {
+          "id": "resume:Marketing",
+          "label": "Marketing",
+          "value": "resume:Marketing"
+        },
+        {
+          "id": "resume:Revenue Management",
+          "label": "Revenue Management",
+          "value": "resume:Revenue Management"
+        },
+        {
+          "id": "resume:Asset Management",
+          "label": "Asset Management",
+          "value": "resume:Asset Management"
+        },
+        {
+          "id": "resume:Brand Awareness",
+          "label": "Brand Awareness",
+          "value": "resume:Brand Awareness"
+        },
+        {
+          "id": "resume:Budgeting",
+          "label": "Budgeting",
+          "value": "resume:Budgeting"
+        },
+        {
+          "id": "resume:Local Government",
+          "label": "Local Government",
+          "value": "resume:Local Government"
+        },
+        {
+          "id": "resume:Sales & Marketing",
+          "label": "Sales & Marketing",
+          "value": "resume:Sales & Marketing"
+        },
+        {
+          "id": "resume:Contract Management",
+          "label": "Contract Management",
+          "value": "resume:Contract Management"
+        },
+        {
+          "id": "resume:Field Marketing",
+          "label": "Field Marketing",
+          "value": "resume:Field Marketing"
+        },
+        {
+          "id": "resume:Licensing",
+          "label": "Licensing",
+          "value": "resume:Licensing"
+        }
+      ],
+      "requiredSkills": [
+        {
+          "id": "resume:Service",
+          "label": "Service",
+          "value": "resume:Service"
+        },
+        {
+          "id": "resume:ROI",
+          "label": "ROI",
+          "value": "resume:ROI"
+        },
+        {
+          "id": "resume:ERP",
+          "label": "ERP",
+          "value": "resume:ERP"
+        }
+      ],
+      "preferredSkills": [
+        {
+          "id": "resume:State & Local",
+          "label": "State & Local",
+          "value": "resume:State & Local"
+        },
+        {
+          "id": "resume:Artificial Intelligence",
+          "label": "Artificial Intelligence",
+          "value": "resume:Artificial Intelligence"
+        },
+        {
+          "id": "resume:Vendor Management",
+          "label": "Vendor Management",
+          "value": "resume:Vendor Management"
+        },
+        {
+          "id": "resume:Procurement",
+          "label": "Procurement",
+          "value": "resume:Procurement"
+        },
+        {
+          "id": "resume:Logistics",
+          "label": "Logistics",
+          "value": "resume:Logistics"
+        },
+        {
+          "id": "resume:Marketing",
+          "label": "Marketing",
+          "value": "resume:Marketing"
+        },
+        {
+          "id": "resume:Revenue Management",
+          "label": "Revenue Management",
+          "value": "resume:Revenue Management"
+        },
+        {
+          "id": "resume:Asset Management",
+          "label": "Asset Management",
+          "value": "resume:Asset Management"
+        },
+        {
+          "id": "resume:Brand Awareness",
+          "label": "Brand Awareness",
+          "value": "resume:Brand Awareness"
+        },
+        {
+          "id": "resume:Budgeting",
+          "label": "Budgeting",
+          "value": "resume:Budgeting"
+        },
+        {
+          "id": "resume:Local Government",
+          "label": "Local Government",
+          "value": "resume:Local Government"
+        },
+        {
+          "id": "resume:Sales & Marketing",
+          "label": "Sales & Marketing",
+          "value": "resume:Sales & Marketing"
+        },
+        {
+          "id": "resume:Contract Management",
+          "label": "Contract Management",
+          "value": "resume:Contract Management"
+        },
+        {
+          "id": "resume:Field Marketing",
+          "label": "Field Marketing",
+          "value": "resume:Field Marketing"
+        },
+        {
+          "id": "resume:Licensing",
+          "label": "Licensing",
+          "value": "resume:Licensing"
+        }
+      ],
+      "manager": false,
+      "consultant": false,
+      "contractor": false,
+      "considerLevels": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          4
+        ]
+      ],
+      "regions": [
+        {
+          "id": "Rust Belt",
+          "label": "Great Lakes Region",
+          "value": "Rust Belt"
+        },
+        {
+          "id": "North America",
+          "label": "North America",
+          "value": "North America"
+        },
+        {
+          "id": "Midwest",
+          "label": "Midwest",
+          "value": "Midwest"
+        },
+        {
+          "id": "Central US",
+          "label": "Central US",
+          "value": "Central US"
+        }
+      ],
+      "stages": [
+        {
+          "id": "1000+ employees",
+          "label": "1000+ employees",
+          "value": "1000+ employees"
+        }
+      ],
+      "markets": [
+        {
+          "id": "American Dynamism",
+          "label": "American Dynamism",
+          "value": "American Dynamism"
+        },
+        {
+          "id": "Enterprise",
+          "label": "Enterprise",
+          "value": "Enterprise"
+        }
+      ],
+      "timeStamp": "2026-07-13T00:00:00Z",
+      "title": "Events Intern",
+      "url": "https://jobs.ashbyhq.com/opengov/157f626c-df8b-478d-97ef-78426f2af67d",
+      "jobId": "157f626c-df8b-478d-97ef-78426f2af67d",
+      "remote": false,
+      "hybrid": false,
+      "scores": {
+        "score": 1001.0335689375779,
+        "matchScore": 0,
+        "ageScore": 0.833568937577932,
+        "richnessScore": 2
+      },
+      "atsJobs": [],
+      "matchingTalent": {
+        "count": 0,
+        "matches": []
+      },
+      "jobSeniorities": [
+        {
+          "id": "intern",
+          "label": "Intern",
+          "value": "intern"
+        }
+      ],
+      "jobSeniorityIds": [
+        "intern"
+      ],
+      "isFeatured": false
+    }
+  ],
+  "meta": {
+    "size": 5,
+    "sequence": "eyJfaWQiOiAiNDVjNzExZmVlMmQ2MTk5M2IxMzQwM2U3NzY3NDJiNTkiLCAic2NvcmUiOiAxMDAwLjkzMzg3MDQyMTEzNDd9"
+  },
+  "availableFilters": [
+    {
+      "param": "remoteOnly",
+      "value": "true",
+      "total": 59
+    }
+  ],
+  "total": 213,
+  "errors": [],
+  "debug": []
+}

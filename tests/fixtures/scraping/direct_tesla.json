@@ -1,0 +1,16 @@
+{
+  "listings": [
+    {
+      "id": "R123456",
+      "t": "Manufacturing Intern",
+      "l": "Fremont, California",
+      "dp": "2026-07-05"
+    },
+    {
+      "id": "R123457",
+      "t": "Firmware Engineering Intern",
+      "l": "Austin, Texas",
+      "dp": "2026-07-06"
+    }
+  ]
+}

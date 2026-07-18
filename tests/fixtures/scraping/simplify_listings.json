@@ -1,0 +1,35 @@
+[
+  {
+    "id": "abc123",
+    "company_name": "Gamma LLC",
+    "title": "Software Engineering Intern, Summer 2026",
+    "locations": ["New York, NY"],
+    "url": "https://simplify.jobs/p/gamma-swe-intern",
+    "active": true,
+    "is_visible": true,
+    "terms": ["Summer 2026"],
+    "date_posted": 1781654400
+  },
+  {
+    "id": "def456",
+    "company_name": "Delta Co",
+    "title": "Machine Learning Intern",
+    "locations": ["Remote in USA"],
+    "url": "https://simplify.jobs/p/delta-ml-intern",
+    "active": true,
+    "is_visible": true,
+    "terms": [],
+    "date_posted": 1781740800
+  },
+  {
+    "id": "ghi789",
+    "company_name": "Epsilon Inc",
+    "title": "Closed Internship",
+    "locations": ["Austin, TX"],
+    "url": "https://simplify.jobs/p/epsilon-intern",
+    "active": false,
+    "is_visible": true,
+    "terms": ["Summer 2026"],
+    "date_posted": 1781654400
+  }
+]

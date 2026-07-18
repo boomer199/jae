@@ -11,6 +11,7 @@ frontend, OpenAPI-generated client, dark-first "Ink & Iris" design system.
     uv sync                                            # backend deps
     cd client && pnpm install && cd ..
     uv run flask --app jae:create_app db upgrade       # create/upgrade local SQLite DB
+    uv run flask --app jae:create_app seed-sources     # seed the global discovery catalog
     make dev                                           # Flask :5001 + Angular :4200
 
 Open http://localhost:4200 — you land on the Dashboard.

@@ -1,0 +1,21 @@
+{
+  "res": {
+    "totalRecords": 2,
+    "searchResults": [
+      {
+        "positionId": "200-555111",
+        "postingTitle": "Software Engineering Intern",
+        "transformedPostingTitle": "software-engineering-intern",
+        "locations": [{"name": "Cupertino, California, United States"}],
+        "postingDate": "2026-07-08"
+      },
+      {
+        "positionId": "200-555112",
+        "postingTitle": "Machine Learning Intern",
+        "transformedPostingTitle": "machine-learning-intern",
+        "locations": [{"name": "Seattle, Washington, United States"}],
+        "postingDate": "2026-07-09"
+      }
+    ]
+  }
+}

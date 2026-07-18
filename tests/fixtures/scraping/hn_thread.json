@@ -1,0 +1,31 @@
+{
+  "story": {
+    "hits": [{ "objectID": "40000001", "title": "Ask HN: Who is hiring? (July 2026)" }]
+  },
+  "comments": {
+    "hits": [
+      {
+        "objectID": "40000101",
+        "parent_id": 40000001,
+        "author": "acme_hr",
+        "created_at": "2026-07-01T10:00:00.000Z",
+        "comment_text": "<p>Acme Corp | Software Engineering Intern | San Francisco, CA | Remote OK | $45/hr<p>We are looking for a summer intern to join our backend team. You will work with Python and Go, ship real features, and pair with senior engineers throughout the summer internship program.</p>"
+      },
+      {
+        "objectID": "40000102",
+        "parent_id": 40000001,
+        "author": "beta_hr",
+        "created_at": "2026-07-01T11:00:00.000Z",
+        "comment_text": "<p>Beta Inc | Data Intern | Remote<p>Join our data team this summer as an intern working on our analytics pipeline, building dashboards, and learning from senior data scientists on a distributed team.</p>"
+      },
+      {
+        "objectID": "40000103",
+        "parent_id": 40000099,
+        "author": "not_a_reply",
+        "created_at": "2026-07-01T12:00:00.000Z",
+        "comment_text": "<p>This is a reply to another comment, not a top-level posting, so it should be skipped since its parent_id does not match the story id at all.</p>"
+      }
+    ],
+    "nbPages": 1
+  }
+}

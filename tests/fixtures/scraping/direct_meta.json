@@ -1,0 +1,16 @@
+{
+  "data": {
+    "job_search": [
+      {
+        "id": "987654321",
+        "title": "Software Engineer Intern",
+        "locations": ["Menlo Park, CA"]
+      },
+      {
+        "id": "987654322",
+        "title": "Data Scientist Intern",
+        "locations": ["Seattle, WA"]
+      }
+    ]
+  }
+}

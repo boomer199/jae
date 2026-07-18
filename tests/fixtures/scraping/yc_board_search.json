@@ -1,0 +1,49 @@
+{
+  "jobs": [
+    {
+      "id": 31946,
+      "title": "Software Engineer Intern",
+      "jobType": "Intern",
+      "location": "Remote (US)",
+      "roleType": "Frontend",
+      "salary": null,
+      "companyName": "SafeButler",
+      "companySlug": "safebutler",
+      "companyBatch": "S17",
+      "companyOneLiner": "Your chief servant for shopping insurance",
+      "companyLogoUrl": "https://bookface-images.s3.amazonaws.com/small_logos/273a5d6a8a8f380e355bc73ae05efdd041e810cb.png",
+      "companyLastActiveAt": null,
+      "applyUrl": "https://account.ycombinator.com/authenticate?continue=https%3A%2F%2Fwww.workatastartup.com%2Fapplication%3Fcode%3D82ffd9ac-2c59-4f55-b020-4c991894dab3%26signup_job_id%3D31946&defaults%5Bemail%5D=search-3f8b9464696a456c%40placeholder.workatastartup.com&defaults%5Bfirst_name%5D&defaults%5Blast_name%5D&defaults%5BsignUpActive%5D=true&defaults%5Bwaas_company%5D=1611"
+    },
+    {
+      "id": 87659,
+      "title": "UI UX Intern",
+      "jobType": "Fulltime",
+      "location": "Gurugram, HR, IN / Gurugram, Haryana, IN",
+      "roleType": "UI / UX",
+      "salary": "\u20b910 - \u20b915 INR / monthly",
+      "companyName": "Cityfurnish",
+      "companySlug": "cityfurnish",
+      "companyBatch": "W19",
+      "companyOneLiner": "Cityfurnish - Commitment-free furniture rentals for a better you!",
+      "companyLogoUrl": "https://bookface-images.s3.amazonaws.com/small_logos/c2ca1df60e855a6b8cfddd28d710613fb25e77f6.png",
+      "companyLastActiveAt": "about 2 months ago",
+      "applyUrl": "https://account.ycombinator.com/authenticate?continue=https%3A%2F%2Fwww.workatastartup.com%2Fapplication%3Fcode%3D82ffd9ac-2c59-4f55-b020-4c991894dab3%26signup_job_id%3D87659&defaults%5Bemail%5D=search-3f8b9464696a456c%40placeholder.workatastartup.com&defaults%5Bfirst_name%5D&defaults%5Blast_name%5D&defaults%5BsignUpActive%5D=true&defaults%5Bwaas_company%5D=12257"
+    },
+    {
+      "id": 97389,
+      "title": "Content Writer (Intern)",
+      "jobType": "Intern",
+      "location": "Remote",
+      "roleType": null,
+      "salary": "\u20b930K - \u20b960K INR / monthly",
+      "companyName": "KorrAI",
+      "companySlug": "korrai",
+      "companyBatch": "W22",
+      "companyOneLiner": "Traceable AI for billion-dollar infrastructure.",
+      "companyLogoUrl": "https://bookface-images.s3.amazonaws.com/small_logos/33961621d8602321f304fcd55e4abfa80d7569d4.png",
+      "companyLastActiveAt": "2 days ago",
+      "applyUrl": "https://account.ycombinator.com/authenticate?continue=https%3A%2F%2Fwww.workatastartup.com%2Fapplication%3Fcode%3D82ffd9ac-2c59-4f55-b020-4c991894dab3%26signup_job_id%3D97389&defaults%5Bemail%5D=search-3f8b9464696a456c%40placeholder.workatastartup.com&defaults%5Bfirst_name%5D&defaults%5Blast_name%5D&defaults%5BsignUpActive%5D=true&defaults%5Bwaas_company%5D=26138"
+    }
+  ]
+}

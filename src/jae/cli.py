@@ -13,6 +13,14 @@ def register_cli(app: Flask) -> None:
         """Seed development data (harness only until Phase 1 adds the schema)."""
         click.echo("Nothing to seed yet - the schema arrives in Phase 1.")
 
+    @app.cli.command("seed-sources")
+    def seed_sources() -> None:
+        """Seed the global JobSource catalog (idempotent; skips already-seeded keys)."""
+        from jae.scraping.seed_sources import seed_global_sources
+
+        count = seed_global_sources()
+        click.echo(f"Inserted {count} global job sources.")
+
     @app.cli.command("openapi-export")
     @click.argument(
         "out", type=click.Path(dir_okay=False, path_type=Path), default=Path("openapi.json")

@@ -17,3 +17,15 @@ def register_blueprints(api: Api) -> None:
     from jae.api.settings_config import blp as settings_config_blp
 
     api.register_blueprint(settings_config_blp)
+
+    from jae.api.sources import blp as sources_blp
+
+    api.register_blueprint(sources_blp)
+
+    from jae.api.discovery import blp as discovery_blp
+
+    api.register_blueprint(discovery_blp)
+
+    from jae.api.jobs import blp as jobs_blp
+
+    api.register_blueprint(jobs_blp)
