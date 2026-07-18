@@ -1,0 +1,24 @@
+<span class="h-2.5 w-2.5 rounded-full {{ dotClass() }}" [title]="statusLabel()"></span>
+
+<div class="min-w-0">
+  <div class="flex items-center gap-2">
+    <span class="truncate font-semibold text-ink">{{ source().key }}</span>
+    <jae-tag>{{ source().source_type }}</jae-tag>
+    @if (source().is_global) {
+      <jae-tag>Global</jae-tag>
+    }
+    @if (!source().is_active) {
+      <jae-tag>Off</jae-tag>
+    }
+  </div>
+</div>
+
+<span class="text-right font-mono text-sm tabular-nums text-ink">{{ latest().fetched ?? '—' }}</span>
+<span class="text-right font-mono text-sm tabular-nums text-ok">{{ latest().added ?? '—' }}</span>
+<span class="text-right font-mono text-sm tabular-nums text-muted">{{ latest().duplicates ?? '—' }}</span>
+<span class="text-right font-mono text-sm tabular-nums" [class.text-danger]="(latest().errors ?? 0) > 0" [class.text-muted]="!(latest().errors ?? 0)">
+  {{ latest().errors ?? '—' }}
+</span>
+<span class="text-right text-xs" [class.text-warn]="isStale()" [class.text-muted]="!isStale()">
+  {{ lastRunLabel() }}
+</span>

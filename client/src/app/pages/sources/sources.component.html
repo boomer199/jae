@@ -1,0 +1,89 @@
+<div class="flex items-start justify-between gap-4">
+  <div>
+    <h1 class="font-serif text-3xl font-semibold">Data Sources</h1>
+    <p class="mt-1 max-w-prose text-sm text-muted">
+      Per-source health, yields, and run triggers across every discovery tier.
+    </p>
+  </div>
+  <button jae-button [disabled]="running() || starting()" (click)="runDiscovery()">
+    {{ starting() ? 'Starting…' : running() ? 'Running…' : 'Run discovery' }}
+  </button>
+</div>
+
+@if (!loading() && staleSources().length > 0) {
+  <div class="mt-6 rounded-card border border-warn bg-raised px-4 py-3 text-sm text-ink">
+    <span class="font-semibold text-warn">{{ staleSources().length }}</span>
+    active source(s) haven't run in the last 24 hours.
+  </div>
+}
+
+@if (runProgress(); as progress) {
+  <jae-run-progress class="mt-6 block" [progress]="progress" />
+}
+
+<div class="mt-6 flex flex-wrap gap-4">
+  <jae-stat-tile [value]="sources().length + ''" label="Sources" />
+  <jae-stat-tile [value]="activeCount() + ''" label="Active" />
+  <jae-stat-tile [value]="totalNew() + ''" label="New (latest run)" />
+  <jae-stat-tile [value]="totalErrors() + ''" label="Errors (latest run)" />
+</div>
+
+@if (loading()) {
+  <div class="mt-6 flex flex-col gap-2">
+    <jae-skeleton height="2.75rem" />
+    <jae-skeleton height="2.75rem" />
+    <jae-skeleton height="2.75rem" />
+  </div>
+} @else if (sources().length === 0) {
+  <jae-empty-state
+    class="mt-6 block"
+    title="No sources yet"
+    message="Seed the global catalog on the backend (flask seed-sources), or add a source of your own to start discovering jobs."
+  />
+} @else {
+  <div class="mt-6 flex flex-col gap-6">
+    @for (group of groupedSources(); track group.tier) {
+      <div>
+        <h2 class="font-serif text-lg font-semibold text-ink">{{ group.tier }}</h2>
+        <div
+          class="mt-2 grid grid-cols-[auto_1fr_repeat(4,3.5rem)_8rem] gap-3 px-3 text-xs font-semibold text-muted"
+        >
+          <span></span>
+          <span>Source</span>
+          <span class="text-right">Fetched</span>
+          <span class="text-right">New</span>
+          <span class="text-right">Dupes</span>
+          <span class="text-right">Errors</span>
+          <span class="text-right">Last run</span>
+        </div>
+        <div class="mt-1 rounded-card border border-line bg-surface">
+          @for (source of group.sources; track source.id) {
+            <jae-source-row [source]="source" />
+          }
+        </div>
+      </div>
+    }
+  </div>
+}
+
+<div class="mt-8">
+  <h2 class="font-serif text-lg font-semibold text-ink">Recent runs</h2>
+  @if (runs().length === 0) {
+    <p class="mt-2 text-sm text-muted">No discovery runs yet.</p>
+  } @else {
+    <div class="mt-2 flex flex-col gap-2">
+      @for (run of runs(); track run.id) {
+        <div class="flex items-center justify-between rounded-card border border-line bg-surface px-4 py-2.5">
+          <div class="flex items-center gap-3">
+            <jae-tag [tone]="run.status === 'done' ? 'accent' : 'neutral'">{{ run.status }}</jae-tag>
+            <span class="text-sm text-ink">{{ formatDate(run.started_at) }}</span>
+          </div>
+          <span class="font-mono text-xs text-muted">
+            {{ runTotals(run).fetched }} fetched · {{ runTotals(run).added }} new ·
+            {{ runTotals(run).duplicates }} dupes · {{ runTotals(run).errors }} errors
+          </span>
+        </div>
+      }
+    </div>
+  }
+</div>
