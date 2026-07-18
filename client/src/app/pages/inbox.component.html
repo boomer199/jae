@@ -1,0 +1,49 @@
+<div>
+  <h1 class="font-serif text-3xl font-semibold">Inbox</h1>
+  <p class="mt-1 max-w-prose text-sm text-muted">
+    @if (!loading()) {
+      {{ countLabel() }} discovered so far, newest first.
+    } @else {
+      Loading discovered jobs…
+    }
+  </p>
+</div>
+
+@if (loading()) {
+  <div class="mt-6 flex flex-col gap-2">
+    <jae-skeleton height="3rem" />
+    <jae-skeleton height="3rem" />
+    <jae-skeleton height="3rem" />
+  </div>
+} @else if (jobs().length === 0) {
+  <jae-empty-state
+    class="mt-6 block"
+    title="No jobs yet"
+    message="Nothing has been discovered yet. Add or run a data source to start filling your inbox."
+  >
+    <a routerLink="/sources" class="text-sm font-semibold text-accent-text hover:underline">
+      Go to Data Sources →
+    </a>
+  </jae-empty-state>
+} @else {
+  <div class="mt-6 rounded-card border border-line bg-surface">
+    <div
+      class="grid grid-cols-[1fr_1.4fr_1fr_8rem_7rem] gap-3 border-b border-line px-4 py-2 text-xs font-semibold text-muted"
+    >
+      <span>Company</span>
+      <span>Title</span>
+      <span>Location</span>
+      <span>Source</span>
+      <span class="text-right">Posted</span>
+    </div>
+    @for (job of jobs(); track job.id) {
+      <div class="grid grid-cols-[1fr_1.4fr_1fr_8rem_7rem] items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
+        <span class="truncate font-semibold text-ink">{{ job.company }}</span>
+        <span class="truncate text-sm text-ink">{{ job.title }}</span>
+        <span class="truncate text-sm text-muted">{{ job.location || '—' }}</span>
+        <jae-tag>{{ job.source_key }}</jae-tag>
+        <span class="text-right font-mono text-xs text-muted">{{ job.date_posted || '—' }}</span>
+      </div>
+    }
+  </div>
+}

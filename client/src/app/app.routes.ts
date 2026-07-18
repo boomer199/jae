@@ -18,6 +18,7 @@ import { WritingSamplesSectionComponent } from './pages/settings/sections/writin
 import { RoleTypesSectionComponent } from './pages/settings/sections/role-types.component';
 import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tags.component';
 import { SourcesComponent } from './pages/sources/sources.component';
+import { InboxComponent } from './pages/inbox.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -36,7 +37,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       { path: 'dashboard', component: DashboardComponent },
-      { path: 'inbox', ...placeholder('Job Inbox', 'Phase 4', 'Keyboard-first triage of newly discovered jobs.') },
+      { path: 'inbox', component: InboxComponent },
       { path: 'sources', component: SourcesComponent },
       { path: 'pipeline', ...placeholder('Pipeline', 'Phase 4', 'Kanban and list views of your applications.') },
       { path: 'follow-ups', ...placeholder('Follow-ups', 'Phase 4', 'Rule-seeded and manual follow-ups, batch drafting.') },
