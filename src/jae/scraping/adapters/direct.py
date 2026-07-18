@@ -1,7 +1,7 @@
 """Direct big-tech adapter: one company careers backend has no shared ATS platform.
 
 Dispatches on `source.config["company"]` to a per-company `_fetch_<company>` function.
-Amazon/Google are verified live; Microsoft/Apple/Tesla/Meta are best-effort (wrapped to yield [] on failure).
+Amazon/Google are verified live; Microsoft/Apple/Tesla/Meta are best-effort (yield [] on failure).
 """
 
 import re
