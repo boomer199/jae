@@ -12,7 +12,7 @@ from flask_smorest import Blueprint, abort
 from sqlalchemy.exc import IntegrityError
 
 from jae.api.schemas.discovery import SourceActiveSchema, SourceSchema, SourceUpdateSchema
-from jae.core.models import ImportRunSource, JobSource
+from jae.core.models import ImportRun, ImportRunSource, JobSource
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.scraping import registry
@@ -35,7 +35,9 @@ def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
 def _latest_stat(source_id: int) -> dict[str, int] | None:
     stat = (
         db.session.query(ImportRunSource)
-        .filter_by(job_source_id=source_id)
+        .join(ImportRun, ImportRunSource.import_run_id == ImportRun.id)
+        .filter(ImportRunSource.job_source_id == source_id)
+        .filter(ImportRun.user_id == current_user_id())
         .order_by(ImportRunSource.id.desc())
         .first()
     )

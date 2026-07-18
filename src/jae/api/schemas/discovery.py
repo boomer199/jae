@@ -1,6 +1,6 @@
 """Marshmallow schemas for the discovery API: sources, runs/progress, and the jobs list."""
 
-from marshmallow import Schema, fields
+from marshmallow import Schema, fields, validate
 
 
 class SourceLatestSchema(Schema):
@@ -77,3 +77,8 @@ class JobsPageSchema(Schema):
     page = fields.Integer()
     per_page = fields.Integer()
     total = fields.Integer()
+
+
+class JobsQuerySchema(Schema):
+    page = fields.Integer(load_default=1, validate=validate.Range(min=1))
+    per_page = fields.Integer(load_default=25, validate=validate.Range(min=1, max=100))

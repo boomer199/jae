@@ -2,12 +2,11 @@
 
 from typing import Any
 
-from flask import request
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint
 
-from jae.api.schemas.discovery import JobsPageSchema
+from jae.api.schemas.discovery import JobsPageSchema, JobsQuerySchema
 from jae.core.models import Job
 from jae.core.security import current_user_id
 from jae.extensions import db
@@ -18,11 +17,12 @@ blp = Blueprint("Jobs", __name__, url_prefix="/api/jobs", description="Discovere
 @blp.route("")
 class Jobs(MethodView):
     @blp.doc(operationId="listJobs")
+    @blp.arguments(JobsQuerySchema, location="query")
     @blp.response(200, JobsPageSchema)
     @jwt_required()
-    def get(self) -> dict[str, Any]:
-        page = max(int(request.args.get("page", 1)), 1)
-        per_page = min(max(int(request.args.get("per_page", 25)), 1), 100)
+    def get(self, query_args: dict[str, Any]) -> dict[str, Any]:
+        page = query_args["page"]
+        per_page = query_args["per_page"]
         query = (
             db.session.query(Job)
             .filter_by(user_id=current_user_id())
