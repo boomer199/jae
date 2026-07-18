@@ -7,6 +7,9 @@ fetch() must never raise (adapters catch internally and return what they have).
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+# Firehose baseline; per-source config can override (see runner._run_one_source).
+DEFAULT_MAX_ITEMS = 1500
+
 
 @dataclass
 class RawJobData:
@@ -24,7 +27,7 @@ class RawJobData:
 
 @dataclass
 class FetchOptions:
-    max_items: int = 500
+    max_items: int = DEFAULT_MAX_ITEMS
     timeout: float = 15.0
 
 

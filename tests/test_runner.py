@@ -32,7 +32,7 @@ def test_run_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None
                     location="SF",
                     apply_url="u",
                     source_key="greenhouse",
-                ),  # filtered out (not intern)
+                ),  # not an intern role, but discovery stores everything structurally valid
             ]
 
         def health_check(self, source: Any) -> bool:
@@ -54,10 +54,11 @@ def test_run_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None
         assert run is not None
         assert run.status == "done" and run.user_id == u.id
         jobs = db.session.query(Job).filter_by(user_id=u.id).all()
-        assert len(jobs) == 1 and jobs[0].title == "SWE Intern"  # senior role filtered out
+        titles = {j.title for j in jobs}
+        assert len(jobs) == 2 and titles == {"SWE Intern", "Senior Engineer"}
         assert db.session.query(RawJob).filter_by(import_run_id=run_id).count() == 2
         stat = db.session.query(ImportRunSource).filter_by(import_run_id=run_id).one()
-        assert stat.fetched == 2 and stat.added == 1
+        assert stat.fetched == 2 and stat.added == 2
 
 
 def test_second_run_dedupes_against_existing(app: Flask, monkeypatch: Any) -> None:
@@ -94,3 +95,52 @@ def test_second_run_dedupes_against_existing(app: Flask, monkeypatch: Any) -> No
         runner.run_discovery(u.id)
         runner.run_discovery(u.id)
         assert db.session.query(Job).filter_by(user_id=u.id).count() == 1  # no duplicate
+
+
+def test_max_items_per_source_config_override_and_fallback(app: Flask, monkeypatch: Any) -> None:
+    """A source's config can override the firehose cap; missing/garbage values fall back to
+    DEFAULT_MAX_ITEMS rather than truncating silently or raising."""
+    from jae.core.models import JobSource, User
+    from jae.scraping import runner
+    from jae.scraping.base import DEFAULT_MAX_ITEMS, RawJobData, SourceAdapter
+
+    captured_max_items: list[int] = []
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            captured_max_items.append(opts.max_items)
+            return []
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+
+    with app.app_context():
+        u = User(email="c@example.com", password_hash="x", display_name="C")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(
+            JobSource(
+                key="s-override",
+                source_type="greenhouse",
+                config={"slug": "s-override", "max_items": 50},
+            )
+        )
+        db.session.add(
+            JobSource(key="s-default", source_type="greenhouse", config={"slug": "s-default"})
+        )
+        db.session.add(
+            JobSource(
+                key="s-garbage",
+                source_type="greenhouse",
+                config={"slug": "s-garbage", "max_items": "lots"},
+            )
+        )
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+
+        assert captured_max_items == [50, DEFAULT_MAX_ITEMS, DEFAULT_MAX_ITEMS]

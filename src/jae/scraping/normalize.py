@@ -1,14 +1,14 @@
-"""RawJobData -> Job candidate normalizer: builds the dedup hash and applies filters.keep().
+"""RawJobData -> Job candidate normalizer: builds the dedup hash and applies keep().
 
 `to_candidate` returns a plain dict of Job constructor kwargs (minus user-set score fields);
-`keep` decides whether a RawJobData survives the intern/exclusion/geo gate.
+`keep` only drops structurally-empty rows — role/industry/seniority/geography relevance is
+deferred to Phase-3 scoring (see jae.scraping.filters for those signals).
 """
 
 import hashlib
 from typing import Any
 
 from jae.scraping.base import RawJobData
-from jae.scraping.filters import location_ok, title_is_excluded, title_is_internish
 
 
 def _norm(s: str) -> str:
@@ -21,11 +21,7 @@ def dedup_hash(company: str, title: str, location: str) -> str:
 
 
 def keep(raw: RawJobData) -> bool:
-    return (
-        title_is_internish(raw.title)
-        and not title_is_excluded(raw.title)
-        and location_ok(raw.location)
-    )
+    return bool(raw.title.strip()) and bool(raw.company.strip())
 
 
 def to_candidate(raw: RawJobData, user_id: int) -> dict[str, Any]:
