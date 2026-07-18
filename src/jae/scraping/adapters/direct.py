@@ -1,11 +1,7 @@
 """Direct big-tech adapter: one company careers backend has no shared ATS platform.
 
-Dispatches on `source.config["company"]` to a per-company `_fetch_<company>` function
-(mirrors job-scraper-main/scrapers/direct.py). Amazon (JSON search, paginated) and
-Google (HTML anchor regex) are clean plain-HTTP endpoints, verified live. Microsoft,
-Apple, Tesla, and Meta are best-effort — real public APIs fronted by bot-resistant
-edges (Azure Front Door, Akamai, FB GraphQL doc_id rotation) that may block some IPs;
-each porter is wrapped so any failure yields [] rather than raising.
+Dispatches on `source.config["company"]` to a per-company `_fetch_<company>` function.
+Amazon/Google are verified live; Microsoft/Apple/Tesla/Meta are best-effort (wrapped to yield [] on failure).
 """
 
 import re
