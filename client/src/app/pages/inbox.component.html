@@ -39,7 +39,17 @@
     @for (job of jobs(); track job.id) {
       <div class="grid grid-cols-[1fr_1.4fr_1fr_8rem_7rem] items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
         <span class="truncate font-semibold text-ink">{{ job.company }}</span>
-        <span class="truncate text-sm text-ink">{{ job.title }}</span>
+        @if (job.apply_url) {
+          <a
+            [href]="job.apply_url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="truncate text-sm text-accent-text hover:underline"
+            >{{ job.title }}</a
+          >
+        } @else {
+          <span class="truncate text-sm text-ink">{{ job.title }}</span>
+        }
         <span class="truncate text-sm text-muted">{{ job.location || '—' }}</span>
         <jae-tag>{{ job.source_key }}</jae-tag>
         <span class="text-right font-mono text-xs text-muted">{{ job.date_posted || '—' }}</span>

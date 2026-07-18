@@ -69,6 +69,7 @@ class JobListItemSchema(Schema):
     source_key = fields.String()
     date_posted = fields.String(allow_none=True)
     review_status = fields.String()
+    apply_url = fields.String(allow_none=True)
 
 
 class JobsPageSchema(Schema):

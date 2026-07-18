@@ -40,6 +40,7 @@ class Jobs(MethodView):
                     "source_key": j.source_key,
                     "date_posted": j.date_posted,
                     "review_status": j.review_status,
+                    "apply_url": j.apply_url,
                 }
                 for j in items
             ],
