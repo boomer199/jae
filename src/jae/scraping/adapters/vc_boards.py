@@ -1,12 +1,6 @@
 """VC board adapter: a16z/Sequoia (Consider platform CSRF flow) and YC (WAAS, discovery-only).
 
-Ported from job-scraper-main/scrapers/vc_boards.py. Consider boards (a16z, sequoia): GET
-the board page, regex out window.serverInitialData for the CSRF token, then POST
-/api-boards/search-jobs with that token in the same session, paginating on meta.from
-until fewer jobs than requested come back. YC/WAAS: GET the jobs page, regex out the
-<meta name="csrf-token"> tag, then GET /jobs/search with that token. A missing/na CSRF
-token means the page shape drifted — fetch() returns [] rather than guessing at a broken
-flow.
+Ported from job-scraper-main/scrapers/vc_boards.py.
 """
 
 import json
