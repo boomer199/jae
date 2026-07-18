@@ -1,3 +1,10 @@
-"""Tier-1 keyless ATS adapters: importing this package registers all five in the registry."""
+"""Keyless ATS adapters: importing this package registers all six in the registry."""
 
-from jae.scraping.adapters import ashby, gem, greenhouse, lever, smartrecruiters  # noqa: F401
+from jae.scraping.adapters import (  # noqa: F401
+    ashby,
+    gem,
+    greenhouse,
+    lever,
+    smartrecruiters,
+    workday,
+)
