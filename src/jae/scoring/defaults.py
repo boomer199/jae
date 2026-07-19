@@ -1,0 +1,73 @@
+"""Scoring defaults: the 9 default deterministic dimensions (key/weight/intent/config per spec
+§4), Anthropic model prices ($/1M tokens), and the shared `OUTPUT_BUDGET`/`NEUTRAL` constants
+used by cost estimation and the dimension scorers.
+"""
+
+from typing import Any
+
+NEUTRAL = 50
+OUTPUT_BUDGET = 400
+
+# ($/1M input tokens, $/1M output tokens)
+MODEL_PRICES: dict[str, tuple[float, float]] = {
+    "claude-haiku-4-5": (1.0, 5.0),
+    "claude-sonnet-5": (3.0, 15.0),
+    "claude-opus-4-8": (5.0, 25.0),
+}
+
+DEFAULT_DIMENSIONS: list[dict[str, Any]] = [
+    {
+        "key": "role_match",
+        "weight": 20,
+        "intent": "Target roles whose title and description match your desired role.",
+        "config": {"include_titles": []},
+    },
+    {
+        "key": "seniority_fit",
+        "weight": 12,
+        "intent": "Match your desired seniority level.",
+        "config": {"desired_levels": []},
+    },
+    {
+        "key": "skills_match",
+        "weight": 15,
+        "intent": "Reward postings mentioning your key skills; penalize dealbreaker keywords.",
+        "config": {"include": [], "exclude": []},
+    },
+    {
+        "key": "location",
+        "weight": 12,
+        "intent": "Prefer remote and your preferred/acceptable locations.",
+        "config": {"remote_ok": True, "preferred": [], "acceptable": []},
+    },
+    {
+        "key": "comp",
+        "weight": 8,
+        "intent": "Reward postings that meet your compensation floor.",
+        "config": {"comp_floor": None},
+    },
+    {
+        "key": "company_fit",
+        "weight": 8,
+        "intent": "Favor companies matching your preferred stage/size/industry.",
+        "config": {"preferred": [], "avoid_industries": []},
+    },
+    {
+        "key": "recency",
+        "weight": 10,
+        "intent": "Favor freshly posted jobs over stale ones.",
+        "config": {},
+    },
+    {
+        "key": "source_quality",
+        "weight": 8,
+        "intent": "Favor postings with a full description over a thin stub.",
+        "config": {},
+    },
+    {
+        "key": "application_friction",
+        "weight": 7,
+        "intent": "Favor quick-apply postings over long application forms.",
+        "config": {},
+    },
+]
