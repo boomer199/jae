@@ -159,6 +159,16 @@ def test_comp_meets_floor_scales_below_and_neutral_when_absent() -> None:
     assert fn(no_floor, {"comp_floor": None}, EMPTY_CTX) == NEUTRAL
 
 
+def test_comp_handles_a_non_numeric_floor_without_crashing() -> None:
+    """A bad comp_floor config value (e.g. saved as a non-numeric string, or the wrong JSON
+    type entirely) must not 500 /deterministic/run -- treated the same as no floor configured
+    rather than letting float() raise past the dimension scorer."""
+    fn = registry.get("comp")
+    job = make_job(compensation="$130,000")
+    assert fn(job, {"comp_floor": "not-a-number"}, EMPTY_CTX) == NEUTRAL
+    assert fn(job, {"comp_floor": {"bad": "shape"}}, EMPTY_CTX) == NEUTRAL
+
+
 def test_company_fit_preferred_boosts_avoid_penalizes() -> None:
     fn = registry.get("company_fit")
     config = {"preferred": ["climate"], "avoid_industries": ["gambling"]}

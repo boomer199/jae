@@ -4,6 +4,8 @@ dimensions), deterministic-run result, AI estimate/run/progress, and the SpendLo
 
 from marshmallow import Schema, fields, validate
 
+from jae.api.schemas.settings import MODEL_CHOICES
+
 
 class ScoringDimensionSchema(Schema):
     id = fields.Integer(dump_only=True)
@@ -31,7 +33,7 @@ class ScoringDimensionUpdateSchema(Schema):
 
 class ScoringProfileUpdateSchema(Schema):
     ai_threshold = fields.Integer(validate=validate.Range(min=0, max=100))
-    ai_model = fields.String(allow_none=True)
+    ai_model = fields.String(allow_none=True, validate=validate.OneOf(MODEL_CHOICES))
     per_run_cap = fields.Integer(validate=validate.Range(min=1))
     dimensions = fields.List(fields.Nested(ScoringDimensionUpdateSchema))
 
@@ -47,6 +49,17 @@ class AiEstimateSchema(Schema):
     est_cost_usd = fields.Float()
 
 
+class AiRunRequestSchema(Schema):
+    """Body for POST /ai/run. `expected_count` is the confirmed job count the user saw in the
+    cost-confirm dialog (the estimate's `capped`); when given, the run is clamped to at most
+    this many jobs so a growing eligible set between estimate and run can never silently score
+    more than the user confirmed."""
+
+    expected_count = fields.Integer(
+        load_default=None, allow_none=True, validate=validate.Range(min=0)
+    )
+
+
 class AiRunTokenSchema(Schema):
     token = fields.String()
 
@@ -57,6 +70,8 @@ class AiRunProgressSchema(Schema):
     total = fields.Integer()
     stage = fields.String()
     scored = fields.Integer(allow_none=True)
+    eligible = fields.Integer(allow_none=True)
+    capped = fields.Integer(allow_none=True)
 
 
 class SpendLogSchema(Schema):

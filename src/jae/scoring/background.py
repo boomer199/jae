@@ -1,7 +1,7 @@
 """Gated AI-scoring background run: resolves the user's key + profile, scores the capped
-eligible set via a bounded worker pool (serial DB writes), logs one summed SpendLog row, and
-exposes the threaded-run + progress-registry pattern the scoring API polls (mirrors
-scraping/background.py).
+eligible set via a bounded worker pool (serial DB writes), logs a SpendLog row for whatever
+was actually scored, and exposes the threaded-run + progress-registry pattern the scoring API
+polls (mirrors scraping/background.py).
 """
 
 import threading
@@ -13,7 +13,7 @@ from typing import Any
 from flask import Flask
 
 from jae.core import crypto
-from jae.core.models import Job, ScoringDimension, SpendLog, UserSettings
+from jae.core.models import ScoringDimension, SpendLog, UserSettings
 from jae.extensions import db
 from jae.scoring import ai
 from jae.scoring.defaults import MODEL_PRICES
@@ -26,8 +26,13 @@ _AI_WORKERS = 4
 
 _RUNS: dict[str, dict[str, Any]] = {}
 _RUNNING_USERS: set[int] = set()
+# Guards the check-then-add on _RUNNING_USERS in start_run: Flask's dev server is threaded, so
+# two concurrent POST /ai/run requests for the same user could otherwise both observe "not
+# running" and both start a run (double spend).
+_RUNNING_USERS_LOCK = threading.Lock()
 
-_CallResult = tuple[Job, ai.AiResult | None, tuple[int, int] | None, str | None]
+# job_id (not a Job — worker threads never touch ORM objects) + the parsed result/usage/error.
+_CallResult = tuple[int, ai.AiResult | None, tuple[int, int] | None, str | None]
 
 
 class NoApiKeyError(Exception):
@@ -38,18 +43,36 @@ class AlreadyRunningError(Exception):
     """Raised when an AI-scoring run is already in progress for this user."""
 
 
-def _call(client: Any, job: Job, system_prompt: str, model: str) -> _CallResult:
+class UnknownModelError(Exception):
+    """Raised when the resolved AI model has no configured price. Raised BEFORE any paid call
+    so a mispriced/unrecognized model can never be run against — refusing to run beats running
+    at an unaudited or guessed price."""
+
+
+def _call(
+    client: Any, job_id: int, user_content: str, system_prompt: str, model: str
+) -> _CallResult:
+    """Runs on a worker thread. Takes plain data only (job_id + pre-built user_content) — never
+    a Job ORM instance, which would be a cross-thread access into the main thread's Session."""
     try:
-        result, usage = ai.score_one(client, job, system_prompt, model)
-        return job, result, usage, None
+        result, usage = ai.score_content(client, user_content, system_prompt, model)
+        return job_id, result, usage, None
     except Exception as exc:
-        return job, None, None, str(exc)
+        return job_id, None, None, str(exc)
 
 
-def run_ai_scoring(user_id: int, *, progress: dict[str, Any] | None = None) -> int:
-    """Resolve profile + key, score the capped eligible set, persist ai_* fields, and write
-    one summed SpendLog row. Per-job failures are isolated (ai_flags=["scoring_error: ..."])
-    and never abort the batch. Returns the number of jobs successfully scored."""
+def run_ai_scoring(
+    user_id: int,
+    *,
+    progress: dict[str, Any] | None = None,
+    expected_count: int | None = None,
+) -> int:
+    """Resolve profile + key, score the capped eligible set, persist ai_* fields, and write a
+    SpendLog row covering whatever was actually scored. Per-job failures are isolated
+    (ai_flags=["scoring_error: ..."]) and never abort the batch. `expected_count`, when given,
+    clamps the run to at most that many jobs — the count the user confirmed at estimate time —
+    so a growing eligible set between estimate and run can never silently score more than was
+    shown in the cost-confirm dialog. Returns the number of jobs successfully scored."""
     settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
     if settings is None or not settings.anthropic_api_key_encrypted:
         raise NoApiKeyError(f"No Anthropic API key configured for user {user_id}.")
@@ -62,10 +85,21 @@ def run_ai_scoring(user_id: int, *, progress: dict[str, Any] | None = None) -> i
         .all()
     )
     ctx = build_context(user_id)
-    jobs = eligible_jobs(user_id, profile)[: profile.per_run_cap]
+    eligible = eligible_jobs(user_id, profile)
+    jobs = eligible[: profile.per_run_cap]
+    if expected_count is not None:
+        jobs = jobs[: max(0, expected_count)]
 
     if progress is not None:
-        progress.update({"done": 0, "total": len(jobs), "stage": "scoring"})
+        progress.update(
+            {
+                "done": 0,
+                "total": len(jobs),
+                "stage": "scoring",
+                "eligible": len(eligible),
+                "capped": len(jobs),
+            }
+        )
 
     if not jobs:
         if progress is not None:
@@ -73,6 +107,18 @@ def run_ai_scoring(user_id: int, *, progress: dict[str, Any] | None = None) -> i
         return 0
 
     model = profile.ai_model or settings.default_model_scoring
+    if model not in MODEL_PRICES:
+        raise UnknownModelError(
+            f"No price configured for model {model!r}; refusing to run before any paid call."
+        )
+
+    # Snapshot plain data the workers need BEFORE submitting to the pool — the workers must
+    # never read a Job ORM instance directly (expire_on_commit expires it after every commit()
+    # below, and a cross-thread lazy-load on an expired instance through the shared Session is
+    # unsafe). jobs_by_id lets the main thread map results back for the serial DB writes.
+    jobs_by_id = {job.id: job for job in jobs}
+    work = [(job.id, ai.build_user_content(job)) for job in jobs]
+
     client = ai.make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
     system_prompt = ai.build_system_prompt(ctx, dims)
 
@@ -80,52 +126,76 @@ def run_ai_scoring(user_id: int, *, progress: dict[str, Any] | None = None) -> i
     total_out = 0
     scored = 0
 
-    with ThreadPoolExecutor(max_workers=min(_AI_WORKERS, len(jobs))) as pool:
-        futures = [pool.submit(_call, client, job, system_prompt, model) for job in jobs]
-        for i, future in enumerate(futures):
-            job, result, usage, error = future.result()
-            if error is not None or result is None or usage is None:
-                job.ai_flags = [f"scoring_error: {(error or 'unknown error')[:500]}"]
-            else:
-                job.ai_score = result.score
-                job.ai_explanation = result.explanation
-                job.ai_strengths = result.strengths
-                job.ai_concerns = result.concerns
-                job.ai_flags = result.flags
-                job.scored_at = datetime.now(UTC)
-                total_in += usage[0]
-                total_out += usage[1]
-                scored += 1
-            db.session.commit()
-            if progress is not None:
-                progress.update({"done": i + 1, "total": len(jobs), "stage": "scoring"})
-
-    if scored:
-        in_price, out_price = MODEL_PRICES[model]
-        cost = (total_in / 1_000_000) * in_price + (total_out / 1_000_000) * out_price
-        db.session.add(
-            SpendLog(
-                user_id=user_id,
-                source="ai_scoring",
-                model=model,
-                input_tokens=total_in,
-                output_tokens=total_out,
-                cost_usd=cost,
-                job_count=scored,
+    try:
+        with ThreadPoolExecutor(max_workers=min(_AI_WORKERS, len(jobs))) as pool:
+            futures = [
+                pool.submit(_call, client, job_id, user_content, system_prompt, model)
+                for job_id, user_content in work
+            ]
+            for i, future in enumerate(futures):
+                job_id, result, usage, error = future.result()
+                job = jobs_by_id[job_id]
+                if error is not None or result is None or usage is None:
+                    job.ai_flags = [f"scoring_error: {(error or 'unknown error')[:500]}"]
+                else:
+                    job.ai_score = result.score
+                    job.ai_explanation = result.explanation
+                    job.ai_strengths = result.strengths
+                    job.ai_concerns = result.concerns
+                    job.ai_flags = result.flags
+                    job.scored_at = datetime.now(UTC)
+                    total_in += usage[0]
+                    total_out += usage[1]
+                    scored += 1
+                db.session.commit()
+                if progress is not None:
+                    progress.update(
+                        {
+                            "done": i + 1,
+                            "total": len(jobs),
+                            "stage": "scoring",
+                            "eligible": len(eligible),
+                            "capped": len(jobs),
+                        }
+                    )
+    finally:
+        # Record spend for every SUCCESSFUL call made so far even if the batch above raised
+        # partway through (e.g. a future.result() or commit() failure) — the audit trail for
+        # calls that already spent money must never be lost.
+        if scored:
+            in_price, out_price = MODEL_PRICES[model]
+            cost = (total_in / 1_000_000) * in_price + (total_out / 1_000_000) * out_price
+            db.session.add(
+                SpendLog(
+                    user_id=user_id,
+                    source="ai_scoring",
+                    model=model,
+                    input_tokens=total_in,
+                    output_tokens=total_out,
+                    cost_usd=cost,
+                    job_count=scored,
+                )
             )
-        )
-        db.session.commit()
+            db.session.commit()
 
     if progress is not None:
-        progress.update({"done": len(jobs), "total": len(jobs), "stage": "done"})
+        progress.update(
+            {
+                "done": len(jobs),
+                "total": len(jobs),
+                "stage": "done",
+                "eligible": len(eligible),
+                "capped": len(jobs),
+            }
+        )
     return scored
 
 
-def _execute(app: Flask, user_id: int, token: str) -> None:
+def _execute(app: Flask, user_id: int, token: str, expected_count: int | None) -> None:
     state = _RUNS[token]
     with app.app_context():
         try:
-            scored = run_ai_scoring(user_id, progress=state)
+            scored = run_ai_scoring(user_id, progress=state, expected_count=expected_count)
             state["scored"] = scored
             state["status"] = "done"
         except Exception as exc:
@@ -135,12 +205,17 @@ def _execute(app: Flask, user_id: int, token: str) -> None:
             _RUNNING_USERS.discard(user_id)
 
 
-def start_run(app: Flask, user_id: int) -> str:
+def start_run(app: Flask, user_id: int, *, expected_count: int | None = None) -> str:
     """Spawn a daemon thread running the gated AI-scoring batch; return a progress token.
-    Raises AlreadyRunningError if a run is already in progress for this user."""
-    if user_id in _RUNNING_USERS:
-        raise AlreadyRunningError(f"An AI-scoring run is already in progress for user {user_id}.")
-    _RUNNING_USERS.add(user_id)
+    Raises AlreadyRunningError if a run is already in progress for this user. `expected_count`
+    is the confirmed count from the cost-confirm dialog, threaded through to run_ai_scoring to
+    clamp the run and close the estimate-to-run TOCTOU window."""
+    with _RUNNING_USERS_LOCK:
+        if user_id in _RUNNING_USERS:
+            raise AlreadyRunningError(
+                f"An AI-scoring run is already in progress for user {user_id}."
+            )
+        _RUNNING_USERS.add(user_id)
     token = uuid.uuid4().hex
     _RUNS[token] = {
         "status": "running",
@@ -148,12 +223,23 @@ def start_run(app: Flask, user_id: int) -> str:
         "total": 0,
         "stage": "starting",
         "scored": None,
+        "eligible": None,
+        "capped": None,
+        "user_id": user_id,
     }
-    thread = threading.Thread(target=_execute, args=(app, user_id, token), daemon=True)
+    thread = threading.Thread(
+        target=_execute, args=(app, user_id, token, expected_count), daemon=True
+    )
     thread.start()
     return token
 
 
-def progress(token: str) -> dict[str, Any] | None:
-    """Return the live progress dict for *token*, or None if the token is unknown."""
-    return _RUNS.get(token)
+def progress(token: str, *, user_id: int | None = None) -> dict[str, Any] | None:
+    """Return the live progress dict for *token*, or None if the token is unknown OR
+    (when `user_id` is given) belongs to a different user."""
+    state = _RUNS.get(token)
+    if state is None:
+        return None
+    if user_id is not None and state.get("user_id") != user_id:
+        return None
+    return state

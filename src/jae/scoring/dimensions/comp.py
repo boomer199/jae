@@ -35,7 +35,12 @@ def score(job: Job, config: dict[str, Any], ctx: ScoreContext) -> int:
     floor_raw = config.get("comp_floor")
     if floor_raw is None:
         return int(config.get("unknown", NEUTRAL))
-    floor = float(floor_raw)
+    try:
+        floor = float(floor_raw)
+    except (TypeError, ValueError):
+        # A bad config value (e.g. a non-numeric comp_floor) must not 500 /deterministic/run —
+        # treat it the same as "no floor configured".
+        return int(config.get("unknown", NEUTRAL))
 
     comp_text = (job.compensation or "").strip()
     if not comp_text:

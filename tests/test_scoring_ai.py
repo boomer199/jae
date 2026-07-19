@@ -100,6 +100,48 @@ def test_score_one_parses_structured_payload_and_returns_usage() -> None:
     _, kwargs = fake_client.messages.stream.call_args
     assert kwargs["model"] == "claude-haiku-4-5"
     assert kwargs["system"] == "trusted system prompt"
-    assert kwargs["thinking"] == {"type": "adaptive"}
     assert kwargs["output_format"] is ai.AiResult
     assert kwargs["messages"] == [{"role": "user", "content": ai.build_user_content(job)}]
+
+
+def test_score_one_omits_thinking_for_haiku_which_rejects_adaptive_thinking() -> None:
+    """claude-haiku-4-5 (the default scoring model) returns a 400 if `thinking` is sent at
+    all — the `thinking` kwarg must be entirely absent, not merely set to something else."""
+    job = _job()
+    canned = ai.AiResult(score=50, explanation="x", strengths=[], concerns=[], flags=[])
+    final_message: Any = MagicMock()
+    final_message.parsed_output = canned
+    final_message.usage.input_tokens = 10
+    final_message.usage.output_tokens = 5
+
+    stream_cm = MagicMock()
+    stream_cm.__enter__.return_value.get_final_message.return_value = final_message
+    stream_cm.__exit__.return_value = False
+    fake_client: Any = MagicMock()
+    fake_client.messages.stream.return_value = stream_cm
+
+    ai.score_one(fake_client, job, "sys", "claude-haiku-4-5")
+
+    _, kwargs = fake_client.messages.stream.call_args
+    assert "thinking" not in kwargs
+
+
+def test_score_content_includes_adaptive_thinking_for_claude_sonnet_5() -> None:
+    """Claude 4.6+ family models (e.g. claude-sonnet-5) support adaptive thinking, so it
+    should be included."""
+    canned = ai.AiResult(score=50, explanation="x", strengths=[], concerns=[], flags=[])
+    final_message: Any = MagicMock()
+    final_message.parsed_output = canned
+    final_message.usage.input_tokens = 10
+    final_message.usage.output_tokens = 5
+
+    stream_cm = MagicMock()
+    stream_cm.__enter__.return_value.get_final_message.return_value = final_message
+    stream_cm.__exit__.return_value = False
+    fake_client: Any = MagicMock()
+    fake_client.messages.stream.return_value = stream_cm
+
+    ai.score_content(fake_client, "posting text", "sys", "claude-sonnet-5")
+
+    _, kwargs = fake_client.messages.stream.call_args
+    assert kwargs["thinking"] == {"type": "adaptive"}

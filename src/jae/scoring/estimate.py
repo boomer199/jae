@@ -53,7 +53,10 @@ def estimate_run(user_id: int, profile: ScoringProfile) -> dict[str, Any]:
     ctx = build_context(user_id)
     system_tokens = tokens_for(ai.build_system_prompt(ctx, dims))
 
-    in_price, out_price = MODEL_PRICES[model]
+    # A legacy/unpriced model (e.g. profile.ai_model set before validation was added) must not
+    # crash the estimate endpoint — this is a dry-run, no paid call is made here, so a
+    # reasonable fallback price keeps it a plain (if approximate) 200 instead of a 500.
+    in_price, out_price = MODEL_PRICES.get(model, MODEL_PRICES["claude-haiku-4-5"])
     total_cost = 0.0
     for job in capped:
         input_tokens = system_tokens + tokens_for(job.description)

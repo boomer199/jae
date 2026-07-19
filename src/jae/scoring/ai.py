@@ -4,6 +4,7 @@ runner uses to persist `ai_*` fields.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 import anthropic
 
@@ -13,6 +14,18 @@ from jae.scoring.registry import ScoreContext
 # Headroom above the OUTPUT_BUDGET cost-estimate constant (defaults.OUTPUT_BUDGET) so adaptive
 # thinking + the structured JSON response never truncate mid-output.
 _MAX_TOKENS = 4096
+
+# Only the Claude 4.6+ family accepts `thinking={"type": "adaptive"}`; the default scoring
+# model (claude-haiku-4-5) and other older models reject it with a 400. Scoring works fine
+# without thinking, so the param is omitted entirely for any model not in this set.
+_ADAPTIVE_MODELS = {
+    "claude-opus-4-8",
+    "claude-opus-4-7",
+    "claude-opus-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-4-6",
+    "claude-fable-5",
+}
 
 
 @dataclass
@@ -80,24 +93,40 @@ def make_client(api_key_plaintext: str) -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=api_key_plaintext)
 
 
-def score_one(
-    client: anthropic.Anthropic, job: Job, system_prompt: str, model: str
+def score_content(
+    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
 ) -> tuple[AiResult, tuple[int, int]]:
-    """One structured, streamed call. Returns the parsed AiResult plus (input_tokens,
-    output_tokens) from the response usage. Raises on API error; the caller isolates
-    per-job failures."""
-    with client.messages.stream(
-        model=model,
-        max_tokens=_MAX_TOKENS,
-        thinking={"type": "adaptive"},
-        system=system_prompt,
-        messages=[{"role": "user", "content": build_user_content(job)}],
-        output_format=AiResult,
-    ) as stream:
+    """One structured, streamed call against pre-built `user_content` (already-rendered
+    posting text, not a Job). Touches no ORM object, so it's safe to call from a
+    ThreadPoolExecutor worker thread — see Task 8's background runner, which builds
+    `user_content` on the main thread before submitting to the pool. Returns the parsed
+    AiResult plus (input_tokens, output_tokens) from the response usage. Raises on API
+    error; the caller isolates per-job failures."""
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "max_tokens": _MAX_TOKENS,
+        "system": system_prompt,
+        "messages": [{"role": "user", "content": user_content}],
+        "output_format": AiResult,
+    }
+    if model in _ADAPTIVE_MODELS:
+        kwargs["thinking"] = {"type": "adaptive"}
+
+    with client.messages.stream(**kwargs) as stream:
         message = stream.get_final_message()
 
     parsed = message.parsed_output
     if parsed is None:
-        raise ValueError(f"AI scorer returned no parsable structured output for job {job.id}")
+        raise ValueError("AI scorer returned no parsable structured output")
     usage = message.usage
     return parsed, (usage.input_tokens, usage.output_tokens)
+
+
+def score_one(
+    client: anthropic.Anthropic, job: Job, system_prompt: str, model: str
+) -> tuple[AiResult, tuple[int, int]]:
+    """Convenience wrapper over `score_content` for callers that still hold the `Job` (e.g.
+    tests, small synchronous call sites). The threaded background runner does NOT use this —
+    it calls `score_content` directly with pre-built content so worker threads never touch an
+    ORM object bound to the main thread's Session."""
+    return score_content(client, build_user_content(job), system_prompt, model)

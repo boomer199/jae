@@ -91,6 +91,29 @@ def test_put_profile_persists_weight_intent_and_threshold(client: FlaskClient) -
     assert dim2["intent_text"] == "care about titles"
 
 
+def test_put_profile_rejects_an_unpriced_ai_model_with_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.get("/api/scoring/profile", headers=h)  # lazily create first
+    resp = client.put(
+        "/api/scoring/profile",
+        headers=h,
+        json={"ai_model": "gpt-not-a-claude-model"},
+    )
+    assert resp.status_code == 422
+
+
+def test_put_profile_accepts_a_valid_ai_model(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.get("/api/scoring/profile", headers=h)
+    resp = client.put(
+        "/api/scoring/profile",
+        headers=h,
+        json={"ai_model": "claude-sonnet-5"},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["ai_model"] == "claude-sonnet-5"
+
+
 def test_deterministic_run_scores_jobs(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     uid = _user_id(app, "a@example.com")
@@ -181,6 +204,53 @@ def test_ai_run_progress_unknown_token_404(client: FlaskClient) -> None:
     h = _auth(client)
     resp = client.get("/api/scoring/ai/run/does-not-exist", headers=h)
     assert resp.status_code == 404
+
+
+def test_ai_run_passes_expected_count_through_to_start_run(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.put(
+        "/api/settings/api-key",
+        headers=h,
+        json={"key": "sk-ant-faketestkeyfaketestkey"},
+    )
+    assert resp.status_code == 200
+
+    with patch("jae.api.scoring.background.start_run", return_value="tok-ai-2") as sr:
+        run = client.post("/api/scoring/ai/run", headers=h, json={"expected_count": 3})
+        assert run.status_code == 200
+        assert run.get_json()["token"] == "tok-ai-2"
+        sr.assert_called_once()
+        _, kwargs = sr.call_args
+        assert kwargs["expected_count"] == 3
+
+
+def test_ai_run_progress_token_is_scoped_to_the_requesting_user(
+    client: FlaskClient, app: Any
+) -> None:
+    ha = _auth(client, "owner@example.com")
+    hb = _auth(client, "intruder@example.com")
+    uid_a = _user_id(app, "owner@example.com")
+
+    from jae.scoring import background as scoring_background
+
+    scoring_background._RUNS["tok-scoped"] = {
+        "status": "running",
+        "done": 0,
+        "total": 1,
+        "stage": "scoring",
+        "scored": None,
+        "eligible": None,
+        "capped": None,
+        "user_id": uid_a,
+    }
+    try:
+        own = client.get("/api/scoring/ai/run/tok-scoped", headers=ha)
+        assert own.status_code == 200
+
+        other = client.get("/api/scoring/ai/run/tok-scoped", headers=hb)
+        assert other.status_code == 404
+    finally:
+        scoring_background._RUNS.pop("tok-scoped", None)
 
 
 def test_profile_is_user_scoped(client: FlaskClient, app: Any) -> None:

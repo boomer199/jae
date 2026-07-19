@@ -113,6 +113,40 @@ def test_estimate_run_zero_cost_when_no_eligible_jobs(app: Flask, monkeypatch: A
         }
 
 
+def test_estimate_run_does_not_crash_for_an_unpriced_model(app: Flask, monkeypatch: Any) -> None:
+    """A legacy/unpriced profile.ai_model (e.g. data written before OneOf validation was
+    added) must not 500 the dry-run estimate endpoint -- it's a local computation, no paid
+    call is made here, so a fallback price keeps it a plain 200."""
+    from jae.core.models import Job
+    from jae.scoring import estimate
+    from jae.scoring.profile import get_or_create_default_profile
+
+    monkeypatch.setattr(estimate.ai, "build_system_prompt", lambda ctx, dims: "x" * 400)
+
+    with app.app_context():
+        user = _make_user("unpriced@example.com")
+        profile = get_or_create_default_profile(user.id)
+        profile.ai_model = "some-unpriced-model"
+        db.session.add(
+            Job(
+                user_id=user.id,
+                dedup_hash="h1",
+                company="A",
+                title="T1",
+                description="d" * 40,
+                deterministic_score=90,
+                source_key="greenhouse",
+            )
+        )
+        db.session.commit()
+
+        result = estimate.estimate_run(user.id, profile)
+
+        assert result["model"] == "some-unpriced-model"
+        assert result["eligible"] == 1
+        assert result["est_cost_usd"] > 0.0
+
+
 def test_estimate_run_falls_back_to_default_model_when_profile_has_none(
     app: Flask, monkeypatch: Any
 ) -> None:

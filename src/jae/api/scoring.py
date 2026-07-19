@@ -12,6 +12,7 @@ from flask_smorest import Blueprint, abort
 from jae.api.schemas.scoring import (
     AiEstimateSchema,
     AiRunProgressSchema,
+    AiRunRequestSchema,
     AiRunTokenSchema,
     DeterministicRunResultSchema,
     ScoringProfileSchema,
@@ -117,15 +118,20 @@ class AiEstimate(MethodView):
 @blp.route("/ai/run")
 class AiRun(MethodView):
     @blp.doc(operationId="runAiScoring")
+    @blp.arguments(AiRunRequestSchema)
     @blp.response(200, AiRunTokenSchema)
     @jwt_required()
-    def post(self) -> dict[str, Any]:
+    def post(self, data: dict[str, Any]) -> dict[str, Any]:
         uid = current_user_id()
         settings = db.session.query(UserSettings).filter_by(user_id=uid).one_or_none()
         if settings is None or not settings.anthropic_api_key_encrypted:
             abort(422, message="Add your Anthropic key in Settings.")
         try:
-            token = background.start_run(current_app._get_current_object(), uid)  # type: ignore[attr-defined]
+            token = background.start_run(
+                current_app._get_current_object(),  # type: ignore[attr-defined]
+                uid,
+                expected_count=data.get("expected_count"),
+            )
         except background.AlreadyRunningError as exc:
             abort(409, message=str(exc))
         return {"token": token}
@@ -137,7 +143,7 @@ class AiRunProgress(MethodView):
     @blp.response(200, AiRunProgressSchema)
     @jwt_required()
     def get(self, token: str) -> dict[str, Any]:
-        state = background.progress(token)
+        state = background.progress(token, user_id=current_user_id())
         if state is None:
             abort(404, message="Unknown run token.")
         assert state is not None
