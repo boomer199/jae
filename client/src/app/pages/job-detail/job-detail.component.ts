@@ -53,10 +53,19 @@ export class JobDetailComponent {
   readonly breakdownRows = computed<BreakdownRow[]>(() => {
     const breakdown = this.job()?.deterministic_breakdown;
     if (!breakdown) return [];
-    return Object.entries(breakdown).map(([key, entry]) => {
-      const e = (entry ?? {}) as { raw?: number; weight?: number };
-      return { key, label: DIMENSION_LABELS[key] ?? humanize(key), raw: e.raw ?? 0, weight: e.weight ?? 0 };
-    });
+    // "_gate" is a reserved top-level entry (required-dimension gate/banding metadata), not a
+    // per-dimension score -- shaped differently, so it's excluded from the per-dimension rows.
+    return Object.entries(breakdown)
+      .filter(([key]) => key !== '_gate')
+      .map(([key, entry]) => {
+        const e = (entry ?? {}) as { raw?: number; weight?: number };
+        return {
+          key,
+          label: DIMENSION_LABELS[key] ?? humanize(key),
+          raw: e.raw ?? 0,
+          weight: e.weight ?? 0,
+        };
+      });
   });
 
   readonly hasAiResult = computed(() => {

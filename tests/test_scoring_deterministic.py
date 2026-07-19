@@ -90,9 +90,10 @@ def test_score_job_computes_exact_weighted_sum(app: Flask, monkeypatch: Any) -> 
         score, breakdown = deterministic.score_job(job, profile, dims, ctx)
 
         assert breakdown == {
-            "role_match": {"raw": 80, "weight": 20},
-            "seniority_fit": {"raw": 40, "weight": 10},
-            "comp": {"raw": 10, "weight": 0},
+            "role_match": {"raw": 80, "weight": 20, "required": False, "min_raw": 50},
+            "seniority_fit": {"raw": 40, "weight": 10, "required": False, "min_raw": 50},
+            "comp": {"raw": 10, "weight": 0, "required": False, "min_raw": 50},
+            "_gate": {"passed": True, "required_keys": []},
         }
         # zero-weight "comp" excluded from the weighted average
         assert score == round((20 * 80 + 10 * 40) / (20 + 10))
@@ -118,7 +119,10 @@ def test_score_job_all_zero_weight_falls_back_to_neutral_but_keeps_breakdown(
         # weight_total == 0 (the only dim has weight 0) -> no dimension actually contributes to
         # the average, so this falls back to NEUTRAL, not 0.
         assert score == NEUTRAL
-        assert breakdown == {"role_match": {"raw": 99, "weight": 0}}
+        assert breakdown == {
+            "role_match": {"raw": 99, "weight": 0, "required": False, "min_raw": 50},
+            "_gate": {"passed": True, "required_keys": []},
+        }
 
 
 def test_score_job_excludes_none_dims_so_lone_signal_dominates(
@@ -151,9 +155,10 @@ def test_score_job_excludes_none_dims_so_lone_signal_dominates(
 
         assert score == 100
         assert breakdown == {
-            "role_match": {"raw": 100, "weight": 20},
-            "seniority_fit": {"raw": None, "weight": 12},
-            "location": {"raw": None, "weight": 12},
+            "role_match": {"raw": 100, "weight": 20, "required": False, "min_raw": 50},
+            "seniority_fit": {"raw": None, "weight": 12, "required": False, "min_raw": 50},
+            "location": {"raw": None, "weight": 12, "required": False, "min_raw": 50},
+            "_gate": {"passed": True, "required_keys": []},
         }
 
 
@@ -179,9 +184,187 @@ def test_score_job_all_none_dims_falls_back_to_neutral(app: Flask, monkeypatch: 
 
         assert score == NEUTRAL
         assert breakdown == {
-            "role_match": {"raw": None, "weight": 20},
-            "seniority_fit": {"raw": None, "weight": 12},
+            "role_match": {"raw": None, "weight": 20, "required": False, "min_raw": 50},
+            "seniority_fit": {"raw": None, "weight": 12, "required": False, "min_raw": 50},
+            "_gate": {"passed": True, "required_keys": []},
         }
+
+
+def test_score_job_no_required_dims_is_unbanded_full_range(app: Flask, monkeypatch: Any) -> None:
+    """(a) With zero required dimensions the gate is a no-op: score is exactly the plain
+    weighted average (unchanged full 0-100 behavior), never rescaled into a band. Picking a base
+    of 10 makes this unambiguous -- a pass-band would put it at 60 + round(10*0.4) = 64 and a
+    fail-band would put it at round(10*0.59) = 6; neither matches the plain-average 10."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: 10)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0)]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+        assert score == 10
+        assert breakdown["_gate"] == {"passed": True, "required_keys": []}
+
+
+def test_score_job_required_dim_pass_bands_score_into_60_100(app: Flask, monkeypatch: Any) -> None:
+    """(b) A job that passes its required dimension(s) lands in 60-100, ranked within that band
+    by the "quality" (non-required) dimensions' weighted average."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    def fake_get(key: str) -> Any:
+        raws = {"role_match": 100, "seniority_fit": 20}
+        return lambda job, config, ctx: raws[key]
+
+    monkeypatch.setattr(deterministic.registry, "get", fake_get)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(
+                profile_id=1,
+                key="role_match",
+                weight=20,
+                config={"required": True, "min_raw": 50},
+                position=0,
+            ),
+            ScoringDimension(profile_id=1, key="seniority_fit", weight=10, config={}, position=1),
+        ]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+        assert breakdown["_gate"] == {"passed": True, "required_keys": ["role_match"]}
+        assert breakdown["role_match"] == {
+            "raw": 100,
+            "weight": 20,
+            "required": True,
+            "min_raw": 50,
+        }
+        # role_match is excluded from the "scoring" average -- only seniority_fit (raw 20)
+        # contributes to base, which then gets rescaled into the 60-100 pass band.
+        base = 20
+        assert score == 60 + round(base * 40 / 100)
+        assert 60 <= score <= 100
+
+
+def test_score_job_required_dim_fail_caps_score_at_59(app: Flask, monkeypatch: Any) -> None:
+    """(c) A job that fails a required dimension is capped in 0-59 no matter how good its other
+    "quality" dimensions look -- a hard requirement can't be out-averaged."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    def fake_get(key: str) -> Any:
+        raws = {"role_match": 10, "seniority_fit": 90}
+        return lambda job, config, ctx: raws[key]
+
+    monkeypatch.setattr(deterministic.registry, "get", fake_get)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(
+                profile_id=1,
+                key="role_match",
+                weight=20,
+                config={"required": True, "min_raw": 50},
+                position=0,
+            ),
+            ScoringDimension(profile_id=1, key="seniority_fit", weight=10, config={}, position=1),
+        ]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+        assert breakdown["_gate"] == {"passed": False, "required_keys": ["role_match"]}
+        base = 90
+        assert score == round(base * 59 / 100)
+        assert score <= 59
+
+
+def test_score_job_required_dim_with_no_signal_fails_the_gate(app: Flask, monkeypatch: Any) -> None:
+    """A required dimension that has no signal at all (raw=None -- e.g. the job has no
+    description to check) must fail the gate exactly like a too-low raw, not pass by default."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: None)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(
+                profile_id=1,
+                key="role_match",
+                weight=20,
+                config={"required": True, "min_raw": 50},
+                position=0,
+            ),
+        ]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+        assert breakdown["_gate"] == {"passed": False, "required_keys": ["role_match"]}
+        assert score <= 59
+
+
+def test_score_job_required_role_and_seniority_gate_only_lets_swe_interns_through(
+    app: Flask,
+) -> None:
+    """End-to-end with the real (non-mocked) dimension registry: role_match required (SWE
+    titles) + seniority_fit required (intern) -- only a SWE internship clears 60; a senior SWE
+    role or a non-SWE role is capped below 60, per the spec example."""
+    import jae.scoring.dimensions  # noqa: F401 -- populates the registry
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    with app.app_context():
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(
+                profile_id=1,
+                key="role_match",
+                weight=20,
+                config={
+                    "include_titles": ["software engineer"],
+                    "required": True,
+                    "min_raw": 60,
+                },
+                position=0,
+            ),
+            ScoringDimension(
+                profile_id=1,
+                key="seniority_fit",
+                weight=12,
+                config={"desired_levels": ["intern"], "required": True, "min_raw": 60},
+                position=1,
+            ),
+            ScoringDimension(profile_id=1, key="recency", weight=10, config={}, position=2),
+        ]
+        ctx = ScoreContext()
+
+        swe_intern = Job(user_id=1, dedup_hash="h1", company="A", title="Software Engineer Intern")
+        score, _ = deterministic.score_job(swe_intern, profile, dims, ctx)
+        assert score >= 60
+
+        senior_swe = Job(user_id=1, dedup_hash="h2", company="A", title="Senior Software Engineer")
+        score, _ = deterministic.score_job(senior_swe, profile, dims, ctx)
+        assert score < 60
+
+        non_swe_intern = Job(user_id=1, dedup_hash="h3", company="A", title="Marketing Intern")
+        score, _ = deterministic.score_job(non_swe_intern, profile, dims, ctx)
+        assert score < 60
 
 
 def test_recompute_from_breakdown_reweight_matches_hand_math() -> None:
@@ -222,6 +405,74 @@ def test_recompute_from_breakdown_excludes_null_raw_entries() -> None:
     assert recompute_from_breakdown(breakdown, {"role_match": 20, "location": 20}) == 100
 
 
+def test_recompute_from_breakdown_reproduces_the_required_gate_band() -> None:
+    """(d) recompute_from_breakdown must replicate the SAME gate/banding score_job would
+    produce, purely from each entry's stored required/min_raw/raw -- so the frontend live-rerank
+    preview matches the server without re-running any dimension logic."""
+    from jae.scoring.deterministic import recompute_from_breakdown
+
+    passing = {
+        "role_match": {"raw": 100, "weight": 20, "required": True, "min_raw": 50},
+        "seniority_fit": {"raw": 20, "weight": 12, "required": False, "min_raw": 50},
+        "_gate": {"passed": True, "required_keys": ["role_match"]},
+    }
+    score = recompute_from_breakdown(passing, {"seniority_fit": 12})
+    assert score == 60 + round(20 * 40 / 100)
+    assert 60 <= score <= 100
+
+    failing = {
+        "role_match": {"raw": 10, "weight": 20, "required": True, "min_raw": 50},
+        "seniority_fit": {"raw": 90, "weight": 12, "required": False, "min_raw": 50},
+        "_gate": {"passed": False, "required_keys": ["role_match"]},
+    }
+    score = recompute_from_breakdown(failing, {"seniority_fit": 12})
+    assert score == round(90 * 59 / 100)
+    assert score <= 59
+
+    # A required dim with no signal (null raw) fails the gate just like a too-low raw, and
+    # boosting the scoring dim's weight can't rescue it out of the fail band.
+    missing_signal = {
+        "role_match": {"raw": None, "weight": 20, "required": True, "min_raw": 50},
+        "seniority_fit": {"raw": 90, "weight": 12, "required": False, "min_raw": 50},
+    }
+    assert recompute_from_breakdown(missing_signal, {"seniority_fit": 999}) <= 59
+
+
+def test_recompute_from_breakdown_round_trips_score_job_exactly(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """recompute_from_breakdown fed the exact breakdown + weights score_job just produced must
+    reproduce the exact same banded score -- the property the live-preview UI relies on."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    def fake_get(key: str) -> Any:
+        raws = {"role_match": 100, "seniority_fit": 20}
+        return lambda job, config, ctx: raws[key]
+
+    monkeypatch.setattr(deterministic.registry, "get", fake_get)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(
+                profile_id=1,
+                key="role_match",
+                weight=20,
+                config={"required": True, "min_raw": 50},
+                position=0,
+            ),
+            ScoringDimension(profile_id=1, key="seniority_fit", weight=12, config={}, position=1),
+        ]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+    weights = {d.key: d.weight for d in dims}
+    assert deterministic.recompute_from_breakdown(breakdown, weights) == score
+
+
 def test_score_user_jobs_writes_scores_and_respects_only_unscored(app: Flask) -> None:
     from jae.core.models import Job
     from jae.scoring.deterministic import score_user_jobs
@@ -256,7 +507,10 @@ def test_score_user_jobs_writes_scores_and_respects_only_unscored(app: Flask) ->
             assert job.deterministic_score is not None
             assert 0 <= job.deterministic_score <= 100
             assert job.deterministic_breakdown is not None
-            assert len(job.deterministic_breakdown) == 9
+            # 9 dims + the top-level "_gate" entry (no required dims on the default profile, so
+            # it's a no-op: {"passed": True, "required_keys": []}).
+            assert len(job.deterministic_breakdown) == 10
+            assert job.deterministic_breakdown["_gate"] == {"passed": True, "required_keys": []}
 
         db.session.add(
             Job(

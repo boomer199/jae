@@ -65,7 +65,8 @@ def test_run_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None
             assert job.deterministic_score is not None
             assert 0 <= job.deterministic_score <= 100
             assert job.deterministic_breakdown is not None
-            assert len(job.deterministic_breakdown) == 9
+            # 9 dims + the top-level "_gate" entry (no required dims on the default profile).
+            assert len(job.deterministic_breakdown) == 10
 
 
 def test_run_discovery_survives_a_deterministic_scoring_failure(

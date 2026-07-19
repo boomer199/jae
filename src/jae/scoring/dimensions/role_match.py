@@ -1,6 +1,7 @@
-"""`role_match` dimension: overlap of job title+description with `config.include_titles` and
-words parsed from the user's `role_match` intent text. Spec §4; no-signal rule per the Phase 3
-scoring fix (2026-07-19 branch phase-3-scoring).
+"""`role_match` dimension: best-match overlap of job title (and, at a discount, description)
+against `config.include_titles` and words parsed from the user's `role_match` intent text.
+Rewards the single best-matching target term instead of requiring every configured term to
+appear -- spec §4; the "required-dimension gate" fix (2026-07-19 branch phase-3-scoring).
 """
 
 import re
@@ -8,7 +9,7 @@ from typing import Any
 
 from jae.core.models import Job
 from jae.scoring import registry
-from jae.scoring.dimensions._util import dimension_key, term_hits
+from jae.scoring.dimensions._util import dimension_key
 from jae.scoring.registry import ScoreContext
 
 # Boilerplate words from the default intent text and generic English stopwords — excluded so an
@@ -20,10 +21,29 @@ _STOPWORDS = {
 }  # fmt: skip
 
 _WORD_RE = re.compile(r"[a-z][a-z\-]{2,}")
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+# A description-only match counts for less than a title match -- the title is the strongest
+# signal of what the role actually is.
+_DESCRIPTION_WEIGHT = 0.6
 
 
 def _intent_terms(intent: str) -> list[str]:
     return [w for w in _WORD_RE.findall(intent.lower()) if w not in _STOPWORDS]
+
+
+def _term_words(term: str) -> list[str]:
+    return _TOKEN_RE.findall(term.lower())
+
+
+def _match_fraction(term: str, text: str) -> float:
+    """Fraction of `term`'s significant words found as whole words in `text`."""
+    words = _term_words(term)
+    if not words:
+        return 0.0
+    text_lower = text.lower()
+    hits = sum(1 for w in words if re.search(r"\b" + re.escape(w) + r"\b", text_lower))
+    return hits / len(words)
 
 
 @registry.register
@@ -34,6 +54,9 @@ def score(job: Job, config: dict[str, Any], ctx: ScoreContext) -> int | None:
     if not terms:
         return None
 
-    text = f"{job.title or ''} {job.description or ''}".strip()
-    hits = term_hits(text, terms)
-    return round(100 * hits / len(terms))
+    title = job.title or ""
+    description = job.description or ""
+    best_title_fraction = max((_match_fraction(t, title) for t in terms), default=0.0)
+    best_desc_fraction = max((_match_fraction(t, description) for t in terms), default=0.0)
+    raw = max(best_title_fraction * 100, best_desc_fraction * 100 * _DESCRIPTION_WEIGHT)
+    return round(raw)

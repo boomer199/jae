@@ -67,17 +67,52 @@ def test_none_on_missing_data(key: str) -> None:
     assert fn(EMPTY_JOB, {}, EMPTY_CTX) is None
 
 
-def test_role_match_scales_with_title_and_description_overlap() -> None:
+def test_role_match_rewards_the_best_matching_term_not_every_term() -> None:
+    """A job needs to match ONE configured target term well, not every configured term --
+    the old `hits / len(terms)` formula under-scored real matches whenever the user had
+    configured more than one include_title."""
     fn = registry.get("role_match")
-    config = {"include_titles": ["software engineer", "backend"]}
-    job = make_job(title="Backend Software Engineer", description="build APIs")
-    assert fn(job, config, EMPTY_CTX) == 100
+    config = {"include_titles": ["senior software engineer"]}
 
-    job_partial = make_job(title="Backend Developer", description="build APIs")
-    assert fn(job_partial, config, EMPTY_CTX) == 50
+    full = make_job(title="Senior Software Engineer", description="")
+    assert fn(full, config, EMPTY_CTX) == 100
 
-    job_none = make_job(title="Marketing Manager", description="run campaigns")
-    assert fn(job_none, config, EMPTY_CTX) == 0
+    partial = make_job(title="Software Engineer", description="")
+    assert fn(partial, config, EMPTY_CTX) == round(100 * 2 / 3)
+
+    none = make_job(title="Marketing Manager", description="run campaigns")
+    assert fn(none, config, EMPTY_CTX) == 0
+
+
+def test_role_match_swe_title_scores_high_unrelated_title_scores_low() -> None:
+    fn = registry.get("role_match")
+    config = {"include_titles": ["software engineer"]}
+
+    swe = make_job(title="Software Engineer Intern", description="")
+    assert fn(swe, config, EMPTY_CTX) >= 60
+
+    unrelated = make_job(title="Peloton Expert", description="Sell fitness memberships")
+    assert fn(unrelated, config, EMPTY_CTX) < 60
+
+
+def test_role_match_description_only_match_counts_for_less_than_title_match() -> None:
+    fn = registry.get("role_match")
+    config = {"include_titles": ["python backend"]}
+
+    desc_only = make_job(
+        title="Engineer", description="You will work as a python backend engineer."
+    )
+    assert fn(desc_only, config, EMPTY_CTX) == 60
+
+    title_match = make_job(title="Python Backend Engineer", description="")
+    assert fn(title_match, config, EMPTY_CTX) == 100
+    assert fn(title_match, config, EMPTY_CTX) > fn(desc_only, config, EMPTY_CTX)
+
+
+def test_role_match_no_config_and_no_intent_is_none() -> None:
+    fn = registry.get("role_match")
+    job = make_job(title="Software Engineer")
+    assert fn(job, {}, EMPTY_CTX) is None
 
 
 def test_role_match_uses_profile_intent_keywords() -> None:
