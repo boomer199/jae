@@ -33,3 +33,7 @@ def register_blueprints(api: Api) -> None:
     from jae.api.scoring import blp as scoring_blp
 
     api.register_blueprint(scoring_blp)
+
+    from jae.api.spend import blp as spend_blp
+
+    api.register_blueprint(spend_blp)

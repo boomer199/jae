@@ -1,17 +1,31 @@
-"""Jobs API blueprint — read-only, paginated, user-scoped list of discovered jobs."""
+"""Jobs API blueprint — read-only, paginated, user-scoped list of discovered jobs (incl.
+score fields) plus a single-job detail view (breakdown + AI fields), 404 on another user's job.
+"""
 
-from typing import Any
+from typing import Any, Protocol
 
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
-from flask_smorest import Blueprint
+from flask_smorest import Blueprint, abort
 
-from jae.api.schemas.discovery import JobsPageSchema, JobsQuerySchema
+from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuerySchema
 from jae.core.models import Job
 from jae.core.security import current_user_id
 from jae.extensions import db
 
 blp = Blueprint("Jobs", __name__, url_prefix="/api/jobs", description="Discovered jobs")
+
+
+class _OwnedRow(Protocol):
+    user_id: int
+
+
+def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
+    row = db.session.get(model, row_id)
+    if row is None or row.user_id != current_user_id():
+        abort(404, message="Not found.")
+    assert row is not None
+    return row
 
 
 @blp.route("")
@@ -41,6 +55,8 @@ class Jobs(MethodView):
                     "date_posted": j.date_posted,
                     "review_status": j.review_status,
                     "apply_url": j.apply_url,
+                    "deterministic_score": j.deterministic_score,
+                    "ai_score": j.ai_score,
                 }
                 for j in items
             ],
@@ -48,3 +64,12 @@ class Jobs(MethodView):
             "per_page": per_page,
             "total": total,
         }
+
+
+@blp.route("/<int:job_id>")
+class JobItem(MethodView):
+    @blp.doc(operationId="getJob")
+    @blp.response(200, JobDetailSchema)
+    @jwt_required()
+    def get(self, job_id: int) -> Job:
+        return _owned_or_404(Job, job_id)

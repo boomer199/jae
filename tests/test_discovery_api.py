@@ -151,6 +151,76 @@ def test_jobs_list_user_scoped(client: FlaskClient, app: Any) -> None:
     assert client.get("/api/jobs", headers=hb).get_json()["items"] == []
 
 
+def test_jobs_list_includes_score_fields(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add(
+            Job(
+                user_id=ua.id,
+                dedup_hash="h-scored",
+                company="Acme",
+                title="SWE",
+                location="SF",
+                source_key="greenhouse",
+                apply_url="u",
+                review_status="new",
+                deterministic_score=77,
+                ai_score=88,
+            )
+        )
+        db.session.commit()
+
+    item = client.get("/api/jobs", headers=ha).get_json()["items"][0]
+    assert item["deterministic_score"] == 77
+    assert item["ai_score"] == 88
+
+
+def test_job_detail_returns_breakdown_and_ai_fields(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        job = Job(
+            user_id=ua.id,
+            dedup_hash="h-detail",
+            company="Acme",
+            title="SWE",
+            location="SF",
+            description="Build stuff.",
+            source_key="greenhouse",
+            apply_url="u",
+            review_status="new",
+            deterministic_score=77,
+            deterministic_breakdown={"role_match": {"raw": 90, "weight": 20}},
+            ai_score=88,
+            ai_explanation="Great fit.",
+            ai_strengths=["skills"],
+            ai_concerns=["location"],
+            ai_flags=[],
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+
+    detail = client.get(f"/api/jobs/{job_id}", headers=ha).get_json()
+    assert detail["description"] == "Build stuff."
+    assert detail["deterministic_breakdown"] == {"role_match": {"raw": 90, "weight": 20}}
+    assert detail["ai_score"] == 88
+    assert detail["ai_explanation"] == "Great fit."
+    assert detail["ai_strengths"] == ["skills"]
+    assert detail["ai_concerns"] == ["location"]
+    assert detail["ai_flags"] == []
+
+    assert client.get(f"/api/jobs/{job_id}", headers=hb).status_code == 404
+
+
 def test_jobs_bad_page_is_422_not_500(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     with app.app_context():

@@ -204,6 +204,60 @@ def test_profile_is_user_scoped(client: FlaskClient, app: Any) -> None:
     assert dim_b["weight"] != 5
 
 
+def test_spend_returns_user_rows_and_total(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    ua = _user_id(app, "a@example.com")
+    ub = _user_id(app, "b@example.com")
+
+    with app.app_context():
+        from jae.core.models import SpendLog
+        from jae.extensions import db
+
+        db.session.add(
+            SpendLog(
+                user_id=ua,
+                source="ai_scoring",
+                model="claude-haiku-4-5",
+                input_tokens=1000,
+                output_tokens=200,
+                cost_usd=0.05,
+                job_count=3,
+            )
+        )
+        db.session.add(
+            SpendLog(
+                user_id=ua,
+                source="ai_scoring",
+                model="claude-haiku-4-5",
+                input_tokens=500,
+                output_tokens=100,
+                cost_usd=0.02,
+                job_count=1,
+            )
+        )
+        db.session.add(
+            SpendLog(
+                user_id=ub,
+                source="ai_scoring",
+                model="claude-haiku-4-5",
+                input_tokens=999,
+                output_tokens=999,
+                cost_usd=9.99,
+                job_count=9,
+            )
+        )
+        db.session.commit()
+
+    body_a = client.get("/api/spend", headers=ha).get_json()
+    assert len(body_a["items"]) == 2
+    assert round(body_a["total_usd"], 2) == 0.07
+
+    body_b = client.get("/api/spend", headers=hb).get_json()
+    assert len(body_b["items"]) == 1
+    assert round(body_b["total_usd"], 2) == 9.99
+
+
 def test_registry_populated_at_app_boot(app: Any) -> None:
     from jae.scoring import registry
 

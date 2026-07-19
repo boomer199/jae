@@ -1,5 +1,5 @@
-"""Marshmallow schemas for the scoring API: profile GET/PUT (incl. nested dimensions),
-deterministic-run result, AI estimate, and AI run token/progress.
+"""Marshmallow schemas for the scoring + spend APIs: profile GET/PUT (incl. nested
+dimensions), deterministic-run result, AI estimate/run/progress, and the SpendLog page.
 """
 
 from marshmallow import Schema, fields, validate
@@ -57,3 +57,19 @@ class AiRunProgressSchema(Schema):
     total = fields.Integer()
     stage = fields.String()
     scored = fields.Integer(allow_none=True)
+
+
+class SpendLogSchema(Schema):
+    id = fields.Integer()
+    source = fields.String()
+    model = fields.String()
+    input_tokens = fields.Integer()
+    output_tokens = fields.Integer()
+    cost_usd = fields.Float()
+    job_count = fields.Integer()
+    created_at = fields.DateTime()
+
+
+class SpendPageSchema(Schema):
+    items = fields.List(fields.Nested(SpendLogSchema))
+    total_usd = fields.Float()
