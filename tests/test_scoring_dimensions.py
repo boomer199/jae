@@ -1,0 +1,225 @@
+"""Table-driven tests for the 9 deterministic dimension scorers (Task 3): one behavioral case
+per dimension plus a parametrized missing-data (neutral) case across all 9.
+"""
+
+from typing import Any
+
+import pytest
+
+from jae.core.models import Job
+from jae.scoring import registry
+from jae.scoring.defaults import NEUTRAL
+from jae.scoring.registry import ScoreContext
+
+# Importing the dimensions package is what populates the registry; import it once here so every
+# test in this module can resolve dimension fns purely by key.
+import jae.scoring.dimensions  # noqa: F401  isort:skip
+
+
+def make_job(**overrides: Any) -> Job:
+    defaults: dict[str, Any] = {
+        "user_id": 1,
+        "dedup_hash": "h",
+        "company": "",
+        "title": "",
+        "location": "",
+        "description": "",
+        "compensation": "",
+        "apply_url": "",
+        "source_key": "greenhouse",
+        "date_posted": None,
+    }
+    defaults.update(overrides)
+    return Job(**defaults)
+
+
+EMPTY_JOB = make_job()
+EMPTY_CTX = ScoreContext()
+
+ALL_KEYS = [
+    "role_match",
+    "seniority_fit",
+    "skills_match",
+    "location",
+    "comp",
+    "company_fit",
+    "recency",
+    "source_quality",
+    "application_friction",
+]
+
+
+def test_registry_has_all_nine_keys() -> None:
+    assert sorted(registry.all_keys()) == sorted(ALL_KEYS)
+
+
+@pytest.mark.parametrize("key", ALL_KEYS)
+def test_neutral_on_missing_data(key: str) -> None:
+    """Every dimension returns NEUTRAL (or config['unknown']) when config and job fields are
+    empty/absent — never raises."""
+    fn = registry.get(key)
+    assert fn(EMPTY_JOB, {}, EMPTY_CTX) == NEUTRAL
+
+
+@pytest.mark.parametrize("key", ALL_KEYS)
+def test_custom_unknown_override_on_missing_data(key: str) -> None:
+    fn = registry.get(key)
+    assert fn(EMPTY_JOB, {"unknown": 7}, EMPTY_CTX) == 7
+
+
+def test_role_match_scales_with_title_and_description_overlap() -> None:
+    fn = registry.get("role_match")
+    config = {"include_titles": ["software engineer", "backend"]}
+    job = make_job(title="Backend Software Engineer", description="build APIs")
+    assert fn(job, config, EMPTY_CTX) == 100
+
+    job_partial = make_job(title="Backend Developer", description="build APIs")
+    assert fn(job_partial, config, EMPTY_CTX) == 50
+
+    job_none = make_job(title="Marketing Manager", description="run campaigns")
+    assert fn(job_none, config, EMPTY_CTX) == 0
+
+
+def test_role_match_uses_profile_intent_keywords() -> None:
+    fn = registry.get("role_match")
+    ctx = ScoreContext(profile_intents={"role_match": "I want platform infrastructure work"})
+    job = make_job(title="Platform Infrastructure Engineer")
+    assert fn(job, {}, ctx) > 0
+
+
+def test_seniority_fit_intern_and_senior_mismatch() -> None:
+    fn = registry.get("seniority_fit")
+    config = {"desired_levels": ["intern"]}
+
+    intern_job = make_job(title="Software Engineer Intern")
+    assert fn(intern_job, config, EMPTY_CTX) == 100
+
+    senior_job = make_job(title="Senior Staff Engineer")
+    assert fn(senior_job, config, EMPTY_CTX) == 0
+
+
+def test_skills_match_scales_with_include_overlap_and_drops_on_exclude() -> None:
+    fn = registry.get("skills_match")
+    config = {"include": ["python", "django"], "exclude": ["php"]}
+
+    both = make_job(description="We use python and django here")
+    assert fn(both, config, EMPTY_CTX) == 100
+
+    one = make_job(description="We use python here")
+    assert fn(one, config, EMPTY_CTX) == 50
+
+    excluded = make_job(description="We use python, django, and legacy php")
+    assert fn(excluded, config, EMPTY_CTX) == 80
+
+    none_match = make_job(description="We use ruby here")
+    assert fn(none_match, config, EMPTY_CTX) == 0
+
+
+def test_skills_match_uses_candidate_skills_from_context() -> None:
+    fn = registry.get("skills_match")
+    ctx = ScoreContext(skills=["sql"])
+    job = make_job(description="Must know sql well")
+    assert fn(job, {"include": []}, ctx) == 100
+
+
+def test_location_honors_remote_ok_and_preferred() -> None:
+    fn = registry.get("location")
+    config = {"remote_ok": True, "preferred": ["Austin"], "acceptable": ["Denver"]}
+
+    remote = make_job(location="Remote (US)")
+    assert fn(remote, config, EMPTY_CTX) == 100
+
+    preferred = make_job(location="Austin, TX")
+    assert fn(preferred, config, EMPTY_CTX) == 100
+
+    acceptable = make_job(location="Denver, CO")
+    assert fn(acceptable, config, EMPTY_CTX) == 75
+
+    mismatch = make_job(location="Chicago, IL")
+    assert fn(mismatch, config, EMPTY_CTX) == 20
+
+    remote_disallowed = make_job(location="Remote")
+    assert fn(remote_disallowed, {"remote_ok": False}, EMPTY_CTX) != 100
+
+
+def test_comp_meets_floor_scales_below_and_neutral_when_absent() -> None:
+    fn = registry.get("comp")
+    config = {"comp_floor": 120000}
+
+    above = make_job(compensation="$130,000 - $150,000")
+    assert fn(above, config, EMPTY_CTX) == 100
+
+    below = make_job(compensation="$60,000")
+    assert fn(below, config, EMPTY_CTX) == 50
+
+    no_comp = make_job(compensation="")
+    assert fn(no_comp, config, EMPTY_CTX) == NEUTRAL
+
+    no_floor = make_job(compensation="$200,000")
+    assert fn(no_floor, {"comp_floor": None}, EMPTY_CTX) == NEUTRAL
+
+
+def test_company_fit_preferred_boosts_avoid_penalizes() -> None:
+    fn = registry.get("company_fit")
+    config = {"preferred": ["climate"], "avoid_industries": ["gambling"]}
+
+    preferred = make_job(company="Acme", description="We fight climate change")
+    assert fn(preferred, config, EMPTY_CTX) == 75
+
+    avoided = make_job(company="Acme", description="Online gambling platform")
+    assert fn(avoided, config, EMPTY_CTX) == 15
+
+    neither = make_job(company="Acme", description="general software")
+    assert fn(neither, config, EMPTY_CTX) == NEUTRAL
+
+
+def test_recency_fresh_high_stale_low_unknown_neutral() -> None:
+    from datetime import date, timedelta
+
+    fn = registry.get("recency")
+
+    fresh = make_job(date_posted=date.today().isoformat())
+    assert fn(fresh, {}, EMPTY_CTX) == 100
+
+    stale = make_job(date_posted=(date.today() - timedelta(days=60)).isoformat())
+    assert fn(stale, {}, EMPTY_CTX) == 0
+
+    mid = make_job(date_posted=(date.today() - timedelta(days=16)).isoformat())
+    assert 0 < fn(mid, {}, EMPTY_CTX) < 100
+
+    unknown = make_job(date_posted=None)
+    assert fn(unknown, {}, EMPTY_CTX) == NEUTRAL
+
+    garbage = make_job(date_posted="not-a-date")
+    assert fn(garbage, {}, EMPTY_CTX) == NEUTRAL
+
+
+def test_source_quality_full_desc_high_thin_stub_low() -> None:
+    fn = registry.get("source_quality")
+
+    full = make_job(description="x" * 500)
+    assert fn(full, {}, EMPTY_CTX) == 100
+
+    stub = make_job(description="short blurb")
+    assert fn(stub, {}, EMPTY_CTX) == 20
+
+    mid = make_job(description="y" * 250)
+    assert 20 < fn(mid, {}, EMPTY_CTX) < 100
+
+
+def test_application_friction_quick_apply_high_long_form_low() -> None:
+    fn = registry.get("application_friction")
+
+    quick = make_job(apply_url="https://boards.greenhouse.io/acme/jobs/1")
+    assert fn(quick, {}, EMPTY_CTX) == 90
+
+    friction = make_job(
+        apply_url="https://acme.example.com/careers",
+        description="A cover letter required for consideration.",
+    )
+    assert fn(friction, {}, EMPTY_CTX) == 25
+
+    undetectable = make_job(
+        apply_url="https://acme.example.com/careers", description="general posting text"
+    )
+    assert fn(undetectable, {}, EMPTY_CTX) == NEUTRAL
