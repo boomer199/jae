@@ -17,6 +17,7 @@ import { ResumeSectionComponent } from './pages/settings/sections/resume.compone
 import { WritingSamplesSectionComponent } from './pages/settings/sections/writing-samples.component';
 import { RoleTypesSectionComponent } from './pages/settings/sections/role-types.component';
 import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tags.component';
+import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-settings.component';
 import { SourcesComponent } from './pages/sources/sources.component';
 import { InboxComponent } from './pages/inbox.component';
 import { authGuard } from './auth/auth.guard';
@@ -55,6 +56,7 @@ export const routes: Routes = [
           { path: 'resume', component: ResumeSectionComponent },
           { path: 'role-types', component: RoleTypesSectionComponent },
           { path: 'stages-tags', component: StagesTagsSectionComponent },
+          { path: 'scoring', component: ScoringSettingsComponent },
         ],
       },
     ],

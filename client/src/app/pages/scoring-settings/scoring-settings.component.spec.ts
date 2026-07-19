@@ -1,0 +1,142 @@
+/** Unit tests for ScoringSettingsComponent — dimension rendering, the free client-side live
+ * re-rank preview (no HTTP call on slider move), the debounced AI-threshold estimate, and Save. */
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { ScoringSettingsComponent } from './scoring-settings.component';
+
+const PROFILE = {
+  id: 1,
+  ai_threshold: 70,
+  ai_model: null,
+  per_run_cap: 200,
+  dimensions: [
+    { id: 1, key: 'role_match', weight: 20, intent_text: 'Target backend roles.', config: { include_titles: [] }, position: 0 },
+    { id: 2, key: 'location', weight: 12, intent_text: 'Prefer remote.', config: { remote_ok: true, preferred: [], acceptable: [] }, position: 1 },
+  ],
+};
+
+const JOBS_PAGE = {
+  items: [
+    { id: 2, company: 'Globex', title: 'Backend Engineer', location: 'Remote', source_key: 'greenhouse', date_posted: null, review_status: 'new', deterministic_score: 62, ai_score: null },
+    { id: 1, company: 'Acme', title: 'Platform Engineer', location: 'Remote', source_key: 'lever', date_posted: null, review_status: 'new', deterministic_score: 50, ai_score: null },
+  ],
+  page: 1,
+  per_page: 50,
+  total: 2,
+};
+
+const JOB_DETAIL_ACME = {
+  id: 1,
+  company: 'Acme',
+  title: 'Platform Engineer',
+  deterministic_score: 50,
+  deterministic_breakdown: { role_match: { raw: 20, weight: 20 }, location: { raw: 100, weight: 12 } },
+};
+
+const JOB_DETAIL_GLOBEX = {
+  id: 2,
+  company: 'Globex',
+  title: 'Backend Engineer',
+  deterministic_score: 62,
+  deterministic_breakdown: { role_match: { raw: 100, weight: 20 }, location: { raw: 0, weight: 12 } },
+};
+
+const AI_ESTIMATE = { eligible: 3, capped: 3, model: 'claude-haiku-4-5', est_cost_usd: 0.03 };
+
+function setup() {
+  TestBed.configureTestingModule({
+    providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+  });
+  const fixture = TestBed.createComponent(ScoringSettingsComponent);
+  const http = TestBed.inject(HttpTestingController);
+  fixture.detectChanges();
+  return { fixture, http };
+}
+
+async function flushInitialLoad(http: HttpTestingController) {
+  http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET').flush(PROFILE);
+  http.expectOne((r) => r.url.endsWith('/api/jobs')).flush(JOBS_PAGE);
+  // getJob requests fire in the order the ids were mapped (Globex id=2 first row, Acme id=1 second)
+  http.expectOne((r) => r.url.endsWith('/api/jobs/2')).flush(JOB_DETAIL_GLOBEX);
+  http.expectOne((r) => r.url.endsWith('/api/jobs/1')).flush(JOB_DETAIL_ACME);
+  http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+}
+
+describe('ScoringSettingsComponent', () => {
+  it('renders a weight slider and intent textarea per loaded dimension', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Role match');
+    expect(el.textContent).toContain('Location');
+    expect(el.querySelectorAll('input[type="range"][aria-label="Role match weight"]').length).toBe(1);
+    expect(el.querySelectorAll('textarea').length).toBeGreaterThanOrEqual(2);
+    const textareas = Array.from(el.querySelectorAll('textarea')) as HTMLTextAreaElement[];
+    expect(textareas.some((t) => t.value === 'Target backend roles.')).toBe(true);
+  });
+
+  it('shows the debounced AI-threshold estimate as "≈N · est $X"', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('≈3');
+    expect(el.textContent).toContain('est $0.03');
+  });
+
+  it('moving a weight slider re-sorts the live preview with no HTTP call', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const rowsBefore = Array.from(el.querySelectorAll('.font-serif')).map((n) => n.textContent);
+    // Default weights: Globex=62, Acme=50 -> Globex ranks first.
+    const previewText = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const globexIndexBefore = previewText().indexOf('Globex');
+    const acmeIndexBefore = previewText().indexOf('Acme');
+    expect(globexIndexBefore).toBeGreaterThan(-1);
+    expect(globexIndexBefore).toBeLessThan(acmeIndexBefore);
+
+    const locationSlider = el.querySelector('input[type="range"][aria-label="Location weight"]') as HTMLInputElement;
+    expect(locationSlider).toBeTruthy();
+    locationSlider.value = '100';
+    locationSlider.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    // No new HTTP request should have fired from moving the slider.
+    http.verify();
+
+    const globexIndexAfter = previewText().indexOf('Globex');
+    const acmeIndexAfter = previewText().indexOf('Acme');
+    expect(acmeIndexAfter).toBeLessThan(globexIndexAfter);
+    void rowsBefore;
+  });
+
+  it('Save calls updateScoringProfile', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const saveButton = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save');
+    expect(saveButton).toBeTruthy();
+    saveButton?.dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'PUT');
+    expect(req.request.body.ai_threshold).toBe(70);
+    expect(req.request.body.dimensions.length).toBe(2);
+    req.flush(PROFILE);
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+    await fixture.whenStable();
+
+    expect(el.textContent).toContain('Saved.');
+  });
+});
