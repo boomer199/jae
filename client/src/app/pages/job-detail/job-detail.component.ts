@@ -1,0 +1,85 @@
+/**
+ * Job detail — read-only view of one discovered posting: full description, the deterministic
+ * per-dimension breakdown, and the AI explanation/strengths/concerns/flags (empty states when
+ * unscored). Triage actions (Track/Reject) are Phase 4.
+ */
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { JobsService } from '../../api/services/jobs.service';
+import { JobDetail } from '../../api/models/job-detail';
+import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
+import { TagComponent } from '../../ui/tag/tag.component';
+import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
+import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+
+const DIMENSION_LABELS: Record<string, string> = {
+  role_match: 'Role match',
+  seniority_fit: 'Seniority fit',
+  skills_match: 'Skills match',
+  location: 'Location',
+  comp: 'Compensation',
+  company_fit: 'Company fit',
+  recency: 'Recency',
+  source_quality: 'Source quality',
+  application_friction: 'Application friction',
+};
+
+function humanize(key: string): string {
+  const spaced = key.replace(/_/g, ' ');
+  return spaced.length > 0 ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
+}
+
+interface BreakdownRow {
+  key: string;
+  label: string;
+  raw: number;
+  weight: number;
+}
+
+@Component({
+  selector: 'jae-job-detail',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, ScoreBadgeComponent, TagComponent, SkeletonComponent, EmptyStateComponent],
+  templateUrl: './job-detail.component.html',
+})
+export class JobDetailComponent {
+  private readonly api = inject(JobsService);
+  private readonly route = inject(ActivatedRoute);
+
+  readonly job = signal<JobDetail | null>(null);
+  readonly loading = signal(true);
+  readonly notFound = signal(false);
+
+  readonly breakdownRows = computed<BreakdownRow[]>(() => {
+    const breakdown = this.job()?.deterministic_breakdown;
+    if (!breakdown) return [];
+    return Object.entries(breakdown).map(([key, entry]) => {
+      const e = (entry ?? {}) as { raw?: number; weight?: number };
+      return { key, label: DIMENSION_LABELS[key] ?? humanize(key), raw: e.raw ?? 0, weight: e.weight ?? 0 };
+    });
+  });
+
+  readonly hasAiResult = computed(() => {
+    const job = this.job();
+    return !!job && (job.ai_score != null || !!job.ai_explanation);
+  });
+
+  constructor() {
+    const id = Number(this.route.snapshot.paramMap.get('id'));
+    if (!id) {
+      this.loading.set(false);
+      this.notFound.set(true);
+      return;
+    }
+    this.api.getJob({ job_id: id }).subscribe({
+      next: (job) => {
+        this.job.set(job);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.notFound.set(true);
+      },
+    });
+  }
+}

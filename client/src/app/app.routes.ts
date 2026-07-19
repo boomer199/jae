@@ -20,6 +20,7 @@ import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tag
 import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-settings.component';
 import { SourcesComponent } from './pages/sources/sources.component';
 import { InboxComponent } from './pages/inbox.component';
+import { JobDetailComponent } from './pages/job-detail/job-detail.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -39,6 +40,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       { path: 'dashboard', component: DashboardComponent },
       { path: 'inbox', component: InboxComponent },
+      { path: 'jobs/:id', component: JobDetailComponent },
       { path: 'sources', component: SourcesComponent },
       { path: 'pipeline', ...placeholder('Pipeline', 'Phase 4', 'Kanban and list views of your applications.') },
       { path: 'follow-ups', ...placeholder('Follow-ups', 'Phase 4', 'Rule-seeded and manual follow-ups, batch drafting.') },
