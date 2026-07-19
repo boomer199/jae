@@ -166,7 +166,11 @@ describe('ScoringSettingsComponent', () => {
       expect(confirmButton).toBeTruthy();
       confirmButton?.dispatchEvent(new Event('click'));
 
-      http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST').flush({ token: 'tok1' });
+      const runReq = http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST');
+      // The confirmed count from the cost-confirm dialog (capped=5) must be sent through so the
+      // backend can clamp the run to it -- closing the estimate->run TOCTOU window.
+      expect(runReq.request.body).toEqual({ expected_count: 5 });
+      runReq.flush({ token: 'tok1' });
       await vi.advanceTimersByTimeAsync(0);
       fixture.detectChanges();
 
@@ -181,6 +185,43 @@ describe('ScoringSettingsComponent', () => {
       http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
       http.expectOne((r) => r.url.endsWith('/api/jobs')).flush({ items: [], page: 1, per_page: 50, total: 0 });
       fixture.detectChanges();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows "scored top N of M" instead of silently truncating when the run is capped', async () => {
+    // Spec §5: "never silent truncation" -- when the run's progress reports eligible > capped
+    // (the safety-cap or the confirmed-count clamp bit), the UI must say so explicitly rather
+    // than only showing the raw done/total counts.
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      await flushInitialLoad(http);
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const runButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Run AI scoring');
+      runButton?.dispatchEvent(new Event('click'));
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+        .flush({ eligible: 12, capped: 3, model: 'claude-haiku-4-5', est_cost_usd: 0.03 });
+      fixture.detectChanges();
+
+      const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+      confirmButton?.dispatchEvent(new Event('click'));
+
+      http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST').flush({ token: 'tok-capped' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/run/tok-capped'))
+        .flush({ status: 'running', done: 1, total: 3, stage: 'scoring', eligible: 12, capped: 3 });
+      fixture.detectChanges();
+
+      expect(el().textContent).toContain('scored top 3 of 12');
     } finally {
       vi.useRealTimers();
     }
@@ -210,5 +251,121 @@ describe('ScoringSettingsComponent', () => {
 
     expect(el().textContent).toContain('Add your Anthropic key in Settings');
     expect(el().querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it('stops loading and surfaces an error when the initial profile load fails', async () => {
+    const { fixture, http } = setup();
+    http.expectOne((r) => r.url.endsWith('/api/jobs')).flush(JOBS_PAGE);
+    http.expectOne((r) => r.url.endsWith('/api/jobs/2')).flush(JOB_DETAIL_GLOBEX);
+    http.expectOne((r) => r.url.endsWith('/api/jobs/1')).flush(JOB_DETAIL_ACME);
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET')
+      .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    // No stuck skeleton loaders forever, and no crash rendering dimensions that never loaded.
+    expect(el.querySelectorAll('jae-skeleton').length).toBe(0);
+    expect(el.textContent).toContain('Could not load scoring settings.');
+  });
+
+  it('resets estimating and surfaces an error when the AI estimate call fails', async () => {
+    const { fixture, http } = setup();
+    http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET').flush(PROFILE);
+    http.expectOne((r) => r.url.endsWith('/api/jobs')).flush(JOBS_PAGE);
+    http.expectOne((r) => r.url.endsWith('/api/jobs/2')).flush(JOB_DETAIL_GLOBEX);
+    http.expectOne((r) => r.url.endsWith('/api/jobs/1')).flush(JOB_DETAIL_ACME);
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+      .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    // Not stuck on "Estimating…" forever, and a message is shown instead.
+    expect(el.textContent).not.toContain('Estimating…');
+    expect(el.textContent).toContain('Could not load the AI cost estimate.');
+  });
+
+  it('surfaces an error and stops saving when Save fails', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const saveButton = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save');
+    saveButton?.dispatchEvent(new Event('click'));
+
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'PUT')
+      .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    // saving() resets (button re-enabled) and a message is shown -- not a silently-swallowed
+    // failure that leaves the user unsure whether their edits were saved.
+    expect((saveButton as HTMLButtonElement).disabled).toBe(false);
+    expect(saveButton?.textContent?.trim()).toBe('Save');
+    expect(el.textContent).toContain('Could not save. Try again.');
+    expect(el.textContent).not.toContain('Saved.');
+  });
+
+  it('re-enables Run AI scoring and surfaces an error when the progress poll fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      await flushInitialLoad(http);
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      // The button element's identity is stable across re-renders (only its text/disabled
+      // state change), so capture it once rather than re-querying by its (changing) text.
+      const runButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Run AI scoring') as HTMLButtonElement;
+      expect(runButton).toBeTruthy();
+      runButton.dispatchEvent(new Event('click'));
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+        .flush({ eligible: 5, capped: 5, model: 'claude-haiku-4-5', est_cost_usd: 0.05 });
+      fixture.detectChanges();
+
+      const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+      confirmButton?.dispatchEvent(new Event('click'));
+
+      http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST').flush({ token: 'tok-poll-fail' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      // aiRunning() is now true -- the button reads "Running…" and is disabled.
+      expect(runButton.disabled).toBe(true);
+      expect(runButton.textContent?.trim()).toBe('Running…');
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/run/tok-poll-fail'))
+        .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      // Not stuck "Running…" forever -- the button is re-enabled and an error is shown.
+      expect(runButton.disabled).toBe(false);
+      expect(runButton.textContent?.trim()).toBe('Run AI scoring');
+      expect(el().textContent).toContain('Lost connection while checking AI scoring progress.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the other preview jobs when one getJob call fails', async () => {
+    const { fixture, http } = setup();
+    http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET').flush(PROFILE);
+    http.expectOne((r) => r.url.endsWith('/api/jobs')).flush(JOBS_PAGE);
+    http
+      .expectOne((r) => r.url.endsWith('/api/jobs/2'))
+      .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+    http.expectOne((r) => r.url.endsWith('/api/jobs/1')).flush(JOB_DETAIL_ACME);
+    http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    // Globex's getJob failed; Acme's succeeded and must still render in the preview.
+    expect(el.textContent).toContain('Acme');
+    expect(el.textContent).not.toContain('Globex');
   });
 });
