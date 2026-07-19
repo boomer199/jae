@@ -1,5 +1,7 @@
 /** Unit tests for ScoringSettingsComponent — dimension rendering, the free client-side live
- * re-rank preview (no HTTP call on slider move), the debounced AI-threshold estimate, and Save. */
+ * re-rank preview (no HTTP call on slider move), the debounced AI-threshold estimate, Save, and
+ * the cost-confirm-gated AI-scoring run + progress-poll flow (incl. the no-key 422 path). */
+import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -138,5 +140,75 @@ describe('ScoringSettingsComponent', () => {
     await fixture.whenStable();
 
     expect(el.textContent).toContain('Saved.');
+  });
+
+  it('Run AI scoring estimates, shows the cost-confirm dialog, confirms, and polls to done', async () => {
+    // The progress poll uses rxjs timer(0, POLL_MS); fake timers must be active *before* that
+    // subscription is created so its scheduling is intercepted (not just before advancing).
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      await flushInitialLoad(http);
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const runButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Run AI scoring');
+      expect(runButton).toBeTruthy();
+      runButton?.dispatchEvent(new Event('click'));
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+        .flush({ eligible: 5, capped: 5, model: 'claude-haiku-4-5', est_cost_usd: 0.05 });
+      fixture.detectChanges();
+      expect(el().textContent).toContain('Score ≈5 on claude-haiku-4-5, est $0.05 — runs on your key.');
+
+      const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+      expect(confirmButton).toBeTruthy();
+      confirmButton?.dispatchEvent(new Event('click'));
+
+      http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST').flush({ token: 'tok1' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/run/tok1'))
+        .flush({ status: 'done', done: 5, total: 5, stage: 'done', scored: 5 });
+      fixture.detectChanges();
+
+      expect(el().querySelector('[role="alertdialog"]')).toBeNull();
+      expect(el().textContent).toContain('done');
+
+      http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+      http.expectOne((r) => r.url.endsWith('/api/jobs')).flush({ items: [], page: 1, per_page: 50, total: 0 });
+      fixture.detectChanges();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('surfaces "Add your Anthropic key in Settings" on a 422 instead of running', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = () => fixture.nativeElement as HTMLElement;
+    const runButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Run AI scoring');
+    runButton?.dispatchEvent(new Event('click'));
+
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+      .flush({ eligible: 0, capped: 0, model: 'claude-haiku-4-5', est_cost_usd: 0 });
+    await fixture.whenStable();
+
+    const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+    confirmButton?.dispatchEvent(new Event('click'));
+
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST')
+      .flush({ message: 'Add your Anthropic key in Settings.' }, { status: 422, statusText: 'Unprocessable Entity' });
+    await fixture.whenStable();
+
+    expect(el().textContent).toContain('Add your Anthropic key in Settings');
+    expect(el().querySelector('[role="alertdialog"]')).toBeNull();
   });
 });

@@ -59,7 +59,48 @@
         No jobs eligible yet.
       }
     </p>
+
+    <div class="mt-4 flex items-center gap-3">
+      <button
+        jae-button
+        variant="ghost"
+        [disabled]="loadingRunEstimate() || startingAiRun() || aiRunning()"
+        (click)="requestAiRun()"
+      >
+        {{ startingAiRun() ? 'Starting…' : aiRunning() ? 'Running…' : 'Run AI scoring' }}
+      </button>
+      @if (aiRunError()) {
+        <span class="text-xs font-semibold text-danger">{{ aiRunError() }}</span>
+      }
+    </div>
+
+    @if (aiRunProgress(); as progress) {
+      <div class="mt-4">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-sm font-semibold text-ink">{{ progress.stage ?? 'Working…' }}</span>
+          <span class="text-xs font-medium text-muted">{{ progress.status }}</span>
+        </div>
+        <div class="mt-2 h-2 overflow-hidden rounded-control bg-raised">
+          <div
+            class="h-full bg-accent transition-[width] duration-300"
+            [class.animate-pulse]="progress.status === 'running' && !progress.total"
+            [style.width.%]="progress.total ? ((progress.done ?? 0) / progress.total) * 100 : 8"
+          ></div>
+        </div>
+        <div class="mt-1.5 font-mono text-xs text-muted">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
+      </div>
+    }
   </section>
+
+  <jae-cost-confirm-dialog
+    [open]="showCostConfirm()"
+    actionLabel="Score"
+    [count]="aiEstimate()?.capped ?? 0"
+    [model]="aiEstimate()?.model ?? ''"
+    [costUsd]="aiEstimate()?.est_cost_usd ?? 0"
+    (confirmed)="confirmAiRun()"
+    (cancelled)="cancelAiRun()"
+  />
 
   <div class="mt-6 flex flex-col gap-4">
     @for (dim of dims(); track dim.key) {
