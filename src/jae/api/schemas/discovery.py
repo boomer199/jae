@@ -85,6 +85,10 @@ class JobsPageSchema(Schema):
 class JobsQuerySchema(Schema):
     page = fields.Integer(load_default=1, validate=validate.Range(min=1))
     per_page = fields.Integer(load_default=25, validate=validate.Range(min=1, max=100))
+    sort = fields.String(
+        load_default="recent",
+        validate=validate.OneOf(["recent", "deterministic_score", "ai_score"]),
+    )
 
 
 class JobDetailSchema(Schema):

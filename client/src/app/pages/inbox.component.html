@@ -1,12 +1,17 @@
-<div>
-  <h1 class="font-serif text-3xl font-semibold">Inbox</h1>
-  <p class="mt-1 max-w-prose text-sm text-muted">
-    @if (!loading()) {
-      {{ countLabel() }} discovered so far, newest first.
-    } @else {
-      Loading discovered jobs…
-    }
-  </p>
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="font-serif text-3xl font-semibold">Inbox</h1>
+    <p class="mt-1 max-w-prose text-sm text-muted">
+      @if (!loading()) {
+        {{ countLabel() }} discovered so far, sorted {{ sortDescription() }}.
+      } @else {
+        Loading discovered jobs…
+      }
+    </p>
+  </div>
+  <div class="w-40">
+    <jae-select label="Sort" [options]="sortOptions" [value]="sort()" (valueChange)="onSortChange($event)" />
+  </div>
 </div>
 
 @if (loading()) {

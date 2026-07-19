@@ -1,11 +1,14 @@
 /** Unit test for InboxComponent — verifies discovered jobs render from GET /api/jobs, score
- * badges by band, and that clicking a row navigates to the read-only job detail. */
+ * badges by band, that clicking a row navigates to the read-only job detail, and that the sort
+ * control re-fetches with the selected sort. */
 import { vi } from 'vitest';
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { InboxComponent } from './inbox.component';
+import { JobsService } from '../api/services/jobs.service';
 
 describe('InboxComponent', () => {
   it('lists discovered jobs', async () => {
@@ -109,5 +112,30 @@ describe('InboxComponent', () => {
 
     el.querySelector('[role="link"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(navSpy).toHaveBeenCalledWith(['/jobs', 7]);
+  });
+
+  it('defaults to "recent" sort and re-fetches with the selected sort when changed', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    const listJobsSpy = vi
+      .spyOn(jobsService, 'listJobs')
+      .mockReturnValue(of({ items: [], page: 1, per_page: 25, total: 0 }));
+
+    const fixture = TestBed.createComponent(InboxComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(listJobsSpy).toHaveBeenCalledWith(expect.objectContaining({ sort: 'recent' }));
+
+    const select = (fixture.nativeElement as HTMLElement).querySelector('select') as HTMLSelectElement;
+    expect(select).toBeTruthy();
+    select.value = 'ai_score';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'ai_score', page: 1 }));
   });
 });

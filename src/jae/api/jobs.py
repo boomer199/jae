@@ -37,11 +37,20 @@ class Jobs(MethodView):
     def get(self, query_args: dict[str, Any]) -> dict[str, Any]:
         page = query_args["page"]
         per_page = query_args["per_page"]
-        query = (
-            db.session.query(Job)
-            .filter_by(user_id=current_user_id())
-            .order_by(Job.discovered_at.desc())
-        )
+        sort = query_args["sort"]
+        query = db.session.query(Job).filter_by(user_id=current_user_id())
+        if sort == "deterministic_score":
+            query = query.order_by(
+                Job.deterministic_score.is_(None),
+                Job.deterministic_score.desc(),
+                Job.discovered_at.desc(),
+            )
+        elif sort == "ai_score":
+            query = query.order_by(
+                Job.ai_score.is_(None), Job.ai_score.desc(), Job.discovered_at.desc()
+            )
+        else:
+            query = query.order_by(Job.discovered_at.desc())
         total = query.count()
         items = query.offset((page - 1) * per_page).limit(per_page).all()
         return {
