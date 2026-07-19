@@ -1,11 +1,22 @@
 """SQLAlchemy ORM models — the user-scoped 7-table Phase 1 schema (user, settings, profile,
-writing samples, role types, pipeline stages, tags) plus the Phase 2 discovery schema
-(job sources, import runs, raw jobs, jobs)."""
+writing samples, role types, pipeline stages, tags), the Phase 2 discovery schema
+(job sources, import runs, raw jobs, jobs), and the Phase 3 scoring schema
+(scoring profiles, dimensions, spend log)."""
 
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from jae.extensions import db
@@ -178,3 +189,50 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     ai_concerns: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     ai_flags: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+
+
+class ScoringProfile(db.Model):  # type: ignore[name-defined, misc]
+    """A user's deterministic+AI scoring configuration; single default (role_type_id NULL) today,
+    per-role profiles designed-in for later."""
+
+    __tablename__ = "scoring_profile"
+    __table_args__ = (UniqueConstraint("user_id", "role_type_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    role_type_id: Mapped[int | None] = mapped_column(ForeignKey("role_type.id"), default=None)
+    ai_threshold: Mapped[int] = mapped_column(Integer, default=70)
+    ai_model: Mapped[str | None] = mapped_column(String(64), default=None)
+    per_run_cap: Mapped[int] = mapped_column(Integer, default=200)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
+class ScoringDimension(db.Model):  # type: ignore[name-defined, misc]
+    """One weighted dimension (e.g. `role_match`) within a ScoringProfile; stores the raw config
+    and UI intent text alongside the weight so re-weighting never re-derives config."""
+
+    __tablename__ = "scoring_dimension"
+    __table_args__ = (UniqueConstraint("profile_id", "key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("scoring_profile.id"), index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    weight: Mapped[int] = mapped_column(Integer)
+    intent_text: Mapped[str] = mapped_column(Text, default="")
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SpendLog(db.Model):  # type: ignore[name-defined, misc]
+    """Append-only audit trail of paid Anthropic calls; one row per AI-scoring batch run."""
+
+    __tablename__ = "spend_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    source: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    job_count: Mapped[int] = mapped_column(Integer, default=0)
+    import_run_id: Mapped[int | None] = mapped_column(ForeignKey("import_run.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
