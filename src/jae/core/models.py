@@ -185,9 +185,9 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     deterministic_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     ai_score: Mapped[int | None] = mapped_column(Integer, default=None)
     ai_explanation: Mapped[str | None] = mapped_column(Text, default=None)
-    ai_strengths: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
-    ai_concerns: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
-    ai_flags: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    ai_strengths: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
+    ai_concerns: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
+    ai_flags: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
 
