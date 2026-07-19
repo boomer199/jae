@@ -1,12 +1,13 @@
 """`source_quality` dimension: a full description outranks a thin stub. Length-based (chars),
-thresholds configurable via `config.min_full`/`min_stub`. Spec §4.
+thresholds configurable via `config.min_full`/`min_stub`. Always has signal — presence/absence
+of a description is itself the measurement, so this is the one dimension that never returns
+None (Spec §4; no-signal rule per the Phase 3 scoring fix, 2026-07-19 branch phase-3-scoring).
 """
 
 from typing import Any
 
 from jae.core.models import Job
 from jae.scoring import registry
-from jae.scoring.defaults import NEUTRAL
 from jae.scoring.dimensions._util import dimension_key
 from jae.scoring.registry import ScoreContext
 
@@ -17,11 +18,8 @@ _STUB_SCORE = 20
 
 @registry.register
 @dimension_key("source_quality")
-def score(job: Job, config: dict[str, Any], ctx: ScoreContext) -> int:
+def score(job: Job, config: dict[str, Any], ctx: ScoreContext) -> int | None:
     desc = (job.description or "").strip()
-    if not desc:
-        return int(config.get("unknown", NEUTRAL))
-
     min_full = int(config.get("min_full", _MIN_FULL_DEFAULT))
     min_stub = int(config.get("min_stub", _MIN_STUB_DEFAULT))
     length = len(desc)

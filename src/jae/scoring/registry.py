@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-DimensionFn = Callable[[Any, dict[str, Any], "ScoreContext"], int]
+DimensionFn = Callable[[Any, dict[str, Any], "ScoreContext"], int | None]
 
 _REGISTRY: dict[str, DimensionFn] = {}
 

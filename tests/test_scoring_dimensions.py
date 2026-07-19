@@ -53,18 +53,18 @@ def test_registry_has_all_nine_keys() -> None:
     assert sorted(registry.all_keys()) == sorted(ALL_KEYS)
 
 
-@pytest.mark.parametrize("key", ALL_KEYS)
-def test_neutral_on_missing_data(key: str) -> None:
-    """Every dimension returns NEUTRAL (or config['unknown']) when config and job fields are
-    empty/absent — never raises."""
-    fn = registry.get(key)
-    assert fn(EMPTY_JOB, {}, EMPTY_CTX) == NEUTRAL
+# source_quality always has signal (presence/length of description IS the signal), so it never
+# returns None -- excluded from the blanket no-signal parametrization below.
+NO_SIGNAL_KEYS = [k for k in ALL_KEYS if k != "source_quality"]
 
 
-@pytest.mark.parametrize("key", ALL_KEYS)
-def test_custom_unknown_override_on_missing_data(key: str) -> None:
+@pytest.mark.parametrize("key", NO_SIGNAL_KEYS)
+def test_none_on_missing_data(key: str) -> None:
+    """A dimension with nothing configured and no job data has no signal: it returns None so the
+    aggregator excludes it from the weighted average, rather than dragging the score toward a
+    hardcoded neutral value."""
     fn = registry.get(key)
-    assert fn(EMPTY_JOB, {"unknown": 7}, EMPTY_CTX) == 7
+    assert fn(EMPTY_JOB, {}, EMPTY_CTX) is None
 
 
 def test_role_match_scales_with_title_and_description_overlap() -> None:
@@ -139,10 +139,17 @@ def test_location_honors_remote_ok_and_preferred() -> None:
     assert fn(mismatch, config, EMPTY_CTX) == 20
 
     remote_disallowed = make_job(location="Remote")
-    assert fn(remote_disallowed, {"remote_ok": False}, EMPTY_CTX) != 100
+    remote_disallowed_config = {"remote_ok": False, "preferred": ["Austin"]}
+    assert fn(remote_disallowed, remote_disallowed_config, EMPTY_CTX) != 100
 
 
-def test_comp_meets_floor_scales_below_and_neutral_when_absent() -> None:
+def test_location_no_preferred_or_acceptable_configured_is_none() -> None:
+    fn = registry.get("location")
+    job = make_job(location="Austin, TX")
+    assert fn(job, {"remote_ok": True}, EMPTY_CTX) is None
+
+
+def test_comp_meets_floor_scales_below_and_none_when_absent() -> None:
     fn = registry.get("comp")
     config = {"comp_floor": 120000}
 
@@ -153,20 +160,20 @@ def test_comp_meets_floor_scales_below_and_neutral_when_absent() -> None:
     assert fn(below, config, EMPTY_CTX) == 50
 
     no_comp = make_job(compensation="")
-    assert fn(no_comp, config, EMPTY_CTX) == NEUTRAL
+    assert fn(no_comp, config, EMPTY_CTX) is None
 
     no_floor = make_job(compensation="$200,000")
-    assert fn(no_floor, {"comp_floor": None}, EMPTY_CTX) == NEUTRAL
+    assert fn(no_floor, {"comp_floor": None}, EMPTY_CTX) is None
 
 
 def test_comp_handles_a_non_numeric_floor_without_crashing() -> None:
     """A bad comp_floor config value (e.g. saved as a non-numeric string, or the wrong JSON
     type entirely) must not 500 /deterministic/run -- treated the same as no floor configured
-    rather than letting float() raise past the dimension scorer."""
+    (no signal) rather than letting float() raise past the dimension scorer."""
     fn = registry.get("comp")
     job = make_job(compensation="$130,000")
-    assert fn(job, {"comp_floor": "not-a-number"}, EMPTY_CTX) == NEUTRAL
-    assert fn(job, {"comp_floor": {"bad": "shape"}}, EMPTY_CTX) == NEUTRAL
+    assert fn(job, {"comp_floor": "not-a-number"}, EMPTY_CTX) is None
+    assert fn(job, {"comp_floor": {"bad": "shape"}}, EMPTY_CTX) is None
 
 
 def test_company_fit_preferred_boosts_avoid_penalizes() -> None:
@@ -183,7 +190,7 @@ def test_company_fit_preferred_boosts_avoid_penalizes() -> None:
     assert fn(neither, config, EMPTY_CTX) == NEUTRAL
 
 
-def test_recency_fresh_high_stale_low_unknown_neutral() -> None:
+def test_recency_fresh_high_stale_low_unparseable_none() -> None:
     from datetime import date, timedelta
 
     fn = registry.get("recency")
@@ -198,10 +205,10 @@ def test_recency_fresh_high_stale_low_unknown_neutral() -> None:
     assert 0 < fn(mid, {}, EMPTY_CTX) < 100
 
     unknown = make_job(date_posted=None)
-    assert fn(unknown, {}, EMPTY_CTX) == NEUTRAL
+    assert fn(unknown, {}, EMPTY_CTX) is None
 
     garbage = make_job(date_posted="not-a-date")
-    assert fn(garbage, {}, EMPTY_CTX) == NEUTRAL
+    assert fn(garbage, {}, EMPTY_CTX) is None
 
 
 def test_source_quality_full_desc_high_thin_stub_low() -> None:
@@ -215,6 +222,17 @@ def test_source_quality_full_desc_high_thin_stub_low() -> None:
 
     mid = make_job(description="y" * 250)
     assert 20 < fn(mid, {}, EMPTY_CTX) < 100
+
+
+def test_source_quality_never_returns_none() -> None:
+    """Unlike the other 8 dimensions, source_quality always has signal: the presence/absence of
+    a description IS the measurement, so a totally empty description still scores a real (low)
+    int rather than being excluded from the weighted average."""
+    fn = registry.get("source_quality")
+    empty = make_job(description="")
+    result = fn(empty, {}, EMPTY_CTX)
+    assert result is not None
+    assert result == 20
 
 
 def test_application_friction_quick_apply_high_long_form_low() -> None:
@@ -232,4 +250,4 @@ def test_application_friction_quick_apply_high_long_form_low() -> None:
     undetectable = make_job(
         apply_url="https://acme.example.com/careers", description="general posting text"
     )
-    assert fn(undetectable, {}, EMPTY_CTX) == NEUTRAL
+    assert fn(undetectable, {}, EMPTY_CTX) is None

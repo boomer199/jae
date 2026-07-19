@@ -1,5 +1,6 @@
 """`comp` dimension: compensation vs `config.comp_floor`. Present & >= floor -> 100; below ->
-scaled toward 0; floor unset or compensation unparseable -> neutral. Spec §4.
+scaled toward 0; floor unset or compensation unparseable -> no signal (None). Spec §4; no-signal
+rule per the Phase 3 scoring fix (2026-07-19 branch phase-3-scoring).
 """
 
 import re
@@ -7,7 +8,6 @@ from typing import Any
 
 from jae.core.models import Job
 from jae.scoring import registry
-from jae.scoring.defaults import NEUTRAL
 from jae.scoring.dimensions._util import dimension_key
 from jae.scoring.registry import ScoreContext
 
@@ -31,24 +31,24 @@ def _max_amount(text: str) -> float | None:
 
 @registry.register
 @dimension_key("comp")
-def score(job: Job, config: dict[str, Any], ctx: ScoreContext) -> int:
+def score(job: Job, config: dict[str, Any], ctx: ScoreContext) -> int | None:
     floor_raw = config.get("comp_floor")
     if floor_raw is None:
-        return int(config.get("unknown", NEUTRAL))
+        return None
     try:
         floor = float(floor_raw)
     except (TypeError, ValueError):
         # A bad config value (e.g. a non-numeric comp_floor) must not 500 /deterministic/run —
-        # treat it the same as "no floor configured".
-        return int(config.get("unknown", NEUTRAL))
+        # treat it the same as "no floor configured" (no signal).
+        return None
 
     comp_text = (job.compensation or "").strip()
     if not comp_text:
-        return int(config.get("unknown", NEUTRAL))
+        return None
 
     amount = _max_amount(comp_text)
     if amount is None:
-        return int(config.get("unknown", NEUTRAL))
+        return None
 
     if amount >= floor:
         return 100

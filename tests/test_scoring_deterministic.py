@@ -98,11 +98,12 @@ def test_score_job_computes_exact_weighted_sum(app: Flask, monkeypatch: Any) -> 
         assert score == round((20 * 80 + 10 * 40) / (20 + 10))
 
 
-def test_score_job_all_zero_weight_scores_zero_but_keeps_breakdown(
+def test_score_job_all_zero_weight_falls_back_to_neutral_but_keeps_breakdown(
     app: Flask, monkeypatch: Any
 ) -> None:
     from jae.core.models import Job, ScoringDimension, ScoringProfile
     from jae.scoring import deterministic
+    from jae.scoring.defaults import NEUTRAL
     from jae.scoring.registry import ScoreContext
 
     monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: 99)
@@ -114,8 +115,73 @@ def test_score_job_all_zero_weight_scores_zero_but_keeps_breakdown(
 
         score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
 
-        assert score == 0
+        # weight_total == 0 (the only dim has weight 0) -> no dimension actually contributes to
+        # the average, so this falls back to NEUTRAL, not 0.
+        assert score == NEUTRAL
         assert breakdown == {"role_match": {"raw": 99, "weight": 0}}
+
+
+def test_score_job_excludes_none_dims_so_lone_signal_dominates(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """A job that only matches the one dimension the user actually configured should score near
+    100 -- the other 8 unconfigured (no-signal / None) dimensions must be excluded from the
+    weighted average entirely, not dilute it toward 50 the way the old NEUTRAL fallback did."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.registry import ScoreContext
+
+    def fake_get(key: str) -> Any:
+        if key == "role_match":
+            return lambda job, config, ctx: 100
+        return lambda job, config, ctx: None
+
+    monkeypatch.setattr(deterministic.registry, "get", fake_get)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0),
+            ScoringDimension(profile_id=1, key="seniority_fit", weight=12, config={}, position=1),
+            ScoringDimension(profile_id=1, key="location", weight=12, config={}, position=2),
+        ]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+        assert score == 100
+        assert breakdown == {
+            "role_match": {"raw": 100, "weight": 20},
+            "seniority_fit": {"raw": None, "weight": 12},
+            "location": {"raw": None, "weight": 12},
+        }
+
+
+def test_score_job_all_none_dims_falls_back_to_neutral(app: Flask, monkeypatch: Any) -> None:
+    """When every dimension has no signal at all (all None), there is nothing to average --
+    fall back to NEUTRAL (50) rather than crashing on a zero-denominator or scoring 0."""
+    from jae.core.models import Job, ScoringDimension, ScoringProfile
+    from jae.scoring import deterministic
+    from jae.scoring.defaults import NEUTRAL
+    from jae.scoring.registry import ScoreContext
+
+    monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: None)
+
+    with app.app_context():
+        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        profile = ScoringProfile(user_id=1)
+        dims = [
+            ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0),
+            ScoringDimension(profile_id=1, key="seniority_fit", weight=12, config={}, position=1),
+        ]
+
+        score, breakdown = deterministic.score_job(job, profile, dims, ScoreContext())
+
+        assert score == NEUTRAL
+        assert breakdown == {
+            "role_match": {"raw": None, "weight": 20},
+            "seniority_fit": {"raw": None, "weight": 12},
+        }
 
 
 def test_recompute_from_breakdown_reweight_matches_hand_math() -> None:
@@ -134,12 +200,26 @@ def test_recompute_from_breakdown_reweight_matches_hand_math() -> None:
     assert doubled > base
 
 
-def test_recompute_from_breakdown_empty_or_all_zero_is_zero() -> None:
+def test_recompute_from_breakdown_empty_or_all_zero_falls_back_to_neutral() -> None:
+    from jae.scoring.defaults import NEUTRAL
     from jae.scoring.deterministic import recompute_from_breakdown
 
-    assert recompute_from_breakdown({}, {}) == 0
+    assert recompute_from_breakdown({}, {}) == NEUTRAL
     breakdown = {"role_match": {"raw": 80, "weight": 20}}
-    assert recompute_from_breakdown(breakdown, {"role_match": 0}) == 0
+    assert recompute_from_breakdown(breakdown, {"role_match": 0}) == NEUTRAL
+
+
+def test_recompute_from_breakdown_excludes_null_raw_entries() -> None:
+    """A stored breakdown entry with raw=None (no signal) must be excluded from the re-weight,
+    matching score_job's aggregation -- otherwise re-weighting would coerce None to 0 and drag
+    the live re-rank preview toward the bottom for jobs missing data on an unconfigured dim."""
+    from jae.scoring.deterministic import recompute_from_breakdown
+
+    breakdown = {
+        "role_match": {"raw": 100, "weight": 20},
+        "location": {"raw": None, "weight": 20},
+    }
+    assert recompute_from_breakdown(breakdown, {"role_match": 20, "location": 20}) == 100
 
 
 def test_score_user_jobs_writes_scores_and_respects_only_unscored(app: Flask) -> None:

@@ -27,9 +27,29 @@ describe('recomputeFromBreakdown', () => {
     expect(recomputeFromBreakdown(breakdown, { role_match: 100, location: 0 })).toBe(100);
   });
 
-  it('returns 0 when every weight is zero', () => {
+  it('falls back to NEUTRAL (50) when every weight is zero -- nothing to average', () => {
     const breakdown = { role_match: { raw: 100, weight: 0 } };
-    expect(recomputeFromBreakdown(breakdown, { role_match: 0 })).toBe(0);
+    expect(recomputeFromBreakdown(breakdown, { role_match: 0 })).toBe(50);
+  });
+
+  it('falls back to NEUTRAL (50) for an empty breakdown', () => {
+    expect(recomputeFromBreakdown({}, {})).toBe(50);
+  });
+
+  it('excludes null (no-signal) raw entries from the weighted average', () => {
+    const breakdown = {
+      role_match: { raw: 100, weight: 20 },
+      location: { raw: null, weight: 20 },
+    };
+    expect(recomputeFromBreakdown(breakdown, { role_match: 20, location: 20 })).toBe(100);
+  });
+
+  it('falls back to NEUTRAL (50) when every entry is null', () => {
+    const breakdown = {
+      role_match: { raw: null, weight: 20 },
+      location: { raw: null, weight: 20 },
+    };
+    expect(recomputeFromBreakdown(breakdown, { role_match: 20, location: 20 })).toBe(50);
   });
 
   it('falls back to the breakdown-stored weight when no override is given', () => {
