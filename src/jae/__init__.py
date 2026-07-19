@@ -35,6 +35,7 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     from jae.api import register_blueprints
     from jae.core import models  # noqa: F401  (populate metadata for autogenerate)
     from jae.extensions import api
+    from jae.scoring import dimensions  # noqa: F401  (populate the dimension registry)
     from jae.scraping import adapters  # noqa: F401  (populate the source-type registry)
 
     api.init_app(app)

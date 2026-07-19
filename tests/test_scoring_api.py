@@ -1,0 +1,221 @@
+"""Tests for the scoring API: profile GET/PUT, deterministic run, AI estimate/run/progress."""
+
+from typing import Any
+from unittest.mock import patch
+
+from flask.testing import FlaskClient
+
+
+def _auth(client: FlaskClient, email: str = "a@example.com") -> dict[str, str]:
+    r = client.post(
+        "/api/auth/register",
+        json={"email": email, "password": "hunter2length", "display_name": "A"},
+    ).get_json()
+    return {"Authorization": f"Bearer {r['access']}"}
+
+
+def _add_job(app: Any, user_id: int, *, title: str, dedup_hash: str) -> int:
+    from jae.core.models import Job
+    from jae.extensions import db
+
+    with app.app_context():
+        job = Job(
+            user_id=user_id,
+            dedup_hash=dedup_hash,
+            company="Acme",
+            title=title,
+            location="Remote",
+            description="Build things.",
+            source_key="greenhouse",
+            apply_url="https://example.com/apply",
+            review_status="new",
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+    return job_id
+
+
+def _user_id(app: Any, email: str) -> int:
+    with app.app_context():
+        from jae.core.models import User
+        from jae.extensions import db
+
+        return db.session.query(User).filter_by(email=email).one().id
+
+
+def test_get_profile_lazily_creates_with_nine_dimensions(client: FlaskClient) -> None:
+    h = _auth(client)
+    body = client.get("/api/scoring/profile", headers=h).get_json()
+    assert body["ai_threshold"] == 70
+    assert body["per_run_cap"] == 200
+    assert len(body["dimensions"]) == 9
+    keys = {d["key"] for d in body["dimensions"]}
+    assert keys == {
+        "role_match",
+        "seniority_fit",
+        "skills_match",
+        "location",
+        "comp",
+        "company_fit",
+        "recency",
+        "source_quality",
+        "application_friction",
+    }
+
+
+def test_put_profile_persists_weight_intent_and_threshold(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.get("/api/scoring/profile", headers=h)  # lazily create first
+    resp = client.put(
+        "/api/scoring/profile",
+        headers=h,
+        json={
+            "ai_threshold": 80,
+            "dimensions": [
+                {"key": "role_match", "weight": 40, "intent_text": "care about titles"},
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["ai_threshold"] == 80
+    dim = next(d for d in body["dimensions"] if d["key"] == "role_match")
+    assert dim["weight"] == 40
+    assert dim["intent_text"] == "care about titles"
+
+    # persisted across a fresh GET
+    body2 = client.get("/api/scoring/profile", headers=h).get_json()
+    dim2 = next(d for d in body2["dimensions"] if d["key"] == "role_match")
+    assert dim2["weight"] == 40
+    assert dim2["intent_text"] == "care about titles"
+
+
+def test_deterministic_run_scores_jobs(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    _add_job(app, uid, title="Backend Engineer", dedup_hash="d1")
+    _add_job(app, uid, title="Frontend Engineer", dedup_hash="d2")
+
+    resp = client.post("/api/scoring/deterministic/run", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json()["scored"] == 2
+
+    with app.app_context():
+        from jae.core.models import Job
+        from jae.extensions import db
+
+        jobs = db.session.query(Job).filter_by(user_id=uid).all()
+        assert all(j.deterministic_score is not None for j in jobs)
+        assert all(j.deterministic_breakdown for j in jobs)
+
+
+def test_ai_estimate_no_anthropic_call(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    _add_job(app, uid, title="Backend Engineer", dedup_hash="e1")
+
+    with patch("jae.scoring.ai.anthropic.Anthropic") as mock_client:
+        resp = client.get("/api/scoring/ai/estimate", headers=h)
+        mock_client.assert_not_called()
+
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["eligible"] == 0  # score is not yet computed -> deterministic_score is None
+    assert body["capped"] == 0
+    assert body["model"] == "claude-haiku-4-5"
+    assert body["est_cost_usd"] == 0.0
+
+
+def test_ai_estimate_counts_eligible_jobs(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    job_id = _add_job(app, uid, title="Backend Engineer", dedup_hash="e2")
+    with app.app_context():
+        from jae.core.models import Job
+        from jae.extensions import db
+
+        job = db.session.get(Job, job_id)
+        assert job is not None
+        job.deterministic_score = 90
+        db.session.commit()
+
+    resp = client.get("/api/scoring/ai/estimate", headers=h)
+    body = resp.get_json()
+    assert body["eligible"] == 1
+    assert body["capped"] == 1
+    assert body["est_cost_usd"] > 0.0
+
+
+def test_ai_run_returns_422_when_no_key(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post("/api/scoring/ai/run", headers=h)
+    assert resp.status_code == 422
+
+
+def test_ai_run_happy_path_returns_token(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.put(
+        "/api/settings/api-key",
+        headers=h,
+        json={"key": "sk-ant-faketestkeyfaketestkey"},
+    )
+    assert resp.status_code == 200
+
+    with patch("jae.api.scoring.background.start_run", return_value="tok-ai-1") as sr:
+        run = client.post("/api/scoring/ai/run", headers=h)
+        assert run.status_code == 200
+        assert run.get_json()["token"] == "tok-ai-1"
+        sr.assert_called_once()
+
+    with patch(
+        "jae.api.scoring.background.progress",
+        return_value={"status": "done", "done": 1, "total": 1, "stage": "done", "scored": 1},
+    ):
+        prog = client.get("/api/scoring/ai/run/tok-ai-1", headers=h)
+        assert prog.status_code == 200
+        assert prog.get_json()["status"] == "done"
+
+
+def test_ai_run_progress_unknown_token_404(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.get("/api/scoring/ai/run/does-not-exist", headers=h)
+    assert resp.status_code == 404
+
+
+def test_profile_is_user_scoped(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+
+    body_a = client.get("/api/scoring/profile", headers=ha).get_json()
+    client.put(
+        "/api/scoring/profile",
+        headers=ha,
+        json={
+            "ai_threshold": 99,
+            "dimensions": [{"key": "role_match", "weight": 5}],
+        },
+    )
+
+    body_b = client.get("/api/scoring/profile", headers=hb).get_json()
+    assert body_a["id"] != body_b["id"]
+    assert body_b["ai_threshold"] == 70
+    dim_b = next(d for d in body_b["dimensions"] if d["key"] == "role_match")
+    assert dim_b["weight"] != 5
+
+
+def test_registry_populated_at_app_boot(app: Any) -> None:
+    from jae.scoring import registry
+
+    with app.app_context():
+        assert set(registry.all_keys()) == {
+            "role_match",
+            "seniority_fit",
+            "skills_match",
+            "location",
+            "comp",
+            "company_fit",
+            "recency",
+            "source_quality",
+            "application_friction",
+        }
