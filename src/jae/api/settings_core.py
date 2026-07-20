@@ -49,6 +49,7 @@ class Profile(MethodView):
         profile = _profile()
         profile.facts = data["facts"]
         profile.resume_text = data["resume_text"]
+        profile.structured_profile = data["structured_profile"]
         db.session.commit()
         return profile
 

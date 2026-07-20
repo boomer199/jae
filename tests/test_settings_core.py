@@ -18,6 +18,7 @@ def test_profile_get_put(client: FlaskClient) -> None:
     assert client.get("/api/settings/profile", headers=h).get_json() == {
         "facts": "",
         "resume_text": "",
+        "structured_profile": {},
     }
     put = client.put(
         "/api/settings/profile",
@@ -26,6 +27,29 @@ def test_profile_get_put(client: FlaskClient) -> None:
     )
     assert put.get_json()["facts"] == "US work auth"
     assert client.get("/api/settings/profile", headers=h).get_json()["resume_text"] == "Everett ..."
+
+
+def test_profile_structured_profile_round_trips_and_is_user_scoped(client: FlaskClient) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    structured = {
+        "identity": {"name": "Everett", "university": "State U", "major": ["CS"]},
+        "languages": {"expert": ["Python"], "proficient": ["TypeScript"]},
+        "locations": {"preferred": ["Remote"], "remote": True},
+        "work_style": {"deal_breakers": ["no equity"]},
+    }
+    put = client.put(
+        "/api/settings/profile",
+        headers=ha,
+        json={"facts": "", "resume_text": "", "structured_profile": structured},
+    )
+    assert put.get_json()["structured_profile"] == structured
+
+    got = client.get("/api/settings/profile", headers=ha).get_json()
+    assert got["structured_profile"] == structured
+
+    got_b = client.get("/api/settings/profile", headers=hb).get_json()
+    assert got_b["structured_profile"] == {}
 
 
 def test_api_key_put_never_returns_plaintext(client: FlaskClient, app) -> None:
