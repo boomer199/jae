@@ -76,6 +76,25 @@
 />
 
 <div class="mt-4 flex flex-wrap items-end gap-3">
+  <div class="flex flex-none flex-col">
+    <span class="mb-1.5 block text-xs font-semibold text-muted">Review status</span>
+    <div class="flex items-center gap-1 rounded-control border border-line bg-bg p-1" role="tablist" aria-label="Review status">
+      @for (opt of reviewStatusOptions; track opt.value) {
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="reviewStatus() === opt.value"
+          class="rounded-control px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-raised"
+          [class.bg-accent]="reviewStatus() === opt.value"
+          [class.text-on-accent]="reviewStatus() === opt.value"
+          [class.text-muted]="reviewStatus() !== opt.value"
+          (click)="onReviewStatusChange(opt.value)"
+        >
+          {{ opt.label }}
+        </button>
+      }
+    </div>
+  </div>
   <label class="block w-64">
     <span class="mb-1.5 block text-xs font-semibold text-muted">Search</span>
     <input
@@ -111,6 +130,16 @@
   </div>
 </div>
 
+@if (selected().size > 0) {
+  <div class="mt-3 flex items-center justify-between gap-3 rounded-control border border-line bg-raised px-4 py-2">
+    <span class="text-xs font-semibold text-muted">{{ selected().size }} selected</span>
+    <div class="flex items-center gap-2">
+      <button jae-button variant="primary" (click)="trackSelected()">Track selected</button>
+      <button jae-button variant="danger" (click)="rejectSelected()">Reject selected</button>
+    </div>
+  </div>
+}
+
 @if (loading()) {
   <div class="mt-6 flex flex-col gap-2">
     <jae-skeleton height="3rem" />
@@ -130,8 +159,16 @@
 } @else {
   <div class="mt-6 rounded-card border border-line bg-surface">
     <div
-      class="grid grid-cols-[1fr_1.4fr_1fr_8rem_4rem_4rem_7rem] gap-3 border-b border-line px-4 py-2 text-xs font-semibold text-muted"
+      class="grid grid-cols-[2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3 border-b border-line
+             px-4 py-2 text-xs font-semibold text-muted"
     >
+      <input
+        type="checkbox"
+        aria-label="Select all loaded"
+        class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+        [checked]="allSelected()"
+        (change)="toggleSelectAll()"
+      />
       <span>Company</span>
       <span>Title</span>
       <span>Location</span>
@@ -139,16 +176,27 @@
       <span class="text-right">Det.</span>
       <span class="text-right">AI</span>
       <span class="text-right">Posted</span>
+      <span class="text-right">Triage</span>
     </div>
-    @for (job of items(); track job.id) {
+    @for (job of items(); track job.id; let i = $index) {
       <div
-        class="grid cursor-pointer grid-cols-[1fr_1.4fr_1fr_8rem_4rem_4rem_7rem] items-center gap-3 border-b
-               border-line px-4 py-3 last:border-b-0 hover:bg-raised"
+        class="grid cursor-pointer grid-cols-[2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3
+               border-b border-line px-4 py-3 last:border-b-0 hover:bg-raised"
+        [class.bg-raised]="i === focusedIndex()"
+        [attr.aria-selected]="i === focusedIndex() ? true : null"
         role="link"
         tabindex="0"
         (click)="goToJob(job.id)"
         (keydown.enter)="goToJob(job.id)"
       >
+        <input
+          type="checkbox"
+          [attr.aria-label]="'Select ' + job.title"
+          class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+          [checked]="isSelected(job.id)"
+          (click)="$event.stopPropagation()"
+          (change)="toggleSelect(job.id, $any($event.target).checked)"
+        />
         <span class="truncate font-semibold text-ink">{{ job.company }}</span>
         @if (job.apply_url) {
           <a
@@ -167,6 +215,10 @@
         <jae-score-badge class="justify-self-end" [score]="job.deterministic_score" label="Deterministic score" />
         <jae-score-badge class="justify-self-end" [score]="job.ai_score" label="AI score" />
         <span class="text-right font-mono text-xs text-muted">{{ job.date_posted || '—' }}</span>
+        <span class="flex items-center justify-end gap-2">
+          <button jae-button variant="ghost" (click)="$event.stopPropagation(); track(job.id)">Track</button>
+          <button jae-button variant="danger" (click)="$event.stopPropagation(); reject(job.id)">Reject</button>
+        </span>
       </div>
     }
   </div>

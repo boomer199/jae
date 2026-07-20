@@ -1,14 +1,16 @@
 /**
- * Job Inbox — search + posted-after filtered, infinite-scrolling list of discovered jobs from
- * GET /api/jobs (score badges, sort), plus Run-discovery and Run-AI-scoring actions with polling.
+ * Job Inbox — a keyboard-first triage surface over GET /api/jobs: review-status tabs, per-row +
+ * bulk Track/Reject, search/date/sort/infinite-scroll, plus Run-discovery/Run-AI-scoring actions
+ * with polling.
  */
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription, switchMap, timer } from 'rxjs';
 import { JobsService } from '../api/services/jobs.service';
 import { DiscoveryService } from '../api/services/discovery.service';
 import { ScoringService } from '../api/services/scoring.service';
+import { TriageService } from '../api/services/triage.service';
 import { JobListItem } from '../api/models/job-list-item';
 import { ListJobs$Params } from '../api/fn/jobs/list-jobs';
 import { RunProgress } from '../api/models/run-progress';
@@ -23,6 +25,7 @@ import { ButtonComponent } from '../ui/button/button.component';
 import { CostConfirmDialogComponent } from '../ui/cost-confirm-dialog/cost-confirm-dialog.component';
 
 type SortValue = NonNullable<ListJobs$Params['sort']>;
+type ReviewStatus = NonNullable<ListJobs$Params['review_status']>;
 
 const SORT_OPTIONS: SelectOption[] = [
   { value: 'recent', label: 'Newest' },
@@ -35,6 +38,13 @@ const SORT_DESCRIPTIONS: Record<SortValue, string> = {
   deterministic_score: 'by score, highest first',
   ai_score: 'by AI score, highest first',
 };
+
+const REVIEW_STATUS_OPTIONS: { value: ReviewStatus; label: string }[] = [
+  { value: 'new', label: 'New' },
+  { value: 'tracked', label: 'Tracked' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'all', label: 'All' },
+];
 
 const SEARCH_DEBOUNCE_MS = 300;
 const DISCOVERY_POLL_MS = 1500;
@@ -65,6 +75,7 @@ export class InboxComponent implements OnDestroy {
   private readonly api = inject(JobsService);
   private readonly discoveryApi = inject(DiscoveryService);
   private readonly scoringApi = inject(ScoringService);
+  private readonly triageApi = inject(TriageService);
   private readonly router = inject(Router);
 
   readonly items = signal<JobListItem[]>([]);
@@ -75,6 +86,17 @@ export class InboxComponent implements OnDestroy {
   readonly q = signal('');
   readonly postedAfter = signal('');
   readonly sortOptions = SORT_OPTIONS;
+  readonly reviewStatus = signal<ReviewStatus>('new');
+  readonly reviewStatusOptions = REVIEW_STATUS_OPTIONS;
+
+  /** Index into items() that keyboard j/k moves; -1 means nothing is focused yet. */
+  readonly focusedIndex = signal(-1);
+  /** Job ids currently checked for bulk Track/Reject. */
+  readonly selected = signal<Set<number>>(new Set());
+  readonly allSelected = computed(() => {
+    const ids = this.selectableIds();
+    return ids.length > 0 && ids.every((id) => this.selected().has(id));
+  });
 
   readonly countLabel = computed(() => {
     const total = this.total();
@@ -150,6 +172,14 @@ export class InboxComponent implements OnDestroy {
     this.resetAndFetch();
   }
 
+  onReviewStatusChange(value: ReviewStatus): void {
+    if (this.reviewStatus() === value) return;
+    this.reviewStatus.set(value);
+    this.selected.set(new Set());
+    this.focusedIndex.set(-1);
+    this.resetAndFetch();
+  }
+
   loadMore(): void {
     if (this.loading() || this.loadingMore()) return;
     if (this.items().length >= this.total()) return;
@@ -159,6 +189,80 @@ export class InboxComponent implements OnDestroy {
   goToJob(id: number | undefined): void {
     if (id == null) return;
     void this.router.navigate(['/jobs', id]);
+  }
+
+  isSelected(id: number | undefined): boolean {
+    return id != null && this.selected().has(id);
+  }
+
+  toggleSelect(id: number | undefined, checked: boolean): void {
+    if (id == null) return;
+    this.selected.update((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  toggleSelectAll(): void {
+    this.selected.set(this.allSelected() ? new Set() : new Set(this.selectableIds()));
+  }
+
+  /** Track a single job — optimistically removes the row, reverting it in place on error. */
+  track(jobId: number | undefined): void {
+    if (jobId == null) return;
+    const removed = this.removeOptimistically(jobId);
+    if (!removed) return;
+    this.triageApi.trackJob({ job_id: jobId }).subscribe({
+      error: () => this.restore(removed.index, removed.item),
+    });
+  }
+
+  /** Reject a single job — optimistically removes the row, reverting it in place on error. */
+  reject(jobId: number | undefined): void {
+    if (jobId == null) return;
+    const removed = this.removeOptimistically(jobId);
+    if (!removed) return;
+    this.triageApi.rejectJob({ job_id: jobId }).subscribe({
+      error: () => this.restore(removed.index, removed.item),
+    });
+  }
+
+  trackSelected(): void {
+    for (const id of this.selected()) this.track(id);
+  }
+
+  rejectSelected(): void {
+    for (const id of this.selected()) this.reject(id);
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onKeydown(event: KeyboardEvent): void {
+    if (this.isTypingTarget()) return;
+    const items = this.items();
+    if (items.length === 0) return;
+
+    switch (event.key.toLowerCase()) {
+      case 'j':
+        this.moveFocus(1);
+        break;
+      case 'k':
+        this.moveFocus(-1);
+        break;
+      case 't':
+        this.track(items[this.focusedIndex()]?.id);
+        break;
+      case 'r':
+        this.reject(items[this.focusedIndex()]?.id);
+        break;
+      case 'o':
+        this.goToJob(items[this.focusedIndex()]?.id);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
   }
 
   runDiscovery(): void {
@@ -276,7 +380,7 @@ export class InboxComponent implements OnDestroy {
     } else {
       this.loadingMore.set(true);
     }
-    const params: ListJobs$Params = { page, sort: this.sort() };
+    const params: ListJobs$Params = { page, sort: this.sort(), review_status: this.reviewStatus() };
     const q = this.q().trim();
     if (q) params.q = q;
     if (this.postedAfter()) params.posted_after = this.postedAfter();
@@ -289,5 +393,49 @@ export class InboxComponent implements OnDestroy {
       this.loading.set(false);
       this.loadingMore.set(false);
     });
+  }
+
+  private selectableIds(): number[] {
+    return this.items()
+      .map((job) => job.id)
+      .filter((id): id is number => id != null);
+  }
+
+  private removeOptimistically(jobId: number): { index: number; item: JobListItem } | null {
+    const items = this.items();
+    const index = items.findIndex((job) => job.id === jobId);
+    if (index === -1) return null;
+    const item = items[index];
+    this.items.update((current) => current.filter((job) => job.id !== jobId));
+    this.total.update((t) => Math.max(0, t - 1));
+    this.selected.update((current) => {
+      if (!current.has(jobId)) return current;
+      const next = new Set(current);
+      next.delete(jobId);
+      return next;
+    });
+    this.focusedIndex.update((idx) => Math.min(idx, this.items().length - 1));
+    return { index, item };
+  }
+
+  private restore(index: number, item: JobListItem): void {
+    this.items.update((current) => {
+      const next = [...current];
+      next.splice(Math.min(index, next.length), 0, item);
+      return next;
+    });
+    this.total.update((t) => t + 1);
+  }
+
+  private moveFocus(delta: number): void {
+    const len = this.items().length;
+    this.focusedIndex.update((idx) => Math.min(len - 1, Math.max(0, idx + delta)));
+  }
+
+  private isTypingTarget(): boolean {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
   }
 }
