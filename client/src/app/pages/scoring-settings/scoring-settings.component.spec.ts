@@ -14,7 +14,14 @@ const PROFILE = {
   ai_model: null,
   per_run_cap: 200,
   dimensions: [
-    { id: 1, key: 'role_match', weight: 20, intent_text: 'Target backend roles.', config: { include_titles: [] }, position: 0 },
+    {
+      id: 1,
+      key: 'role_match',
+      weight: 20,
+      intent_text: 'Target backend roles.',
+      config: { include_titles: [], required: true, min_raw: 60 },
+      position: 0,
+    },
     { id: 2, key: 'location', weight: 12, intent_text: 'Prefer remote.', config: { remote_ok: true, preferred: [], acceptable: [] }, position: 1 },
   ],
 };
@@ -367,5 +374,69 @@ describe('ScoringSettingsComponent', () => {
     // Globex's getJob failed; Acme's succeeded and must still render in the preview.
     expect(el.textContent).toContain('Acme');
     expect(el.textContent).not.toContain('Globex');
+  });
+
+  it('renders the required toggle ON and its threshold control when config.required is true', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const requiredToggle = el.querySelector('#role_match-required') as HTMLInputElement;
+    expect(requiredToggle).toBeTruthy();
+    expect(requiredToggle.checked).toBe(true);
+
+    const threshold = el.querySelector('#role_match-min-raw') as HTMLInputElement;
+    expect(threshold).toBeTruthy();
+    expect(threshold.value).toBe('60');
+
+    // A dimension not marked required renders the toggle OFF with no threshold control.
+    const locationToggle = el.querySelector('#location-required') as HTMLInputElement;
+    expect(locationToggle.checked).toBe(false);
+    expect(el.querySelector('#location-min-raw')).toBeNull();
+  });
+
+  it('toggling Required on and saving sends that dimension\'s config.required and min_raw, preserving other config keys', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const locationToggle = el.querySelector('#location-required') as HTMLInputElement;
+    expect(locationToggle).toBeTruthy();
+    locationToggle.checked = true;
+    locationToggle.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+
+    // Turning it on reveals the threshold control, defaulted to 50.
+    const threshold = el.querySelector('#location-min-raw') as HTMLInputElement;
+    expect(threshold).toBeTruthy();
+    expect(threshold.value).toBe('50');
+
+    const saveButton = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save');
+    saveButton?.dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'PUT');
+    const location = req.request.body.dimensions.find((d: { key: string }) => d.key === 'location');
+    expect(location.config.required).toBe(true);
+    expect(location.config.min_raw).toBe(50);
+    // Existing config keys survive the merge.
+    expect(location.config.remote_ok).toBe(true);
+    expect(location.config.preferred).toEqual([]);
+    expect(location.config.acceptable).toEqual([]);
+    req.flush(PROFILE);
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+    await fixture.whenStable();
+  });
+
+  it('shows an inline hint about the required-dimension gate', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('capped below 60');
   });
 });
