@@ -1,6 +1,8 @@
-"""Tests for the Phase 4a triage + stages/tags API: track/reject, GET /api/stages, GET/POST
-/api/tags, and the review_status filter on GET /api/jobs."""
+"""Tests for the Phase 4a triage + stages/tags/applications API: track/reject, GET /api/stages,
+GET/POST /api/tags, the review_status filter, and the applications board/detail/stage-move/
+tags/notes endpoints."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from flask.testing import FlaskClient
@@ -154,3 +156,166 @@ def test_tags_create_and_list_and_duplicate_409(client: FlaskClient) -> None:
 
     dup = client.post("/api/tags", headers=h, json={"name": "remote"})
     assert dup.status_code == 409
+
+
+def _track(client: FlaskClient, headers: dict[str, str], job_id: int) -> int:
+    return int(client.post(f"/api/jobs/{job_id}/track", headers=headers).get_json()["id"])
+
+
+def test_applications_list_returns_stage_tags_days_and_job_summary(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+
+    with app.app_context():
+        from jae.core.models import Application
+        from jae.extensions import db
+
+        row = db.session.get(Application, application_id)
+        assert row is not None
+        row.stage_entered_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=3)
+        db.session.commit()
+
+    items = client.get("/api/applications", headers=h).get_json()
+    assert len(items) == 1
+    item = items[0]
+    assert item["id"] == application_id
+    assert item["stage"]["key"] == "applied"
+    assert item["days_in_stage"] == 3
+    assert item["tags"] == []
+    assert item["job"]["id"] == job_id
+    assert item["job"]["company"] == "Acme"
+
+
+def test_applications_list_is_user_scoped(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    job_id = _make_job(app, "a@example.com")
+    _track(client, ha, job_id)
+
+    assert client.get("/api/applications", headers=hb).get_json() == []
+    assert len(client.get("/api/applications", headers=ha).get_json()) == 1
+
+
+def test_application_detail_includes_notes_and_transitions(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+
+    client.post(f"/api/applications/{application_id}/notes", headers=h, json={"body": "First"})
+    client.post(f"/api/applications/{application_id}/notes", headers=h, json={"body": "Second"})
+
+    detail = client.get(f"/api/applications/{application_id}", headers=h).get_json()
+    assert detail["id"] == application_id
+    assert [n["body"] for n in detail["notes"]] == ["Second", "First"]  # newest first
+    assert len(detail["transitions"]) == 1
+    assert detail["transitions"][0]["from"] is None
+    assert detail["transitions"][0]["to"] == detail["stage"]["id"]
+    assert detail["job"]["company"] == "Acme"
+    assert "description" in detail["job"]
+    assert "apply_url" in detail["job"]
+
+
+def test_application_stage_move_updates_stage_and_appends_transition(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+
+    stages = {s["key"]: s for s in client.get("/api/stages", headers=h).get_json()}
+    old_stage_id = stages["applied"]["id"]
+    new_stage_id = stages["phone_screen"]["id"]
+
+    moved = client.patch(
+        f"/api/applications/{application_id}/stage",
+        headers=h,
+        json={"stage_id": new_stage_id, "note": "Recruiter call scheduled"},
+    )
+    assert moved.status_code == 200
+    body = moved.get_json()
+    assert body["stage"]["id"] == new_stage_id
+    assert body["days_in_stage"] == 0
+    assert len(body["transitions"]) == 2
+    latest = body["transitions"][-1]
+    assert latest["from"] == old_stage_id
+    assert latest["to"] == new_stage_id
+    assert latest["note"] == "Recruiter call scheduled"
+
+
+def test_application_stage_move_unknown_stage_422(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+
+    resp = client.patch(
+        f"/api/applications/{application_id}/stage", headers=h, json={"stage_id": 999999}
+    )
+    assert resp.status_code == 422
+
+
+def test_application_tags_add_remove_idempotent(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+    tag_id = client.post("/api/tags", headers=h, json={"name": "remote"}).get_json()["id"]
+
+    first = client.post(
+        f"/api/applications/{application_id}/tags", headers=h, json={"tag_id": tag_id}
+    )
+    assert first.status_code == 200
+    assert [t["id"] for t in first.get_json()] == [tag_id]
+
+    second = client.post(
+        f"/api/applications/{application_id}/tags", headers=h, json={"tag_id": tag_id}
+    )
+    assert [t["id"] for t in second.get_json()] == [tag_id]  # idempotent, no duplicate
+
+    removed = client.delete(f"/api/applications/{application_id}/tags/{tag_id}", headers=h)
+    assert removed.status_code == 204
+    detail = client.get(f"/api/applications/{application_id}", headers=h).get_json()
+    assert detail["tags"] == []
+
+
+def test_application_add_note(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+
+    resp = client.post(
+        f"/api/applications/{application_id}/notes", headers=h, json={"body": "Called recruiter."}
+    )
+    assert resp.status_code == 201
+    assert resp.get_json()["body"] == "Called recruiter."
+
+
+def test_application_endpoints_cross_user_404(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, ha, job_id)
+
+    assert client.get(f"/api/applications/{application_id}", headers=hb).status_code == 404
+    assert (
+        client.patch(
+            f"/api/applications/{application_id}/stage", headers=hb, json={"stage_id": 1}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/applications/{application_id}/tags", headers=hb, json={"tag_id": 1}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/api/applications/{application_id}/tags/1", headers=hb).status_code == 404
+    )
+    assert (
+        client.post(
+            f"/api/applications/{application_id}/notes", headers=hb, json={"body": "x"}
+        ).status_code
+        == 404
+    )

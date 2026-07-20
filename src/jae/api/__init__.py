@@ -49,3 +49,7 @@ def register_blueprints(api: Api) -> None:
     from jae.api.triage import blp as triage_blp
 
     api.register_blueprint(triage_blp)
+
+    from jae.api.applications import blp as applications_blp
+
+    api.register_blueprint(applications_blp)
