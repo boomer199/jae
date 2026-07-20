@@ -1,0 +1,34 @@
+<a
+  [routerLink]="['/applications', application().id]"
+  class="block truncate text-sm font-semibold text-ink hover:underline"
+  (mousedown)="$event.stopPropagation()"
+  >{{ application().job?.company }}</a
+>
+<p class="mt-0.5 truncate text-xs text-muted">{{ application().job?.title }}</p>
+
+@if ((application().tags ?? []).length > 0) {
+  <div class="mt-2 flex flex-wrap gap-1.5">
+    @for (tag of application().tags; track tag.id) {
+      <jae-tag>{{ tag.name }}</jae-tag>
+    }
+  </div>
+}
+
+<div class="mt-2.5 flex items-center justify-between gap-2">
+  <span class="font-mono text-[11px] text-muted">{{ application().days_in_stage ?? 0 }}d in stage</span>
+  <jae-score-badge [score]="application().job?.deterministic_score" label="Score" />
+</div>
+
+<label class="mt-2.5 block" (mousedown)="$event.stopPropagation()">
+  <span class="sr-only">Move to</span>
+  <select
+    class="w-full rounded-control border border-line bg-bg px-2 py-1 text-xs text-ink
+           focus:outline-2 focus:outline-accent"
+    (change)="onMoveSelect($any($event.target).value, $any($event.target))"
+  >
+    <option value="" selected>Move to ▾</option>
+    @for (stage of moveOptions(); track stage.id) {
+      <option [value]="stage.id">{{ stage.display_name }}</option>
+    }
+  </select>
+</label>

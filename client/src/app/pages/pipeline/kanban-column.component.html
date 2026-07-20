@@ -1,0 +1,31 @@
+<div
+  class="flex w-72 flex-none flex-col rounded-card border border-line"
+  [class.bg-surface]="stage().group !== 'closed'"
+  [class.bg-raised]="stage().group === 'closed'"
+  [class.opacity-70]="stage().group === 'closed'"
+>
+  <header class="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
+    <span class="text-sm font-semibold text-ink">{{ stage().display_name }}</span>
+    <span class="font-mono text-xs text-muted">{{ applications().length }}</span>
+  </header>
+  <div
+    cdkDropList
+    [id]="dropListId()"
+    [cdkDropListData]="applications()"
+    [cdkDropListConnectedTo]="connectedListIds()"
+    (cdkDropListDropped)="dropped.emit($event)"
+    class="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto p-2.5"
+  >
+    @for (application of applications(); track application.id) {
+      <jae-application-card
+        cdkDrag
+        [cdkDragData]="application"
+        [application]="application"
+        [stages]="stages()"
+        (moveRequested)="moveRequested.emit({ application: application, stageId: $event })"
+      />
+    } @empty {
+      <p class="px-1 py-2 text-xs text-muted">No applications</p>
+    }
+  </div>
+</div>

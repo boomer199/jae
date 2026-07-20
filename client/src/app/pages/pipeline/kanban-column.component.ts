@@ -1,0 +1,29 @@
+/** One Kanban column -- a CDK `cdkDropList` for a single pipeline stage, rendering its
+ * applications as draggable `jae-application-card`s; closed-group stages render muted. */
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
+import { ApplicationListItem } from '../../api/models/application-list-item';
+import { PipelineStage } from '../../api/models/pipeline-stage';
+import { ApplicationCardComponent } from './application-card.component';
+
+export interface MoveRequestedEvent {
+  application: ApplicationListItem;
+  stageId: number;
+}
+
+@Component({
+  selector: 'jae-kanban-column',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DragDropModule, ApplicationCardComponent],
+  templateUrl: './kanban-column.component.html',
+})
+export class KanbanColumnComponent {
+  readonly stage = input.required<PipelineStage>();
+  readonly applications = input.required<ApplicationListItem[]>();
+  readonly stages = input.required<PipelineStage[]>();
+  readonly dropListId = input.required<string>();
+  readonly connectedListIds = input<string[]>([]);
+
+  readonly dropped = output<CdkDragDrop<ApplicationListItem[]>>();
+  readonly moveRequested = output<MoveRequestedEvent>();
+}
