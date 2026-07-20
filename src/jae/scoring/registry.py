@@ -20,6 +20,10 @@ class ScoreContext:
 
     skills: list[str] = field(default_factory=list)
     profile_intents: dict[str, str] = field(default_factory=dict)
+    # Raw CandidateProfile.structured_profile dict (vialis-style shape); empty when the
+    # candidate hasn't filled one in yet. Dimension scorers may ignore it — build_system_prompt
+    # (jae.scoring.ai) is the primary consumer, rendering it into the trusted system turn.
+    profile: dict[str, Any] = field(default_factory=dict)
 
 
 def register(fn: DimensionFn) -> DimensionFn:

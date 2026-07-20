@@ -64,6 +64,33 @@ def test_build_context_empty_candidate_profile_yields_no_skills(app: Flask) -> N
         db.session.commit()
         ctx = build_context(user.id)
         assert ctx.skills == []
+        assert ctx.profile == {}
+
+
+def test_build_context_structured_profile_populates_skills_and_profile(app: Flask) -> None:
+    from jae.core.models import CandidateProfile
+    from jae.scoring.profile import build_context
+
+    structured = {
+        "languages": {"expert": ["Python"], "proficient": ["TypeScript"], "familiar": ["Go"]},
+        "frameworks_and_tools": {"expert": ["Django"], "proficient": ["React"]},
+        "locations": {"preferred": ["Remote"]},
+        "work_style": {"deal_breakers": ["no equity"]},
+    }
+    with app.app_context():
+        user = _make_user("d@example.com")
+        db.session.add(
+            CandidateProfile(
+                user_id=user.id, facts="ignored-fallback", structured_profile=structured
+            )
+        )
+        db.session.commit()
+
+        ctx = build_context(user.id)
+        assert set(ctx.skills) == {"Python", "TypeScript", "Go", "Django", "React"}
+        assert ctx.profile == structured
+        # facts-based fallback heuristic is NOT used when a structured_profile is present.
+        assert "ignored-fallback" not in ctx.skills
 
 
 def test_score_job_computes_exact_weighted_sum(app: Flask, monkeypatch: Any) -> None:

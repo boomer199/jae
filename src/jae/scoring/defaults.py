@@ -8,6 +8,12 @@ from typing import Any
 NEUTRAL = 50
 OUTPUT_BUDGET = 400
 
+# Proficiency tiers for structured_profile.languages / .frameworks_and_tools — shared by
+# profile.build_context (flattens into ScoreContext.skills) and ai.build_system_prompt
+# (renders the tiered breakdown into the trusted system turn).
+LANGUAGE_TIERS = ("expert", "proficient", "familiar", "learning")
+FRAMEWORK_TIERS = ("expert", "proficient", "familiar")
+
 # ($/1M input tokens, $/1M output tokens)
 MODEL_PRICES: dict[str, tuple[float, float]] = {
     "claude-haiku-4-5": (1.0, 5.0),
