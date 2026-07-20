@@ -1,5 +1,8 @@
-<div class="flex min-h-dvh">
-  <nav class="flex w-56 flex-none flex-col border-r border-line px-3 pb-4 pt-5">
+<div class="flex h-dvh">
+  <nav
+    class="sticky top-0 flex h-dvh w-56 flex-none flex-col overflow-y-auto border-r border-line
+           px-3 pb-4 pt-5"
+  >
     <a routerLink="/dashboard" class="px-2.5 pb-5 font-serif text-xl font-semibold">JAE</a>
     <a
       routerLink="/dashboard"
@@ -36,7 +39,7 @@
       </a>
     </div>
   </nav>
-  <main class="min-w-0 flex-1 px-8 py-7">
+  <main class="min-w-0 flex-1 overflow-y-auto px-8 py-7">
     <router-outlet />
   </main>
 </div>
