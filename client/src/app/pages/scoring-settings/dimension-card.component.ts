@@ -51,7 +51,7 @@ export class DimensionCardComponent {
   );
 
   // The gate: a required dimension must clear min_raw to pass, and gates the whole score rather
-  // than contributing to the weighted average -- see scoring-math.ts's recomputeFromBreakdown.
+  // than contributing to the weighted average -- see the backend's recompute_from_breakdown.
   protected readonly required = computed(() => this.dimension().config['required'] === true);
   protected readonly minRaw = computed(() => {
     const value = this.dimension().config['min_raw'];
