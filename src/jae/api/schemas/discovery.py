@@ -99,6 +99,9 @@ class JobsQuerySchema(Schema):
     )
     q = fields.String(load_default="")
     posted_after = fields.String(load_default="", validate=_looks_like_date)
+    review_status = fields.String(
+        load_default="new", validate=validate.OneOf(["new", "tracked", "rejected", "all"])
+    )
 
 
 class JobDetailSchema(Schema):

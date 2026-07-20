@@ -19,14 +19,16 @@ def test_register_returns_tokens_and_user(client: FlaskClient) -> None:
     assert "password" not in body["user"]
 
 
-def test_register_seeds_five_stages(client: FlaskClient, app) -> None:
+def test_register_does_not_eagerly_seed_stages(client: FlaskClient, app) -> None:
+    """Pipeline stages are seeded lazily (get_or_create_default_stages) on first use, not
+    at registration — matching the scoring-profile pattern."""
     _register(client)
     from jae.core.models import Stage, User
     from jae.extensions import db
 
     with app.app_context():
         user = db.session.query(User).filter_by(email="a@example.com").one()
-        assert db.session.query(Stage).filter_by(user_id=user.id).count() == 5
+        assert db.session.query(Stage).filter_by(user_id=user.id).count() == 0
 
 
 def test_register_duplicate_email_conflicts(client: FlaskClient) -> None:

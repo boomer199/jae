@@ -1,6 +1,7 @@
 """Auth API blueprint — register/login/refresh/me endpoints issuing JWTs.
 
-Registration also seeds a user's default settings, profile, and pipeline stages.
+Registration seeds a user's default settings and profile; pipeline stages are seeded lazily
+(get_or_create_default_stages) on first use, matching the scoring-profile pattern.
 """
 
 from typing import Any
@@ -19,7 +20,6 @@ from jae.api.schemas.auth import (
 )
 from jae.core.models import CandidateProfile, User, UserSettings
 from jae.core.security import current_user_id, hash_password, verify_password
-from jae.core.seed import seed_default_stages
 from jae.extensions import db
 
 blp = Blueprint("Auth", __name__, url_prefix="/api/auth", description="Authentication")
@@ -52,7 +52,6 @@ class Register(MethodView):
         db.session.flush()
         db.session.add(UserSettings(user_id=user.id))
         db.session.add(CandidateProfile(user_id=user.id))
-        seed_default_stages(user.id)
         try:
             db.session.commit()
         except IntegrityError:
