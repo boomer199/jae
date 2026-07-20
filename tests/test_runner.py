@@ -60,6 +60,61 @@ def test_run_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None
         stat = db.session.query(ImportRunSource).filter_by(import_run_id=run_id).one()
         assert stat.fetched == 2 and stat.added == 2
 
+        # Phase 3: the run's tail scores every newly discovered job deterministically.
+        for job in jobs:
+            assert job.deterministic_score is not None
+            assert 0 <= job.deterministic_score <= 100
+            assert job.deterministic_breakdown is not None
+            # 9 dims + the top-level "_gate" entry (no required dims on the default profile).
+            assert len(job.deterministic_breakdown) == 10
+
+
+def test_run_discovery_survives_a_deterministic_scoring_failure(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """A scoring bug must never take down an otherwise-successful discovery run."""
+    from jae.core.models import ImportRun, JobSource, User
+    from jae.scoring import deterministic
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            return [
+                RawJobData(
+                    company="Acme",
+                    title="SWE Intern",
+                    location="SF",
+                    apply_url="https://acme/1",
+                    source_key="greenhouse",
+                )
+            ]
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    def boom(user_id: int, *, only_unscored: bool = False) -> int:
+        raise RuntimeError("scoring exploded")
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+    monkeypatch.setattr(deterministic, "score_user_jobs", boom)
+
+    with app.app_context():
+        u = User(email="e@example.com", password_hash="x", display_name="E")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
+        db.session.commit()
+
+        run_id = runner.run_discovery(u.id)
+
+        run = db.session.get(ImportRun, run_id)
+        assert run is not None
+        assert run.status == "done"
+
 
 def test_second_run_dedupes_against_existing(app: Flask, monkeypatch: Any) -> None:
     from jae.core.models import Job, JobSource, User

@@ -1,6 +1,6 @@
 /**
- * Data Sources page — tier-grouped source health/yields, a Run discovery
- * action that starts a background run and polls its progress, and history.
+ * Data Sources page — collapsible tier-grouped source health/yields, a Run
+ * discovery action that starts a background run and polls its progress, and history.
  */
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { Subscription, switchMap, timer } from 'rxjs';
@@ -41,9 +41,17 @@ const TIER_ORDER = ['Standard ATS', 'Gated', 'VC', 'Direct', 'Aggregators', 'Oth
 const DAY_MS = 24 * 60 * 60 * 1000;
 const POLL_MS = 1500;
 
+interface TierHealth {
+  ok: number;
+  partial: number;
+  error: number;
+  unknown: number;
+}
+
 interface TierGroup {
   tier: string;
   sources: Source[];
+  health: TierHealth;
 }
 
 interface RunTotals {
@@ -56,6 +64,23 @@ interface RunTotals {
 const latestOf = (source: Source): SourceLatest => (source.latest ?? {}) as SourceLatest;
 const isStale = (lastRunAt: string | null | undefined): boolean =>
   !lastRunAt || Date.now() - new Date(lastRunAt).getTime() > DAY_MS;
+
+const healthOf = (sources: Source[]): TierHealth =>
+  sources.reduce<TierHealth>(
+    (health, s) => {
+      switch (s.last_status) {
+        case 'ok':
+          return { ...health, ok: health.ok + 1 };
+        case 'partial':
+          return { ...health, partial: health.partial + 1 };
+        case 'error':
+          return { ...health, error: health.error + 1 };
+        default:
+          return { ...health, unknown: health.unknown + 1 };
+      }
+    },
+    { ok: 0, partial: 0, error: 0, unknown: 0 },
+  );
 
 @Component({
   selector: 'jae-sources',
@@ -85,11 +110,14 @@ export class SourcesComponent implements OnDestroy {
 
   readonly groupedSources = computed<TierGroup[]>(() => {
     const sources = this.sources();
-    return TIER_ORDER.map((tier) => ({
-      tier,
-      sources: sources.filter((s) => (TIER_BY_TYPE[s.source_type] ?? 'Other') === tier),
-    })).filter((group) => group.sources.length > 0);
+    return TIER_ORDER.map((tier) => {
+      const tierSources = sources.filter((s) => (TIER_BY_TYPE[s.source_type] ?? 'Other') === tier);
+      return { tier, sources: tierSources, health: healthOf(tierSources) };
+    }).filter((group) => group.sources.length > 0);
   });
+
+  /** Expanded tier keys — collapsed (empty) by default given the source-catalog size. */
+  readonly expandedTiers = signal<ReadonlySet<string>>(new Set());
 
   readonly staleSources = computed(() =>
     this.sources().filter((s) => s.is_active && isStale(s.last_run_at)),
@@ -123,6 +151,20 @@ export class SourcesComponent implements OnDestroy {
       },
       error: () => this.starting.set(false),
     });
+  }
+
+  isTierExpanded(tier: string): boolean {
+    return this.expandedTiers().has(tier);
+  }
+
+  toggleTier(tier: string): void {
+    const next = new Set(this.expandedTiers());
+    if (next.has(tier)) {
+      next.delete(tier);
+    } else {
+      next.add(tier);
+    }
+    this.expandedTiers.set(next);
   }
 
   runTotals(run: ImportRun): RunTotals {

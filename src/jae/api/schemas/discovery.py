@@ -1,4 +1,5 @@
-"""Marshmallow schemas for the discovery API: sources, runs/progress, and the jobs list."""
+"""Marshmallow schemas for the discovery API: sources, runs/progress, the jobs list (incl.
+score fields), and the single-job detail view."""
 
 from marshmallow import Schema, fields, validate
 
@@ -70,6 +71,8 @@ class JobListItemSchema(Schema):
     date_posted = fields.String(allow_none=True)
     review_status = fields.String()
     apply_url = fields.String(allow_none=True)
+    deterministic_score = fields.Integer(allow_none=True)
+    ai_score = fields.Integer(allow_none=True)
 
 
 class JobsPageSchema(Schema):
@@ -82,3 +85,30 @@ class JobsPageSchema(Schema):
 class JobsQuerySchema(Schema):
     page = fields.Integer(load_default=1, validate=validate.Range(min=1))
     per_page = fields.Integer(load_default=25, validate=validate.Range(min=1, max=100))
+    sort = fields.String(
+        load_default="recent",
+        validate=validate.OneOf(["recent", "deterministic_score", "ai_score"]),
+    )
+
+
+class JobDetailSchema(Schema):
+    id = fields.Integer()
+    company = fields.String()
+    title = fields.String()
+    location = fields.String()
+    description = fields.String()
+    requirements = fields.Dict()
+    compensation = fields.String()
+    apply_url = fields.String()
+    source_key = fields.String()
+    date_posted = fields.String(allow_none=True)
+    discovered_at = fields.DateTime()
+    review_status = fields.String()
+    deterministic_score = fields.Integer(allow_none=True)
+    deterministic_breakdown = fields.Dict(allow_none=True)
+    ai_score = fields.Integer(allow_none=True)
+    ai_explanation = fields.String(allow_none=True)
+    ai_strengths = fields.List(fields.String(), allow_none=True)
+    ai_concerns = fields.List(fields.String(), allow_none=True)
+    ai_flags = fields.List(fields.String(), allow_none=True)
+    scored_at = fields.DateTime(allow_none=True)

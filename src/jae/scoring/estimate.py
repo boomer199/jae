@@ -1,0 +1,71 @@
+"""AI-scoring cost estimator: eligible-job selection ordered by deterministic score, a coarse
+chars/4 token heuristic, and the local (no-Anthropic-call) dry-run estimate the run endpoint
+returns before the cost-confirm gate.
+"""
+
+import math
+from typing import Any
+
+from jae.core.models import Job, ScoringDimension, ScoringProfile, UserSettings
+from jae.extensions import db
+from jae.scoring import ai
+from jae.scoring.defaults import MODEL_PRICES, OUTPUT_BUDGET
+from jae.scoring.profile import build_context
+
+_DEFAULT_MODEL = "claude-haiku-4-5"
+
+
+def eligible_jobs(user_id: int, profile: ScoringProfile) -> list[Job]:
+    return (
+        db.session.query(Job)
+        .filter(Job.user_id == user_id)
+        .filter(Job.deterministic_score >= profile.ai_threshold)
+        .filter(Job.ai_score.is_(None))
+        .order_by(Job.deterministic_score.desc())
+        .all()
+    )
+
+
+def tokens_for(text: str) -> int:
+    return max(1, len(text) // 4)
+
+
+def _resolve_model(user_id: int, profile: ScoringProfile) -> str:
+    if profile.ai_model:
+        return profile.ai_model
+    configured = (
+        db.session.query(UserSettings.default_model_scoring).filter_by(user_id=user_id).scalar()
+    )
+    return configured or _DEFAULT_MODEL
+
+
+def estimate_run(user_id: int, profile: ScoringProfile) -> dict[str, Any]:
+    jobs = eligible_jobs(user_id, profile)
+    capped = jobs[: profile.per_run_cap]
+    model = _resolve_model(user_id, profile)
+
+    dims = (
+        db.session.query(ScoringDimension)
+        .filter_by(profile_id=profile.id)
+        .order_by(ScoringDimension.position)
+        .all()
+    )
+    ctx = build_context(user_id)
+    system_tokens = tokens_for(ai.build_system_prompt(ctx, dims))
+
+    # A legacy/unpriced model (e.g. profile.ai_model set before validation was added) must not
+    # crash the estimate endpoint — this is a dry-run, no paid call is made here, so a
+    # reasonable fallback price keeps it a plain (if approximate) 200 instead of a 500.
+    in_price, out_price = MODEL_PRICES.get(model, MODEL_PRICES["claude-haiku-4-5"])
+    total_cost = 0.0
+    for job in capped:
+        input_tokens = system_tokens + tokens_for(job.description)
+        total_cost += (input_tokens / 1_000_000) * in_price
+        total_cost += (OUTPUT_BUDGET / 1_000_000) * out_price
+
+    return {
+        "eligible": len(jobs),
+        "capped": len(capped),
+        "model": model,
+        "est_cost_usd": math.ceil(total_cost * 100) / 100,
+    }

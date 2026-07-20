@@ -1,0 +1,146 @@
+<div class="flex items-start justify-between gap-4">
+  <div>
+    <h1 class="font-serif text-3xl font-semibold">Scoring</h1>
+    <p class="mt-1 max-w-prose text-sm text-muted">
+      Tune how the free deterministic pass weighs each dimension, and the threshold that gates the
+      paid AI pass. Sliders re-rank the preview below instantly — nothing is sent until Save.
+    </p>
+  </div>
+  <button jae-button [disabled]="saving()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+</div>
+
+@if (saved()) {
+  <p class="mt-2 text-xs font-semibold text-ok">Saved.</p>
+}
+@if (saveError()) {
+  <p class="mt-2 text-xs font-semibold text-danger">{{ saveError() }}</p>
+}
+
+@if (loadError()) {
+  <p class="mt-6 text-sm font-semibold text-danger">{{ loadError() }}</p>
+} @else if (loading()) {
+  <div class="mt-6 flex flex-col gap-2">
+    <jae-skeleton height="6rem" />
+    <jae-skeleton height="6rem" />
+    <jae-skeleton height="6rem" />
+  </div>
+} @else {
+  <section class="mt-6 rounded-card border border-line bg-surface p-4">
+    <h2 class="font-serif text-lg font-semibold text-ink">AI scoring</h2>
+    <p class="mt-1 text-xs text-muted">
+      Jobs at or above this deterministic score become eligible for the paid AI pass.
+    </p>
+    <div class="mt-3 flex items-end gap-4">
+      <label class="block flex-1">
+        <span class="mb-1.5 block text-xs font-semibold text-muted">AI threshold — {{ aiThreshold() }}</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          class="w-full accent-accent"
+          aria-label="AI threshold"
+          [value]="aiThreshold()"
+          (input)="onThresholdInput($any($event.target).value)"
+        />
+      </label>
+      <label class="block w-32">
+        <span class="mb-1.5 block text-xs font-semibold text-muted">Per-run cap</span>
+        <input
+          type="number"
+          min="1"
+          class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                 focus:outline-2 focus:outline-accent"
+          [value]="perRunCap()"
+          (input)="onCapInput($any($event.target).value)"
+        />
+      </label>
+    </div>
+    <p class="mt-3 font-mono text-sm text-accent-text">
+      @if (estimating()) {
+        Estimating…
+      } @else if (estimateError()) {
+        {{ estimateError() }}
+      } @else if (estimateLabel()) {
+        {{ estimateLabel() }} on {{ aiEstimate()?.model }}
+      } @else {
+        No jobs eligible yet.
+      }
+    </p>
+    @if (cappedNotice()) {
+      <p class="mt-1 text-xs text-muted">{{ cappedNotice() }}</p>
+    }
+
+    <div class="mt-4 flex items-center gap-3">
+      <button
+        jae-button
+        variant="ghost"
+        [disabled]="loadingRunEstimate() || startingAiRun() || aiRunning()"
+        (click)="requestAiRun()"
+      >
+        {{ startingAiRun() ? 'Starting…' : aiRunning() ? 'Running…' : 'Run AI scoring' }}
+      </button>
+      @if (aiRunError()) {
+        <span class="text-xs font-semibold text-danger">{{ aiRunError() }}</span>
+      }
+    </div>
+
+    @if (aiRunProgress(); as progress) {
+      <div class="mt-4">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-sm font-semibold text-ink">{{ progress.stage ?? 'Working…' }}</span>
+          <span class="text-xs font-medium text-muted">{{ progress.status }}</span>
+        </div>
+        <div class="mt-2 h-2 overflow-hidden rounded-control bg-raised">
+          <div
+            class="h-full bg-accent transition-[width] duration-300"
+            [class.animate-pulse]="progress.status === 'running' && !progress.total"
+            [style.width.%]="progress.total ? ((progress.done ?? 0) / progress.total) * 100 : 8"
+          ></div>
+        </div>
+        <div class="mt-1.5 font-mono text-xs text-muted">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
+        @if (progressCappedNotice()) {
+          <div class="mt-1 text-xs text-muted">{{ progressCappedNotice() }}</div>
+        }
+      </div>
+    }
+  </section>
+
+  <jae-cost-confirm-dialog
+    [open]="showCostConfirm()"
+    actionLabel="Score"
+    [count]="aiEstimate()?.capped ?? 0"
+    [model]="aiEstimate()?.model ?? ''"
+    [costUsd]="aiEstimate()?.est_cost_usd ?? 0"
+    (confirmed)="confirmAiRun()"
+    (cancelled)="cancelAiRun()"
+  />
+
+  <div class="mt-6 flex flex-col gap-4">
+    @for (dim of dims(); track dim.key) {
+      <jae-dimension-card [dimension]="dim" (changed)="onDimensionChanged($event)" />
+    }
+  </div>
+
+  <div class="mt-8">
+    <h2 class="font-serif text-lg font-semibold text-ink">Live re-rank preview</h2>
+    <p class="mt-1 text-xs text-muted">
+      Re-sorts instantly from each job's stored per-dimension scores as you move a slider — no
+      server call.
+    </p>
+    @if (rankedPreview().length === 0) {
+      <p class="mt-3 text-sm text-muted">No scored jobs yet to preview.</p>
+    } @else {
+      <div class="mt-3 rounded-card border border-line bg-surface">
+        @for (job of rankedPreview(); track job.id) {
+          <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+            <div class="min-w-0">
+              <span class="truncate font-semibold text-ink">{{ job.company }}</span>
+              <span class="ml-2 truncate text-sm text-muted">{{ job.title }}</span>
+            </div>
+            <span class="font-mono text-sm tabular-nums text-accent-text">{{ job.score }}</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+}

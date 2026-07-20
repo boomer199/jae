@@ -1,12 +1,17 @@
-<div>
-  <h1 class="font-serif text-3xl font-semibold">Inbox</h1>
-  <p class="mt-1 max-w-prose text-sm text-muted">
-    @if (!loading()) {
-      {{ countLabel() }} discovered so far, newest first.
-    } @else {
-      Loading discovered jobs…
-    }
-  </p>
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <h1 class="font-serif text-3xl font-semibold">Inbox</h1>
+    <p class="mt-1 max-w-prose text-sm text-muted">
+      @if (!loading()) {
+        {{ countLabel() }} discovered so far, sorted {{ sortDescription() }}.
+      } @else {
+        Loading discovered jobs…
+      }
+    </p>
+  </div>
+  <div class="w-40">
+    <jae-select label="Sort" [options]="sortOptions" [value]="sort()" (valueChange)="onSortChange($event)" />
+  </div>
 </div>
 
 @if (loading()) {
@@ -28,16 +33,25 @@
 } @else {
   <div class="mt-6 rounded-card border border-line bg-surface">
     <div
-      class="grid grid-cols-[1fr_1.4fr_1fr_8rem_7rem] gap-3 border-b border-line px-4 py-2 text-xs font-semibold text-muted"
+      class="grid grid-cols-[1fr_1.4fr_1fr_8rem_4rem_4rem_7rem] gap-3 border-b border-line px-4 py-2 text-xs font-semibold text-muted"
     >
       <span>Company</span>
       <span>Title</span>
       <span>Location</span>
       <span>Source</span>
+      <span class="text-right">Det.</span>
+      <span class="text-right">AI</span>
       <span class="text-right">Posted</span>
     </div>
     @for (job of jobs(); track job.id) {
-      <div class="grid grid-cols-[1fr_1.4fr_1fr_8rem_7rem] items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
+      <div
+        class="grid cursor-pointer grid-cols-[1fr_1.4fr_1fr_8rem_4rem_4rem_7rem] items-center gap-3 border-b
+               border-line px-4 py-3 last:border-b-0 hover:bg-raised"
+        role="link"
+        tabindex="0"
+        (click)="goToJob(job.id)"
+        (keydown.enter)="goToJob(job.id)"
+      >
         <span class="truncate font-semibold text-ink">{{ job.company }}</span>
         @if (job.apply_url) {
           <a
@@ -45,6 +59,7 @@
             target="_blank"
             rel="noopener noreferrer"
             class="truncate text-sm text-accent-text hover:underline"
+            (click)="$event.stopPropagation()"
             >{{ job.title }}</a
           >
         } @else {
@@ -52,6 +67,8 @@
         }
         <span class="truncate text-sm text-muted">{{ job.location || '—' }}</span>
         <jae-tag>{{ job.source_key }}</jae-tag>
+        <jae-score-badge class="justify-self-end" [score]="job.deterministic_score" label="Deterministic score" />
+        <jae-score-badge class="justify-self-end" [score]="job.ai_score" label="AI score" />
         <span class="text-right font-mono text-xs text-muted">{{ job.date_posted || '—' }}</span>
       </div>
     }

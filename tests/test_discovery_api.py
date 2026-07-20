@@ -151,6 +151,145 @@ def test_jobs_list_user_scoped(client: FlaskClient, app: Any) -> None:
     assert client.get("/api/jobs", headers=hb).get_json()["items"] == []
 
 
+def test_jobs_list_includes_score_fields(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add(
+            Job(
+                user_id=ua.id,
+                dedup_hash="h-scored",
+                company="Acme",
+                title="SWE",
+                location="SF",
+                source_key="greenhouse",
+                apply_url="u",
+                review_status="new",
+                deterministic_score=77,
+                ai_score=88,
+            )
+        )
+        db.session.commit()
+
+    item = client.get("/api/jobs", headers=ha).get_json()["items"][0]
+    assert item["deterministic_score"] == 77
+    assert item["ai_score"] == 88
+
+
+def test_job_detail_returns_breakdown_and_ai_fields(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        job = Job(
+            user_id=ua.id,
+            dedup_hash="h-detail",
+            company="Acme",
+            title="SWE",
+            location="SF",
+            description="Build stuff.",
+            source_key="greenhouse",
+            apply_url="u",
+            review_status="new",
+            deterministic_score=77,
+            deterministic_breakdown={"role_match": {"raw": 90, "weight": 20}},
+            ai_score=88,
+            ai_explanation="Great fit.",
+            ai_strengths=["skills"],
+            ai_concerns=["location"],
+            ai_flags=[],
+        )
+        db.session.add(job)
+        db.session.commit()
+        job_id = job.id
+
+    detail = client.get(f"/api/jobs/{job_id}", headers=ha).get_json()
+    assert detail["description"] == "Build stuff."
+    assert detail["deterministic_breakdown"] == {"role_match": {"raw": 90, "weight": 20}}
+    assert detail["ai_score"] == 88
+    assert detail["ai_explanation"] == "Great fit."
+    assert detail["ai_strengths"] == ["skills"]
+    assert detail["ai_concerns"] == ["location"]
+    assert detail["ai_flags"] == []
+
+    assert client.get(f"/api/jobs/{job_id}", headers=hb).status_code == 404
+
+
+def test_jobs_list_sort(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    with app.app_context():
+        from datetime import UTC, datetime
+
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        high_det = Job(
+            user_id=ua.id,
+            dedup_hash="h-high-det",
+            company="HighDet",
+            title="SWE",
+            location="SF",
+            source_key="greenhouse",
+            apply_url="u",
+            review_status="new",
+            deterministic_score=90,
+            ai_score=None,
+            discovered_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+        low_det_ai = Job(
+            user_id=ua.id,
+            dedup_hash="h-low-det-ai",
+            company="LowDetAI",
+            title="SWE",
+            location="SF",
+            source_key="greenhouse",
+            apply_url="u",
+            review_status="new",
+            deterministic_score=40,
+            ai_score=77,
+            discovered_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        unscored = Job(
+            user_id=ua.id,
+            dedup_hash="h-unscored",
+            company="Unscored",
+            title="SWE",
+            location="SF",
+            source_key="greenhouse",
+            apply_url="u",
+            review_status="new",
+            deterministic_score=None,
+            ai_score=None,
+            discovered_at=datetime(2026, 1, 3, tzinfo=UTC),
+        )
+        db.session.add_all([high_det, low_det_ai, unscored])
+        db.session.commit()
+
+    by_det = client.get("/api/jobs?sort=deterministic_score", headers=ha).get_json()["items"]
+    assert [j["company"] for j in by_det] == ["HighDet", "LowDetAI", "Unscored"]
+
+    by_ai = client.get("/api/jobs?sort=ai_score", headers=ha).get_json()["items"]
+    assert by_ai[0]["company"] == "LowDetAI"
+    assert {j["company"] for j in by_ai[1:]} == {"HighDet", "Unscored"}
+    # Secondary tiebreak among null ai_score rows: discovered_at desc.
+    assert [j["company"] for j in by_ai] == ["LowDetAI", "Unscored", "HighDet"]
+
+    by_recent = client.get("/api/jobs?sort=recent", headers=ha).get_json()["items"]
+    assert [j["company"] for j in by_recent] == ["Unscored", "LowDetAI", "HighDet"]
+
+    default_sort = client.get("/api/jobs", headers=ha).get_json()["items"]
+    assert [j["company"] for j in default_sort] == ["Unscored", "LowDetAI", "HighDet"]
+
+    assert client.get("/api/jobs?sort=bogus", headers=ha).status_code == 422
+
+
 def test_jobs_bad_page_is_422_not_500(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     with app.app_context():
