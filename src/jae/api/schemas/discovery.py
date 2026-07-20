@@ -1,7 +1,9 @@
 """Marshmallow schemas for the discovery API: sources, runs/progress, the jobs list (incl.
 score fields), and the single-job detail view."""
 
-from marshmallow import Schema, fields, validate
+import re
+
+from marshmallow import Schema, ValidationError, fields, validate
 
 
 class SourceLatestSchema(Schema):
@@ -82,6 +84,12 @@ class JobsPageSchema(Schema):
     total = fields.Integer()
 
 
+def _looks_like_date(value: str) -> None:
+    """Empty is fine (no filter); anything else must look like YYYY-MM-DD."""
+    if value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValidationError("posted_after must look like YYYY-MM-DD.")
+
+
 class JobsQuerySchema(Schema):
     page = fields.Integer(load_default=1, validate=validate.Range(min=1))
     per_page = fields.Integer(load_default=25, validate=validate.Range(min=1, max=100))
@@ -89,6 +97,8 @@ class JobsQuerySchema(Schema):
         load_default="recent",
         validate=validate.OneOf(["recent", "deterministic_score", "ai_score"]),
     )
+    q = fields.String(load_default="")
+    posted_after = fields.String(load_default="", validate=_looks_like_date)
 
 
 class JobDetailSchema(Schema):
