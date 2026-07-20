@@ -1,21 +1,18 @@
 /**
  * Scoring Settings — per-dimension weight sliders + intent + structured config, an AI-threshold
- * control with a debounced cost estimate, a free client-side live re-rank preview, and Save.
+ * control with a debounced cost estimate, and Save.
  */
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Subscription, catchError, firstValueFrom, forkJoin, of, switchMap, timer } from 'rxjs';
+import { Subscription, firstValueFrom, switchMap, timer } from 'rxjs';
 import { ScoringService } from '../../api/services/scoring.service';
-import { JobsService } from '../../api/services/jobs.service';
 import { AiEstimate } from '../../api/models/ai-estimate';
 import { AiRunProgress } from '../../api/models/ai-run-progress';
-import { JobDetail } from '../../api/models/job-detail';
 import { ScoringDimension } from '../../api/models/scoring-dimension';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { CostConfirmDialogComponent } from '../../ui/cost-confirm-dialog/cost-confirm-dialog.component';
 import { DimensionCardComponent, DimensionState } from './dimension-card.component';
-import { Breakdown, recomputeFromBreakdown } from './scoring-math';
 
 const NO_KEY_MESSAGE = 'Add your Anthropic key in Settings';
 const AI_POLL_MS = 1500;
@@ -36,15 +33,7 @@ const DIMENSION_LABELS: Record<string, string> = {
   application_friction: 'Application friction',
 };
 
-const PREVIEW_LIMIT = 8;
 const THRESHOLD_DEBOUNCE_MS = 400;
-
-interface PreviewJob {
-  id: number;
-  company: string;
-  title: string;
-  breakdown: Breakdown;
-}
 
 function humanize(key: string): string {
   const spaced = key.replace(/_/g, ' ');
@@ -70,7 +59,6 @@ function toDimensionState(dim: ScoringDimension): DimensionState {
 })
 export class ScoringSettingsComponent implements OnDestroy {
   protected readonly scoringApi = inject(ScoringService);
-  private readonly jobsApi = inject(JobsService);
 
   readonly loading = signal(true);
   readonly loadError = signal<string | null>(null);
@@ -97,14 +85,6 @@ export class ScoringSettingsComponent implements OnDestroy {
     const est = this.aiEstimate();
     if (!est || est.eligible == null || est.capped == null) return null;
     return est.eligible > est.capped ? `scored top ${est.capped} of ${est.eligible}` : null;
-  });
-
-  private readonly previewJobs = signal<PreviewJob[]>([]);
-  readonly rankedPreview = computed(() => {
-    const weights = Object.fromEntries(this.dims().map((d) => [d.key, d.weight]));
-    return this.previewJobs()
-      .map((job) => ({ ...job, score: recomputeFromBreakdown(job.breakdown, weights) }))
-      .sort((a, b) => b.score - a.score);
   });
 
   readonly showCostConfirm = signal(false);
@@ -140,7 +120,6 @@ export class ScoringSettingsComponent implements OnDestroy {
         this.loadError.set(LOAD_ERROR_MESSAGE);
       },
     });
-    this.loadPreviewJobs();
   }
 
   ngOnDestroy(): void {
@@ -277,7 +256,6 @@ export class ScoringSettingsComponent implements OnDestroy {
             this.pollSub?.unsubscribe();
             this.pollSub = null;
             this.refreshEstimate();
-            this.loadPreviewJobs();
           }
         },
         error: () => {
@@ -290,36 +268,5 @@ export class ScoringSettingsComponent implements OnDestroy {
           this.aiRunError.set(POLL_ERROR_MESSAGE);
         },
       });
-  }
-
-  private loadPreviewJobs(): void {
-    this.jobsApi.listJobs({ per_page: 50 }).subscribe({
-      next: (page) => {
-        const ids = (page.items ?? [])
-          .filter((j) => j.deterministic_score != null && j.id != null)
-          .slice(0, PREVIEW_LIMIT)
-          .map((j) => j.id as number);
-        if (ids.length === 0) return;
-        forkJoin(
-          // One failed getJob must not kill the whole preview -- catch per-request and drop it.
-          ids.map((id) => this.jobsApi.getJob({ job_id: id }).pipe(catchError(() => of(null)))),
-        ).subscribe((details) => {
-          this.previewJobs.set(
-            details
-              .filter((d): d is JobDetail => d != null && d.deterministic_breakdown != null && d.id != null)
-              .map((d) => ({
-                id: d.id as number,
-                company: d.company ?? '',
-                title: d.title ?? '',
-                breakdown: d.deterministic_breakdown as Breakdown,
-              })),
-          );
-        });
-      },
-      error: () => {
-        // The preview is a nice-to-have below the main settings form -- leave it empty rather
-        // than surfacing a second error banner on top of the main settings load.
-      },
-    });
   }
 }

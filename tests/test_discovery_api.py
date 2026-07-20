@@ -290,6 +290,203 @@ def test_jobs_list_sort(client: FlaskClient, app: Any) -> None:
     assert client.get("/api/jobs?sort=bogus", headers=ha).status_code == 422
 
 
+def test_jobs_list_search_q_matches_company_or_title_case_insensitive(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add_all(
+            [
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-stripe-co",
+                    company="Stripe",
+                    title="Backend Engineer",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-stripe-title",
+                    company="Acme",
+                    title="Stripe Integrations Engineer",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-other",
+                    company="OtherCo",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                ),
+            ]
+        )
+        db.session.commit()
+
+    body = client.get("/api/jobs?q=stripe", headers=h).get_json()
+    companies = {j["company"] for j in body["items"]}
+    assert companies == {"Stripe", "Acme"}
+    assert len(body["items"]) == 2
+
+
+def test_jobs_list_posted_after_excludes_null_and_older(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add_all(
+            [
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-new",
+                    company="New",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2026-02-01",
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-boundary",
+                    company="Boundary",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2026-01-01",
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-old",
+                    company="Old",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2025-12-01",
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-null",
+                    company="Undated",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted=None,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    body = client.get("/api/jobs?posted_after=2026-01-01", headers=h).get_json()
+    companies = {j["company"] for j in body["items"]}
+    assert companies == {"New", "Boundary"}
+
+
+def test_jobs_list_search_and_date_filter_combine_with_sort_and_pagination(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add_all(
+            [
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-match-1",
+                    company="Stripe",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2026-02-01",
+                    deterministic_score=50,
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-match-2",
+                    company="Stripe",
+                    title="Data Eng",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2026-03-01",
+                    deterministic_score=90,
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-old-date",
+                    company="Stripe",
+                    title="Old Role",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2025-01-01",
+                    deterministic_score=99,
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-nomatch",
+                    company="OtherCo",
+                    title="SWE",
+                    location="Remote",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    date_posted="2026-02-01",
+                    deterministic_score=100,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    body = client.get(
+        "/api/jobs?q=stripe&posted_after=2026-01-01&sort=deterministic_score&per_page=1&page=1",
+        headers=h,
+    ).get_json()
+    assert body["total"] == 2
+    assert body["items"][0]["company"] == "Stripe"
+    assert body["items"][0]["title"] == "Data Eng"
+
+    body2 = client.get(
+        "/api/jobs?q=stripe&posted_after=2026-01-01&sort=deterministic_score&per_page=1&page=2",
+        headers=h,
+    ).get_json()
+    assert body2["items"][0]["title"] == "SWE"
+
+
+def test_jobs_list_posted_after_garbage_is_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.get("/api/jobs?posted_after=garbage", headers=h)
+    assert resp.status_code == 422
+
+
 def test_jobs_bad_page_is_422_not_500(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     with app.app_context():

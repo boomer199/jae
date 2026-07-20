@@ -7,6 +7,7 @@ from typing import Any, Protocol
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy import or_
 
 from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuerySchema
 from jae.core.models import Job
@@ -38,7 +39,13 @@ class Jobs(MethodView):
         page = query_args["page"]
         per_page = query_args["per_page"]
         sort = query_args["sort"]
+        q = query_args["q"]
+        posted_after = query_args["posted_after"]
         query = db.session.query(Job).filter_by(user_id=current_user_id())
+        if q:
+            query = query.filter(or_(Job.company.ilike(f"%{q}%"), Job.title.ilike(f"%{q}%")))
+        if posted_after:
+            query = query.filter(Job.date_posted >= posted_after)
         if sort == "deterministic_score":
             query = query.order_by(
                 Job.deterministic_score.is_(None),

@@ -1,6 +1,6 @@
-/** Unit test for InboxComponent — verifies discovered jobs render from GET /api/jobs, score
- * badges by band, that clicking a row navigates to the read-only job detail, and that the sort
- * control re-fetches with the selected sort. */
+/** Unit test for InboxComponent — discovered-jobs list + score badges + sort (as before), plus
+ * debounced search, the posted-after date filter, infinite-scroll pagination, and the Run
+ * discovery / Run AI scoring actions (incl. progress polling and the no-key 422 path). */
 import { vi } from 'vitest';
 import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
@@ -9,6 +9,28 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { provideRouter, Router } from '@angular/router';
 import { InboxComponent } from './inbox.component';
 import { JobsService } from '../api/services/jobs.service';
+
+function setup() {
+  TestBed.configureTestingModule({
+    providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+  });
+  const fixture = TestBed.createComponent(InboxComponent);
+  const http = TestBed.inject(HttpTestingController);
+  fixture.detectChanges();
+  return { fixture, http };
+}
+
+function flushInitialJobs(http: HttpTestingController, overrides: Record<string, unknown> = {}) {
+  http
+    .expectOne((r) => r.url.includes('/api/jobs'))
+    .flush({ items: [], page: 1, per_page: 50, total: 0, ...overrides });
+}
+
+function findButton(el: HTMLElement, text: string): HTMLButtonElement {
+  const button = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+  if (!button) throw new Error(`no button found with text "${text}"`);
+  return button as HTMLButtonElement;
+}
 
 describe('InboxComponent', () => {
   it('lists discovered jobs', async () => {
@@ -137,5 +159,195 @@ describe('InboxComponent', () => {
     await fixture.whenStable();
 
     expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'ai_score', page: 1 }));
+  });
+
+  it('debounces search input and re-fetches from page 1 with q', async () => {
+    vi.useFakeTimers();
+    try {
+      TestBed.configureTestingModule({
+        providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+      });
+      const jobsService = TestBed.inject(JobsService);
+      const listJobsSpy = vi
+        .spyOn(jobsService, 'listJobs')
+        .mockReturnValue(of({ items: [], page: 1, per_page: 25, total: 0 }));
+
+      const fixture = TestBed.createComponent(InboxComponent);
+      fixture.detectChanges();
+
+      expect(listJobsSpy).toHaveBeenCalledTimes(1);
+      expect(listJobsSpy.mock.calls[0][0]).not.toHaveProperty('q');
+
+      const el = fixture.nativeElement as HTMLElement;
+      const search = el.querySelector('input[placeholder="Search company or title"]') as HTMLInputElement;
+      expect(search).toBeTruthy();
+      search.value = 'nvidia';
+      search.dispatchEvent(new Event('input'));
+
+      // No refetch yet -- the debounce hasn't elapsed.
+      expect(listJobsSpy).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'nvidia', page: 1 }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('setting the date filter re-fetches with posted_after, and Clear date resets it', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    const listJobsSpy = vi
+      .spyOn(jobsService, 'listJobs')
+      .mockReturnValue(of({ items: [], page: 1, per_page: 25, total: 0 }));
+
+    const fixture = TestBed.createComponent(InboxComponent);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const dateInput = el.querySelector('input[type="date"]') as HTMLInputElement;
+    expect(dateInput).toBeTruthy();
+    dateInput.value = '2026-07-01';
+    dateInput.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ posted_after: '2026-07-01', page: 1 }));
+
+    const clearButton = findButton(el, 'Clear date');
+    clearButton.dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    const lastCall = listJobsSpy.mock.calls.at(-1)?.[0];
+    expect(lastCall).not.toHaveProperty('posted_after');
+  });
+
+  it('loadMore loads the next page and appends items, stopping once total is reached', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    const page1 = { items: [{ id: 1, company: 'A', title: 'Job A' }], page: 1, per_page: 1, total: 2 };
+    const page2 = { items: [{ id: 2, company: 'B', title: 'Job B' }], page: 2, per_page: 1, total: 2 };
+    const listJobsSpy = vi
+      .spyOn(jobsService, 'listJobs')
+      .mockReturnValueOnce(of(page1))
+      .mockReturnValueOnce(of(page2));
+
+    const fixture = TestBed.createComponent(InboxComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    expect(component.items().length).toBe(1);
+
+    component.loadMore();
+    fixture.detectChanges();
+
+    expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    expect(component.items().map((j) => j.id)).toEqual([1, 2]);
+
+    // Total (2) reached -- a further call must not fire another request.
+    component.loadMore();
+    expect(listJobsSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('Run discovery starts a run, polls progress to done, and refetches the list', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      flushInitialJobs(http);
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const runButton = findButton(el(), 'Run discovery');
+      runButton.dispatchEvent(new Event('click'));
+
+      http.expectOne((r) => r.url.endsWith('/api/discovery/run') && r.method === 'POST').flush({ token: 'tok-disc' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/discovery/runs/tok-disc'))
+        .flush({ status: 'done', done: 3, total: 3, stage: 'done' });
+      fixture.detectChanges();
+
+      flushInitialJobs(http);
+      fixture.detectChanges();
+
+      expect(el().textContent).toContain('done');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Run AI scoring estimates, shows the cost-confirm dialog, confirms with expected_count, and polls to done', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      flushInitialJobs(http);
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const runButton = findButton(el(), 'Run AI scoring');
+      runButton.dispatchEvent(new Event('click'));
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+        .flush({ eligible: 5, capped: 5, model: 'claude-haiku-4-5', est_cost_usd: 0.05 });
+      fixture.detectChanges();
+
+      expect(el().textContent).toContain('Score ≈5 on claude-haiku-4-5, est $0.05 — runs on your key.');
+
+      const confirmButton = findButton(el(), 'Confirm');
+      confirmButton.dispatchEvent(new Event('click'));
+
+      const runReq = http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST');
+      expect(runReq.request.body).toEqual({ expected_count: 5 });
+      runReq.flush({ token: 'tok-ai' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/run/tok-ai'))
+        .flush({ status: 'done', done: 5, total: 5, stage: 'done', scored: 5 });
+      fixture.detectChanges();
+
+      flushInitialJobs(http);
+      fixture.detectChanges();
+
+      expect(el().querySelector('[role="alertdialog"]')).toBeNull();
+      expect(el().textContent).toContain('done');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('surfaces "Add your Anthropic key in Settings" on a 422 from runAiScoring', async () => {
+    const { fixture, http } = setup();
+    flushInitialJobs(http);
+    fixture.detectChanges();
+
+    const el = () => fixture.nativeElement as HTMLElement;
+    const runButton = findButton(el(), 'Run AI scoring');
+    runButton.dispatchEvent(new Event('click'));
+
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+      .flush({ eligible: 0, capped: 0, model: 'claude-haiku-4-5', est_cost_usd: 0 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const confirmButton = findButton(el(), 'Confirm');
+    confirmButton.dispatchEvent(new Event('click'));
+
+    http
+      .expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST')
+      .flush({ message: 'Add your Anthropic key in Settings.' }, { status: 422, statusText: 'Unprocessable Entity' });
+    await fixture.whenStable();
+
+    expect(el().textContent).toContain('Add your Anthropic key in Settings');
+    expect(el().querySelector('[role="alertdialog"]')).toBeNull();
   });
 });

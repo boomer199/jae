@@ -65,6 +65,57 @@ def test_build_system_prompt_excludes_job_data_and_has_candidate_fact_and_intent
     assert "Target backend engineering roles." in prompt  # dimension intent
 
 
+def _structured_profile() -> dict[str, Any]:
+    return {
+        "identity": {"name": "Everett", "university": "State U", "major": ["CS"], "gpa": "3.8"},
+        "languages": {"expert": ["Python"], "proficient": ["TypeScript"], "familiar": ["Go"]},
+        "frameworks_and_tools": {"expert": ["Django"], "proficient": ["React"]},
+        "domains": {"interested": ["Infra"]},
+        "role_types": ["Platform Engineer"],
+        "locations": {
+            "preferred": ["Remote"],
+            "acceptable": ["NYC"],
+            "remote": True,
+            "relocation": False,
+        },
+        "company": {
+            "preferred_stage": ["Series A"],
+            "avoid_industries": ["Crypto"],
+        },
+        "compensation": {"target_base": "180k", "equity_matters": True},
+        "work_style": {
+            "enjoy": ["autonomy"],
+            "avoid": ["on-call"],
+            "deal_breakers": ["no remote option"],
+        },
+        "projects": [{"name": "JAE", "tags": ["python", "flask"], "description": "job engine"}],
+        "aspirations": {"short_term": "grow as an engineer", "learning_goals": ["Rust"]},
+    }
+
+
+def test_build_system_prompt_with_structured_profile_renders_rich_block() -> None:
+    job = _job()
+    ctx = ScoreContext(skills=["Python", "Django"], profile=_structured_profile())
+    prompt = ai.build_system_prompt(ctx, _dims())
+
+    assert job.description not in prompt
+    assert job.company not in prompt
+    assert job.title not in prompt
+
+    assert "Python" in prompt  # a skill, rendered under its proficiency tier
+    assert "Remote" in prompt  # a location preference
+    assert "no remote option" in prompt  # the deal-breaker string
+    assert "DEAL-BREAKERS" in prompt  # called out explicitly so the model down-scores it
+
+
+def test_build_system_prompt_falls_back_to_facts_when_profile_empty() -> None:
+    ctx = ScoreContext(skills=["Python", "Django"], profile={})
+    prompt = ai.build_system_prompt(ctx, _dims())
+    assert "Candidate facts:" in prompt
+    assert "Python" in prompt
+    assert "Candidate profile:" not in prompt
+
+
 def test_make_client_constructs_anthropic_with_the_plaintext_key() -> None:
     with patch("jae.scoring.ai.anthropic.Anthropic") as ctor:
         ai.make_client("sk-ant-plaintext")
