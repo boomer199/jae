@@ -14,15 +14,15 @@ tenants (Adobe, Fidelity, Bank of America, PwC, Salesforce, Accenture) and Maste
 host were live-verified the same way; CrowdStrike/Zendesk/Arctic Wolf's `site` ids remain
 best-effort per JAE_BUILD_PLAN.md's Appendix A, which names them as "verified tenants to seed"
 without giving the exact strings — a wrong id just fails health_check honestly on the Data
-Sources page rather than crashing, so correcting them later is safe. Some prestigious names
-(Jane Street is on Greenhouse and already vendored; Citadel, Citadel Securities, Hudson River
-Trading, DE Shaw, Two Sigma, Goldman Sachs, JPMorgan, Morgan Stanley, McKinsey, Deloitte, and
-others) were deliberately left out: bounded live checks (Greenhouse/Lever/Ashby/SmartRecruiters
-slug probes, Eightfold, and blind Workday tenant/site guesses) found no working public ATS
-endpoint for them — they run bespoke/custom career sites.
+Sources page rather than crashing, so correcting them later is safe. `data/workday_tenants.json`
+is a large vendored tier of live-verified Workday CxS tenants (each tenant/dc/site probed to an
+HTTP 200 with open postings): banks/asset managers (Morgan Stanley, Wells Fargo, Citi, Bloomberg,
+Capital One, BlackRock, State Street), Bain Capital, Booz Allen, and a broad F500/defense/pharma
+set. A few prestigious names still lack any public ATS (Citadel, Two Sigma, DE Shaw, Goldman
+Sachs, JPMorgan, McKinsey — bespoke or iCIMS career sites) and remain uncovered.
 
-`_full_catalog()` merges both tiers, keyed by (key, source_type), with `_CATALOG` winning on
-overlap (e.g. Cloudflare's greenhouse slug is hand-curated *and* vendored).
+`_full_catalog()` merges the three tiers (vendored keyless, vendored Workday, hand-curated
+`_CATALOG`), keyed by (key, source_type), with `_CATALOG` winning on overlap.
 """
 
 import json
@@ -33,6 +33,7 @@ from jae.core.models import JobSource
 from jae.extensions import db
 
 _COMPANIES_JSON = Path(__file__).parent / "data" / "companies.json"
+_WORKDAY_JSON = Path(__file__).parent / "data" / "workday_tenants.json"
 
 _CATALOG: list[tuple[str, str, dict[str, Any]]] = [
     # ── Workday CxS (Appendix A) ────────────────────────────────────────────
@@ -137,15 +138,30 @@ def _vendored_catalog() -> list[tuple[str, str, dict[str, Any]]]:
     ]
 
 
-def _full_catalog() -> list[tuple[str, str, dict[str, Any]]]:
-    """Merge the vendored catalog with `_CATALOG`, deduped by (key, source_type).
+def _workday_catalog() -> list[tuple[str, str, dict[str, Any]]]:
+    """Load the vendored, live-verified Workday CxS tenants as (key, source_type, config)."""
+    tenants = json.loads(_WORKDAY_JSON.read_text())
+    return [
+        (
+            t["key"],
+            "workday",
+            {"tenant": t["tenant"], "dc": t["dc"], "site": t["site"], "name": t["name"]},
+        )
+        for t in tenants
+    ]
 
-    Hand-curated entries win on overlap; insertion order otherwise follows the vendored
-    list first, then any hand-curated keys not already present.
+
+def _full_catalog() -> list[tuple[str, str, dict[str, Any]]]:
+    """Merge the vendored keyless + Workday catalogs with `_CATALOG`, deduped by (key, source_type).
+
+    Hand-curated `_CATALOG` entries win on overlap; insertion order is vendored keyless first,
+    then vendored Workday tenants, then any hand-curated keys not already present.
     """
     merged: dict[tuple[str, str], dict[str, Any]] = {
         (key, source_type): config for key, source_type, config in _vendored_catalog()
     }
+    for key, source_type, config in _workday_catalog():
+        merged[(key, source_type)] = config
     for key, source_type, config in _CATALOG:
         merged[(key, source_type)] = config
     return [(key, source_type, config) for (key, source_type), config in merged.items()]

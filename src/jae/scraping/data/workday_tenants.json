@@ -1,0 +1,555 @@
+[
+  {
+    "key": "morganstanley",
+    "name": "Morgan Stanley",
+    "tenant": "ms",
+    "dc": "wd5",
+    "site": "External"
+  },
+  {
+    "key": "wellsfargo",
+    "name": "Wells Fargo",
+    "tenant": "wf",
+    "dc": "wd1",
+    "site": "WellsFargoJobs"
+  },
+  {
+    "key": "citi",
+    "name": "Citi",
+    "tenant": "citi",
+    "dc": "wd5",
+    "site": "2"
+  },
+  {
+    "key": "boeing",
+    "name": "Boeing",
+    "tenant": "boeing",
+    "dc": "wd1",
+    "site": "EXTERNAL_CAREERS"
+  },
+  {
+    "key": "rtx",
+    "name": "RTX (Raytheon)",
+    "tenant": "globalhr",
+    "dc": "wd5",
+    "site": "REC_RTX_Ext_Gateway"
+  },
+  {
+    "key": "northropgrumman",
+    "name": "Northrop Grumman",
+    "tenant": "ngc",
+    "dc": "wd1",
+    "site": "Northrop_Grumman_External_Site"
+  },
+  {
+    "key": "boozallenhamilton",
+    "name": "Booz Allen Hamilton",
+    "tenant": "bah",
+    "dc": "wd1",
+    "site": "BAH_Jobs"
+  },
+  {
+    "key": "target",
+    "name": "Target",
+    "tenant": "target",
+    "dc": "wd5",
+    "site": "targetcareers"
+  },
+  {
+    "key": "walmart",
+    "name": "Walmart",
+    "tenant": "walmart",
+    "dc": "wd504",
+    "site": "WalmartExternal"
+  },
+  {
+    "key": "gdit",
+    "name": "General Dynamics Information Technology",
+    "tenant": "gdit",
+    "dc": "wd5",
+    "site": "External_Career_Site"
+  },
+  {
+    "key": "comcast",
+    "name": "Comcast NBCUniversal",
+    "tenant": "comcast",
+    "dc": "wd5",
+    "site": "Comcast_Careers"
+  },
+  {
+    "key": "verizon",
+    "name": "Verizon",
+    "tenant": "verizon",
+    "dc": "wd12",
+    "site": "verizon-careers"
+  },
+  {
+    "key": "disney",
+    "name": "Walt Disney Company",
+    "tenant": "disney",
+    "dc": "wd5",
+    "site": "disneycareer"
+  },
+  {
+    "key": "nike",
+    "name": "Nike",
+    "tenant": "nike",
+    "dc": "wd1",
+    "site": "nke"
+  },
+  {
+    "key": "pg",
+    "name": "Procter & Gamble",
+    "tenant": "pg",
+    "dc": "wd5",
+    "site": "1000"
+  },
+  {
+    "key": "jnj",
+    "name": "Johnson & Johnson",
+    "tenant": "jj",
+    "dc": "wd5",
+    "site": "JJ"
+  },
+  {
+    "key": "chevron",
+    "name": "Chevron",
+    "tenant": "chevron",
+    "dc": "wd5",
+    "site": "jobs"
+  },
+  {
+    "key": "fedex",
+    "name": "FedEx",
+    "tenant": "fedex",
+    "dc": "wd1",
+    "site": "FXE-LAC_External_Career_Site"
+  },
+  {
+    "key": "ups",
+    "name": "UPS",
+    "tenant": "hcmportal",
+    "dc": "wd5",
+    "site": "Search"
+  },
+  {
+    "key": "generalmotors",
+    "name": "General Motors",
+    "tenant": "generalmotors",
+    "dc": "wd5",
+    "site": "Careers_GM"
+  },
+  {
+    "key": "intel",
+    "name": "Intel",
+    "tenant": "intel",
+    "dc": "wd1",
+    "site": "External"
+  },
+  {
+    "key": "caterpillar",
+    "name": "Caterpillar",
+    "tenant": "cat",
+    "dc": "wd5",
+    "site": "CaterpillarCareers"
+  },
+  {
+    "key": "geaerospace",
+    "name": "GE Aerospace",
+    "tenant": "geaerospace",
+    "dc": "wd5",
+    "site": "GE_ExternalSite"
+  },
+  {
+    "key": "merck",
+    "name": "Merck (MSD)",
+    "tenant": "msd",
+    "dc": "wd5",
+    "site": "SearchJobs"
+  },
+  {
+    "key": "pfizer",
+    "name": "Pfizer",
+    "tenant": "pfizer",
+    "dc": "wd1",
+    "site": "PfizerCareers"
+  },
+  {
+    "key": "moderna",
+    "name": "Moderna",
+    "tenant": "modernatx",
+    "dc": "wd1",
+    "site": "M_tx"
+  },
+  {
+    "key": "elililly",
+    "name": "Eli Lilly",
+    "tenant": "lilly",
+    "dc": "wd115",
+    "site": "LLY"
+  },
+  {
+    "key": "baincapital",
+    "name": "Bain Capital",
+    "tenant": "baincapital",
+    "dc": "wd1",
+    "site": "External_Private"
+  },
+  {
+    "key": "bloomberg",
+    "name": "Bloomberg",
+    "tenant": "bloomberg",
+    "dc": "wd1",
+    "site": "Bloombergindustrygroup_External_Career_Site"
+  },
+  {
+    "key": "regeneron",
+    "name": "Regeneron Pharmaceuticals",
+    "tenant": "regeneron",
+    "dc": "wd1",
+    "site": "Careers"
+  },
+  {
+    "key": "appliedmaterials",
+    "name": "Applied Materials",
+    "tenant": "amat",
+    "dc": "wd1",
+    "site": "External"
+  },
+  {
+    "key": "3m",
+    "name": "3M",
+    "tenant": "3m",
+    "dc": "wd1",
+    "site": "Search"
+  },
+  {
+    "key": "cocacola",
+    "name": "Coca-Cola Company",
+    "tenant": "coke",
+    "dc": "wd1",
+    "site": "coca-cola-careers"
+  },
+  {
+    "key": "homedepot",
+    "name": "Home Depot",
+    "tenant": "homedepot",
+    "dc": "wd5",
+    "site": "CareerDepot"
+  },
+  {
+    "key": "amgen",
+    "name": "Amgen",
+    "tenant": "amgen",
+    "dc": "wd1",
+    "site": "Careers"
+  },
+  {
+    "key": "statestreet",
+    "name": "State Street",
+    "tenant": "statestreet",
+    "dc": "wd1",
+    "site": "Global"
+  },
+  {
+    "key": "capitalone",
+    "name": "Capital One",
+    "tenant": "capitalone",
+    "dc": "wd12",
+    "site": "Capital_One"
+  },
+  {
+    "key": "blackrock",
+    "name": "BlackRock",
+    "tenant": "blackrock",
+    "dc": "wd1",
+    "site": "BlackRock_Professional"
+  },
+  {
+    "key": "southwestairlines",
+    "name": "Southwest Airlines",
+    "tenant": "swa",
+    "dc": "wd1",
+    "site": "external"
+  },
+  {
+    "key": "bestbuycanada",
+    "name": "Best Buy Canada",
+    "tenant": "bestbuycanada",
+    "dc": "wd3",
+    "site": "BestBuyCA_Career"
+  },
+  {
+    "key": "vanguard",
+    "name": "Vanguard Group",
+    "tenant": "vanguard",
+    "dc": "wd5",
+    "site": "vanguard_external"
+  },
+  {
+    "key": "troweprice",
+    "name": "T. Rowe Price",
+    "tenant": "troweprice",
+    "dc": "wd5",
+    "site": "TRowePrice"
+  },
+  {
+    "key": "deutschebank",
+    "name": "Deutsche Bank",
+    "tenant": "db",
+    "dc": "wd3",
+    "site": "DBWebsite"
+  },
+  {
+    "key": "hsbc",
+    "name": "HSBC",
+    "tenant": "mywdhr",
+    "dc": "wd1",
+    "site": "HBC_Careers"
+  },
+  {
+    "key": "gilead",
+    "name": "Gilead Sciences",
+    "tenant": "gilead",
+    "dc": "wd1",
+    "site": "gileadcareers"
+  },
+  {
+    "key": "vertexpharmaceuticals",
+    "name": "Vertex Pharmaceuticals",
+    "tenant": "vrtx",
+    "dc": "wd501",
+    "site": "Vertex_Careers"
+  },
+  {
+    "key": "illumina",
+    "name": "Illumina",
+    "tenant": "illumina",
+    "dc": "wd1",
+    "site": "illumina-careers"
+  },
+  {
+    "key": "broadcom",
+    "name": "Broadcom",
+    "tenant": "broadcom",
+    "dc": "wd1",
+    "site": "External_Career"
+  },
+  {
+    "key": "kla",
+    "name": "KLA Corporation",
+    "tenant": "kla",
+    "dc": "wd1",
+    "site": "Search"
+  },
+  {
+    "key": "prudential",
+    "name": "Prudential Financial",
+    "tenant": "pru",
+    "dc": "wd5",
+    "site": "Careers"
+  },
+  {
+    "key": "travelers",
+    "name": "Travelers Companies",
+    "tenant": "travelers",
+    "dc": "wd5",
+    "site": "External"
+  },
+  {
+    "key": "aig",
+    "name": "AIG",
+    "tenant": "aig",
+    "dc": "wd1",
+    "site": "aig"
+  },
+  {
+    "key": "truist",
+    "name": "Truist Financial",
+    "tenant": "truist",
+    "dc": "wd1",
+    "site": "Careers"
+  },
+  {
+    "key": "usbank",
+    "name": "US Bank",
+    "tenant": "usbank",
+    "dc": "wd1",
+    "site": "US_Bank_Careers"
+  },
+  {
+    "key": "pnc",
+    "name": "PNC Financial Services",
+    "tenant": "pnc",
+    "dc": "wd5",
+    "site": "External"
+  },
+  {
+    "key": "northerntrust",
+    "name": "Northern Trust",
+    "tenant": "ntrs",
+    "dc": "wd1",
+    "site": "northerntrust"
+  },
+  {
+    "key": "barclays",
+    "name": "Barclays",
+    "tenant": "barclays",
+    "dc": "wd3",
+    "site": "External_Career_Site_Barclays"
+  },
+  {
+    "key": "fticonsulting",
+    "name": "FTI Consulting",
+    "tenant": "fticonsulting",
+    "dc": "wd108",
+    "site": "FTIConsultingCareers"
+  },
+  {
+    "key": "guidehouse",
+    "name": "Guidehouse",
+    "tenant": "guidehouse",
+    "dc": "wd1",
+    "site": "External"
+  },
+  {
+    "key": "marshmclennan",
+    "name": "Marsh McLennan (incl. Oliver Wyman, Mercer)",
+    "tenant": "mmc",
+    "dc": "wd1",
+    "site": "MMC"
+  },
+  {
+    "key": "franklintempleton",
+    "name": "Franklin Templeton",
+    "tenant": "franklintempleton",
+    "dc": "wd5",
+    "site": "Primary-External-1"
+  },
+  {
+    "key": "invesco",
+    "name": "Invesco",
+    "tenant": "invesco",
+    "dc": "wd1",
+    "site": "IVZ"
+  },
+  {
+    "key": "cigna",
+    "name": "The Cigna Group",
+    "tenant": "cigna",
+    "dc": "wd5",
+    "site": "cignacareers"
+  },
+  {
+    "key": "elevancehealth",
+    "name": "Elevance Health",
+    "tenant": "elevancehealth",
+    "dc": "wd1",
+    "site": "ANT"
+  },
+  {
+    "key": "allstate",
+    "name": "Allstate",
+    "tenant": "allstate",
+    "dc": "wd5",
+    "site": "allstate_careers"
+  },
+  {
+    "key": "humana",
+    "name": "Humana",
+    "tenant": "humana",
+    "dc": "wd5",
+    "site": "Humana_External_Career_Site"
+  },
+  {
+    "key": "nasdaq",
+    "name": "Nasdaq",
+    "tenant": "nasdaq",
+    "dc": "wd1",
+    "site": "Global_External_Site"
+  },
+  {
+    "key": "cmegroup",
+    "name": "CME Group",
+    "tenant": "cmegroup",
+    "dc": "wd1",
+    "site": "cme_careers"
+  },
+  {
+    "key": "analogdevices",
+    "name": "Analog Devices",
+    "tenant": "analogdevices",
+    "dc": "wd1",
+    "site": "External"
+  },
+  {
+    "key": "cadence",
+    "name": "Cadence Design Systems",
+    "tenant": "cadence",
+    "dc": "wd1",
+    "site": "External_Careers"
+  },
+  {
+    "key": "marvell",
+    "name": "Marvell Technology",
+    "tenant": "marvell",
+    "dc": "wd1",
+    "site": "MarvellCareers"
+  },
+  {
+    "key": "rockwellautomation",
+    "name": "Rockwell Automation",
+    "tenant": "rockwellautomation",
+    "dc": "wd1",
+    "site": "External_Rockwell_Automation"
+  },
+  {
+    "key": "trimble",
+    "name": "Trimble",
+    "tenant": "trimble",
+    "dc": "wd1",
+    "site": "TrimbleCareers"
+  },
+  {
+    "key": "autodesk",
+    "name": "Autodesk",
+    "tenant": "autodesk",
+    "dc": "wd1",
+    "site": "Ext"
+  },
+  {
+    "key": "workiva",
+    "name": "Workiva",
+    "tenant": "workiva",
+    "dc": "wd503",
+    "site": "careers"
+  },
+  {
+    "key": "bakerhughes",
+    "name": "Baker Hughes",
+    "tenant": "bakerhughes",
+    "dc": "wd5",
+    "site": "BakerHughes"
+  },
+  {
+    "key": "marathonpetroleum",
+    "name": "Marathon Petroleum",
+    "tenant": "mpc",
+    "dc": "wd1",
+    "site": "MPCCareers"
+  },
+  {
+    "key": "cvshealth",
+    "name": "CVS Health",
+    "tenant": "cvshealth",
+    "dc": "wd1",
+    "site": "CVS_Health_Careers"
+  },
+  {
+    "key": "mondelez",
+    "name": "Mondelez International",
+    "tenant": "mdlz",
+    "dc": "wd3",
+    "site": "External"
+  }
+]

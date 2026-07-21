@@ -11,7 +11,7 @@ def test_seed_is_idempotent_and_global(app: Flask) -> None:
 
     with app.app_context():
         n1 = seed_global_sources()
-        assert n1 >= 535
+        assert n1 >= 800
         total = db.session.query(JobSource).filter(JobSource.user_id.is_(None)).count()
         assert total == n1
         types = {s.source_type for s in db.session.query(JobSource).all()}
@@ -67,7 +67,15 @@ def test_seed_merges_vendored_catalog_with_hand_curated(app: Flask) -> None:
                 user_id=None, source_type="workday"
             )
         }
-        assert {"nvidia", "salesforce", "accenture"} <= workday_keys
+        # Vendored, live-verified Workday tenants (banks/finance/F500) from workday_tenants.json.
+        assert {
+            "nvidia",
+            "salesforce",
+            "accenture",
+            "morganstanley",
+            "citi",
+            "blackrock",
+        } <= workday_keys
         direct_keys = {
             key
             for (key,) in db.session.query(JobSource.key).filter_by(
