@@ -3,6 +3,7 @@ plus best-effort MS/Apple/Tesla/Meta parsing and the unknown-company guard.
 """
 
 import json
+import re
 from pathlib import Path
 
 from jae.scraping.adapters.direct import DirectAdapter
@@ -33,18 +34,43 @@ def test_amazon_parses_fixture(monkeypatch) -> None:
 
 
 def test_google_parses_fixture(monkeypatch) -> None:
+    """The careers results page is client-rendered; Google server-embeds the initial
+    search payload as an AF_initDataCallback({key: 'ds:N', ...}) script chunk instead
+    (see the fixture's header comment). The fixture has 2 chunks (a non-job 'ds:0'
+    company list plus the job-shaped 'ds:1' with 3 postings) -- the adapter must pick
+    the job-shaped one and stop paginating once every entry it sees is a repeat."""
     html = (FIX / "direct_google.html").read_text()
     monkeypatch.setattr("jae.scraping.adapters.direct.get_text", lambda *a, **k: html)
 
     jobs = DirectAdapter().fetch(_Src("google"), FetchOptions())
 
-    # fixture has 4 anchors but one path is a duplicate -> 3 unique jobs
     assert len(jobs) == 3
-    j = jobs[0]
-    assert j.source_key == "direct"
-    assert j.company == "Google"
-    assert j.title == "Student Researcher, PhD, Winter/Summer 2026"
-    assert j.apply_url.startswith("https://www.google.com/about/careers/applications/jobs/results/")
+    by_id = {j.source_job_id: j for j in jobs}
+
+    single_loc = by_id["85564713261245126"]
+    assert single_loc.source_key == "direct"
+    assert single_loc.company == "Google"
+    assert single_loc.title == "Software Engineering Intern, BS, Summer 2027"
+    assert single_loc.location == "Mountain View, CA, USA"
+    assert single_loc.apply_url.startswith(
+        "https://www.google.com/about/careers/applications/signin?jobId="
+    )
+    assert single_loc.posted_date is not None
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", single_loc.posted_date)
+
+    multi_loc = by_id["95423484271698630"]
+    assert multi_loc.title == "Software Developer Intern, MS, Summer 2027"
+    assert multi_loc.location == "Waterloo, ON, Canada +2 more"
+
+
+def test_google_no_jobs_chunk_returns_empty(monkeypatch) -> None:
+    """A page with no job-shaped AF_initDataCallback chunk (e.g. Google reworks the
+    SPA's markup again) must yield [] gracefully, not raise."""
+    monkeypatch.setattr(
+        "jae.scraping.adapters.direct.get_text", lambda *a, **k: "<html>no data here</html>"
+    )
+
+    assert DirectAdapter().fetch(_Src("google"), FetchOptions()) == []
 
 
 def test_microsoft_parses_fixture(monkeypatch) -> None:

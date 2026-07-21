@@ -102,6 +102,7 @@ class JobsQuerySchema(Schema):
     review_status = fields.String(
         load_default="new", validate=validate.OneOf(["new", "tracked", "rejected", "all"])
     )
+    include_inactive = fields.Boolean(load_default=False)
 
 
 class JobDetailSchema(Schema):

@@ -151,6 +151,50 @@ def test_jobs_list_user_scoped(client: FlaskClient, app: Any) -> None:
     assert client.get("/api/jobs", headers=hb).get_json()["items"] == []
 
 
+def test_jobs_list_excludes_inactive_by_default_and_include_inactive_flag_includes_them(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import Job, User
+        from jae.extensions import db
+
+        ua = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add_all(
+            [
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-active",
+                    company="Acme",
+                    title="Active Role",
+                    location="SF",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    is_active=True,
+                ),
+                Job(
+                    user_id=ua.id,
+                    dedup_hash="h-inactive",
+                    company="Acme",
+                    title="Stale Role",
+                    location="SF",
+                    source_key="greenhouse",
+                    apply_url="u",
+                    review_status="new",
+                    is_active=False,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    default_body = client.get("/api/jobs", headers=h).get_json()
+    assert [j["title"] for j in default_body["items"]] == ["Active Role"]
+
+    all_body = client.get("/api/jobs?include_inactive=true", headers=h).get_json()
+    assert {j["title"] for j in all_body["items"]} == {"Active Role", "Stale Role"}
+
+
 def test_jobs_list_includes_score_fields(client: FlaskClient, app: Any) -> None:
     ha = _auth(client, "a@example.com")
     with app.app_context():

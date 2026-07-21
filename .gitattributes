@@ -3,3 +3,4 @@ client/pnpm-lock.yaml linguist-generated=true
 migrations/versions/*.py linguist-generated=true
 tests/fixtures/scraping/** linguist-generated=true
 src/jae/scraping/data/*.json linguist-generated=true
+src/jae/scraping/data/workday_tenants.json linguist-generated=true

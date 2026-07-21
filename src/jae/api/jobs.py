@@ -1,6 +1,8 @@
 """Jobs API blueprint — read-only, paginated, user-scoped list of discovered jobs (incl.
 score fields) plus a single-job detail view (breakdown + AI fields), 404 on another user's job.
-"""
+The list excludes delisted (is_active=False) jobs by default; ?include_inactive=true opts
+back in. The detail view is never filtered by is_active — a delisted job a user already
+tracked stays reachable."""
 
 from typing import Any, Protocol
 
@@ -42,7 +44,10 @@ class Jobs(MethodView):
         q = query_args["q"]
         posted_after = query_args["posted_after"]
         review_status = query_args["review_status"]
+        include_inactive = query_args["include_inactive"]
         query = db.session.query(Job).filter_by(user_id=current_user_id())
+        if not include_inactive:
+            query = query.filter(Job.is_active.is_(True))
         if q:
             query = query.filter(or_(Job.company.ilike(f"%{q}%"), Job.title.ilike(f"%{q}%")))
         if posted_after:
