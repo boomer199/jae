@@ -1,5 +1,5 @@
-"""Default pipeline-stage seeding: DEFAULT_STAGES + lazy per-key get-or-create (mirrors
-scoring/profile.py's dimension-merge idempotency) and the first-open-stage lookup Track uses.
+"""Default pipeline-stage seeding: DEFAULT_STAGES + seed-only-when-empty get-or-create (legacy
+users with any existing stages keep them unchanged) and the first-open-stage lookup Track uses.
 """
 
 from typing import TypedDict
@@ -64,13 +64,15 @@ DEFAULT_STAGES: list[_StageDefault] = [
 
 
 def get_or_create_default_stages(user_id: int) -> list[Stage]:
-    """Ensure each of the 7 DEFAULT_STAGES keys exists for the user (adding only the ones
-    missing, self-healing if one was later deleted), then return all of the user's stages
-    ordered by `order`. Idempotent."""
-    existing_keys = {key for (key,) in db.session.query(Stage.key).filter_by(user_id=user_id).all()}
+    """Seed-only-when-empty: if the user already has any Stage rows (including a legacy
+    stage set that doesn't match DEFAULT_STAGES' keys), return them ordered by `order`
+    unchanged — never merge missing default keys into an existing set. Only a user with
+    zero stages gets the 7 DEFAULT_STAGES seeded. Idempotent."""
+    existing = db.session.query(Stage).filter_by(user_id=user_id).order_by(Stage.order).all()
+    if existing:
+        return existing
+
     for entry in DEFAULT_STAGES:
-        if entry["key"] in existing_keys:
-            continue
         db.session.add(
             Stage(
                 user_id=user_id,

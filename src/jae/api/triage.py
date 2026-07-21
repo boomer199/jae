@@ -1,11 +1,13 @@
-"""Triage API blueprint — Track creates an Application at the first open stage (idempotent);
-Reject flips Job.review_status. Both 404 on another user's job."""
+"""Triage API blueprint — Track creates an Application at the first open stage (idempotent,
+including under a racing duplicate insert); Reject flips Job.review_status. Both 404 on
+another user's job."""
 
 from typing import Protocol
 
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy.exc import IntegrityError
 
 from jae.api.schemas.discovery import JobDetailSchema
 from jae.api.schemas.pipeline import ApplicationSchema
@@ -44,7 +46,13 @@ class TrackJob(MethodView):
         stage = first_open_stage(uid)
         application = Application(user_id=uid, job_id=job.id, stage_id=stage.id)
         db.session.add(application)
-        db.session.flush()
+        try:
+            db.session.flush()
+        except IntegrityError:
+            # Another request won the race and inserted this (user_id, job_id) first.
+            db.session.rollback()
+            return db.session.query(Application).filter_by(user_id=uid, job_id=job.id).one()
+
         db.session.add(
             StageTransition(application_id=application.id, from_stage_id=None, to_stage_id=stage.id)
         )

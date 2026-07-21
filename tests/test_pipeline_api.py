@@ -93,6 +93,53 @@ def test_reject_flips_status_without_application(client: FlaskClient, app: Any) 
         assert db.session.query(Application).filter_by(job_id=job_id).count() == 0
 
 
+def test_track_survives_racing_duplicate_insert(client: FlaskClient, app: Any) -> None:
+    """Simulates a genuine TOCTOU race: another request's Application row lands in the DB
+    in the window between this request's existence check and its own insert. The insert
+    must hit the unique constraint and be treated as idempotent (return the existing row),
+    not bubble up as an uncaught IntegrityError / 500."""
+    from sqlalchemy.orm import Query
+
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+
+    with app.app_context():
+        from jae.core.models import Application, User
+        from jae.extensions import db
+        from jae.pipeline.stages import first_open_stage
+
+        user = db.session.query(User).filter_by(email="a@example.com").one()
+        stage = first_open_stage(user.id)
+        db.session.add(Application(user_id=user.id, job_id=job_id, stage_id=stage.id))
+        db.session.commit()
+        winning_application_id = (
+            db.session.query(Application).filter_by(user_id=user.id, job_id=job_id).one().id
+        )
+
+    # Force this request's existence-check query to miss the row that was just committed
+    # above, reproducing the race window; it self-restores after firing once.
+    original_one_or_none = Query.one_or_none
+
+    def fake_one_or_none(self: Query[Any]) -> Any:
+        Query.one_or_none = original_one_or_none  # type: ignore[method-assign]
+        return None
+
+    Query.one_or_none = fake_one_or_none  # type: ignore[method-assign]
+    try:
+        resp = client.post(f"/api/jobs/{job_id}/track", headers=h)
+    finally:
+        Query.one_or_none = original_one_or_none  # type: ignore[method-assign]
+
+    assert resp.status_code == 200
+    assert resp.get_json()["id"] == winning_application_id
+
+    with app.app_context():
+        from jae.core.models import Application
+        from jae.extensions import db
+
+        assert db.session.query(Application).filter_by(job_id=job_id).count() == 1
+
+
 def test_track_and_reject_cross_user_404(client: FlaskClient, app: Any) -> None:
     _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")
@@ -277,6 +324,57 @@ def test_application_tags_add_remove_idempotent(client: FlaskClient, app: Any) -
     assert removed.status_code == 204
     detail = client.get(f"/api/applications/{application_id}", headers=h).get_json()
     assert detail["tags"] == []
+
+
+def test_application_tag_add_survives_racing_duplicate_insert(
+    client: FlaskClient, app: Any
+) -> None:
+    """Simulates a racing duplicate tag-add: the ApplicationTag row already exists (another
+    request won the race) by the time this request's own insert runs. Must not 500."""
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+    tag_id = client.post("/api/tags", headers=h, json={"name": "remote"}).get_json()["id"]
+
+    with app.app_context():
+        from jae.core.models import ApplicationTag
+        from jae.extensions import db
+
+        db.session.add(ApplicationTag(application_id=application_id, tag_id=tag_id))
+        db.session.commit()
+
+        # Force this request's existence-check (db.session.get) to miss the row just
+        # committed above, reproducing the race window; it self-restores after firing once.
+        original_get = db.session.get
+
+        def fake_get(entity: Any, ident: Any, **kw: Any) -> Any:
+            if entity is ApplicationTag:
+                db.session.get = original_get  # type: ignore[method-assign]
+                return None
+            return original_get(entity, ident, **kw)
+
+        db.session.get = fake_get  # type: ignore[method-assign]
+
+    try:
+        resp = client.post(
+            f"/api/applications/{application_id}/tags", headers=h, json={"tag_id": tag_id}
+        )
+    finally:
+        db.session.get = original_get  # type: ignore[method-assign]
+
+    assert resp.status_code == 200
+    assert [t["id"] for t in resp.get_json()] == [tag_id]
+
+    with app.app_context():
+        from jae.core.models import ApplicationTag
+        from jae.extensions import db
+
+        assert (
+            db.session.query(ApplicationTag)
+            .filter_by(application_id=application_id, tag_id=tag_id)
+            .count()
+            == 1
+        )
 
 
 def test_application_add_note(client: FlaskClient, app: Any) -> None:

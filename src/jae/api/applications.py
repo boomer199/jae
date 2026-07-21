@@ -7,6 +7,7 @@ from typing import Any, Protocol
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy.exc import IntegrityError
 
 from jae.api.schemas.pipeline import (
     ApplicationDetailSchema,
@@ -36,6 +37,16 @@ def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
         abort(404, message="Not found.")
     assert row is not None
     return row
+
+
+def _commit_or_ignore_duplicate() -> None:
+    """Commit, or on a racing duplicate insert (unique/PK constraint), roll back and treat
+    it as already-added — mirrors `settings_config._commit_or_409` but returns success
+    instead of 409, since the desired end state (the row exists) was already reached."""
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
 
 
 def _days_since(moment: datetime) -> int:
@@ -148,7 +159,7 @@ class ApplicationTags(MethodView):
         link = db.session.get(ApplicationTag, (application.id, tag.id))
         if link is None:
             db.session.add(ApplicationTag(application_id=application.id, tag_id=tag.id))
-            db.session.commit()
+            _commit_or_ignore_duplicate()
         return _application_tags(application.id)
 
 
