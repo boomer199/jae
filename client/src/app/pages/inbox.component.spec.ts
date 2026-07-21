@@ -1,14 +1,16 @@
 /** Unit test for InboxComponent — discovered-jobs list + score badges + sort (as before), plus
- * debounced search, the posted-after date filter, infinite-scroll pagination, and the Run
- * discovery / Run AI scoring actions (incl. progress polling and the no-key 422 path). */
+ * debounced search, the posted-after date filter, infinite-scroll pagination, the Run
+ * discovery / Run AI scoring actions (incl. progress polling and the no-key 422 path), and the
+ * triage additions: review-status tabs, per-row/bulk Track/Reject, and j/k/t/r/o keyboard. */
 import { vi } from 'vitest';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { InboxComponent } from './inbox.component';
 import { JobsService } from '../api/services/jobs.service';
+import { TriageService } from '../api/services/triage.service';
 
 function setup() {
   TestBed.configureTestingModule({
@@ -349,5 +351,165 @@ describe('InboxComponent', () => {
 
     expect(el().textContent).toContain('Add your Anthropic key in Settings');
     expect(el().querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it('defaults the review-status tab to "new" and switching to "Tracked" resets to page 1', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    const listJobsSpy = vi
+      .spyOn(jobsService, 'listJobs')
+      .mockReturnValue(of({ items: [], page: 1, per_page: 25, total: 0 }));
+
+    const fixture = TestBed.createComponent(InboxComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(listJobsSpy).toHaveBeenCalledWith(expect.objectContaining({ review_status: 'new' }));
+
+    const el = fixture.nativeElement as HTMLElement;
+    const trackedTab = Array.from(el.querySelectorAll('[role="tab"]')).find((b) => b.textContent?.trim() === 'Tracked');
+    expect(trackedTab).toBeTruthy();
+    trackedTab?.dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ review_status: 'tracked', page: 1 }));
+  });
+
+  it('clicking Track on a row calls trackJob({ job_id }) and removes the row from items', async () => {
+    const { fixture, http } = setup();
+    const triage = TestBed.inject(TriageService);
+    const trackSpy = vi
+      .spyOn(triage, 'trackJob')
+      .mockReturnValue(of({ id: 1, job_id: 5, stage_id: 1, stage_entered_at: '2026-07-20T00:00:00Z' }));
+    flushInitialJobs(http, {
+      items: [{ id: 5, company: 'NVIDIA', title: 'SWE Intern', location: 'Santa Clara, CA', source_key: 'workday' }],
+      total: 1,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Track').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    expect(trackSpy).toHaveBeenCalledWith({ job_id: 5 });
+    expect(fixture.componentInstance.items().length).toBe(0);
+  });
+
+  it('clicking Reject on a row calls rejectJob({ job_id }) and removes the row from items', async () => {
+    const { fixture, http } = setup();
+    const triage = TestBed.inject(TriageService);
+    const rejectSpy = vi.spyOn(triage, 'rejectJob').mockReturnValue(of({ id: 5, review_status: 'rejected' }));
+    flushInitialJobs(http, {
+      items: [{ id: 5, company: 'NVIDIA', title: 'SWE Intern', location: 'Santa Clara, CA', source_key: 'workday' }],
+      total: 1,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Reject').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    expect(rejectSpy).toHaveBeenCalledWith({ job_id: 5 });
+    expect(fixture.componentInstance.items().length).toBe(0);
+  });
+
+  it('reverts the row if trackJob errors', async () => {
+    const { fixture, http } = setup();
+    const triage = TestBed.inject(TriageService);
+    vi.spyOn(triage, 'trackJob').mockReturnValue(throwError(() => new Error('boom')));
+    flushInitialJobs(http, {
+      items: [{ id: 5, company: 'NVIDIA', title: 'SWE Intern', location: 'Santa Clara, CA', source_key: 'workday' }],
+      total: 1,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Track').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.items().map((j) => j.id)).toEqual([5]);
+  });
+
+  it('keyboard j/k move the focused row and t tracks it, without hijacking while search is focused', async () => {
+    const { fixture, http } = setup();
+    const triage = TestBed.inject(TriageService);
+    const trackSpy = vi.spyOn(triage, 'trackJob').mockReturnValue(of({ id: 1, job_id: 1, stage_id: 1 }));
+    flushInitialJobs(http, {
+      items: [
+        { id: 1, company: 'A', title: 'Job A', location: 'Remote', source_key: 'workday' },
+        { id: 2, company: 'B', title: 'Job B', location: 'Remote', source_key: 'workday' },
+      ],
+      total: 2,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const component = fixture.componentInstance;
+    expect(component.focusedIndex()).toBe(-1);
+
+    // While the search box is focused, j/k must not move the row focus.
+    const el = fixture.nativeElement as HTMLElement;
+    const search = el.querySelector('input[placeholder="Search company or title"]') as HTMLInputElement;
+    search.focus();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    expect(component.focusedIndex()).toBe(-1);
+    search.blur();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    fixture.detectChanges();
+    expect(component.focusedIndex()).toBe(0);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    fixture.detectChanges();
+    expect(component.focusedIndex()).toBe(1);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }));
+    fixture.detectChanges();
+    expect(component.focusedIndex()).toBe(0);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+    fixture.detectChanges();
+
+    expect(trackSpy).toHaveBeenCalledWith({ job_id: 1 });
+    expect(component.items().map((j) => j.id)).toEqual([2]);
+  });
+
+  it('selecting rows and clicking "Track selected" calls trackJob for each selected id', async () => {
+    const { fixture, http } = setup();
+    const triage = TestBed.inject(TriageService);
+    const trackSpy = vi.spyOn(triage, 'trackJob').mockReturnValue(of({ id: 1, job_id: 1, stage_id: 1 }));
+    flushInitialJobs(http, {
+      items: [
+        { id: 1, company: 'A', title: 'Job A', location: 'Remote', source_key: 'workday' },
+        { id: 2, company: 'B', title: 'Job B', location: 'Remote', source_key: 'workday' },
+      ],
+      total: 2,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const rowCheckboxes = Array.from(el.querySelectorAll('input[type="checkbox"]')).slice(1) as HTMLInputElement[];
+    expect(rowCheckboxes.length).toBe(2);
+    for (const box of rowCheckboxes) {
+      box.checked = true;
+      box.dispatchEvent(new Event('change'));
+    }
+    fixture.detectChanges();
+
+    findButton(el, 'Track selected').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    expect(trackSpy).toHaveBeenCalledWith({ job_id: 1 });
+    expect(trackSpy).toHaveBeenCalledWith({ job_id: 2 });
+    expect(trackSpy).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.items().length).toBe(0);
   });
 });

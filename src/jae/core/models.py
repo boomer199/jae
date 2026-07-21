@@ -1,7 +1,8 @@
 """SQLAlchemy ORM models — the user-scoped 7-table Phase 1 schema (user, settings, profile,
 writing samples, role types, pipeline stages, tags), the Phase 2 discovery schema
-(job sources, import runs, raw jobs, jobs), and the Phase 3 scoring schema
-(scoring profiles, dimensions, spend log)."""
+(job sources, import runs, raw jobs, jobs), the Phase 3 scoring schema
+(scoring profiles, dimensions, spend log), and the Phase 4a pipeline schema
+(application, stage transition, application tag, note)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -236,4 +237,51 @@ class SpendLog(db.Model):  # type: ignore[name-defined, misc]
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     job_count: Mapped[int] = mapped_column(Integer, default=0)
     import_run_id: Mapped[int | None] = mapped_column(ForeignKey("import_run.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class Application(db.Model):  # type: ignore[name-defined, misc]
+    """A user's tracked application for one Job, sitting at one pipeline Stage; the anchor
+    row for StageTransition history, ApplicationTag links, and Notes."""
+
+    __tablename__ = "application"
+    __table_args__ = (UniqueConstraint("user_id", "job_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    stage_id: Mapped[int] = mapped_column(ForeignKey("stage.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+    stage_entered_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class StageTransition(db.Model):  # type: ignore[name-defined, misc]
+    """One recorded move in an Application's stage history; from_stage_id is NULL for the
+    initial track-in transition."""
+
+    __tablename__ = "stage_transition"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("application.id"), index=True)
+    from_stage_id: Mapped[int | None] = mapped_column(ForeignKey("stage.id"), default=None)
+    to_stage_id: Mapped[int] = mapped_column(ForeignKey("stage.id"))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class ApplicationTag(db.Model):  # type: ignore[name-defined, misc]
+    """Join table linking an Application to one of the user's Tags; composite PK keeps a
+    (application, tag) pair unique."""
+
+    __tablename__ = "application_tag"
+    application_id: Mapped[int] = mapped_column(ForeignKey("application.id"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id"), primary_key=True)
+
+
+class Note(db.Model):  # type: ignore[name-defined, misc]
+    """A timestamped free-text note attached to an Application."""
+
+    __tablename__ = "note"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("application.id"), index=True)
+    body: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)

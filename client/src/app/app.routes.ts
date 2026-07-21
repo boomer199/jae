@@ -21,6 +21,8 @@ import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-setti
 import { SourcesComponent } from './pages/sources/sources.component';
 import { InboxComponent } from './pages/inbox.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
+import { PipelineComponent } from './pages/pipeline/pipeline.component';
+import { ApplicationDetailComponent } from './pages/application-detail/application-detail.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -42,7 +44,8 @@ export const routes: Routes = [
       { path: 'inbox', component: InboxComponent },
       { path: 'jobs/:id', component: JobDetailComponent },
       { path: 'sources', component: SourcesComponent },
-      { path: 'pipeline', ...placeholder('Pipeline', 'Phase 4', 'Kanban and list views of your applications.') },
+      { path: 'pipeline', component: PipelineComponent },
+      { path: 'applications/:id', component: ApplicationDetailComponent },
       { path: 'follow-ups', ...placeholder('Follow-ups', 'Phase 4', 'Rule-seeded and manual follow-ups, batch drafting.') },
       { path: 'materials', ...placeholder('Materials', 'Phase 7', 'Tailored resumes, cover letters, and Q&A drafts.') },
       { path: 'network', ...placeholder('Network', 'Phase 8', 'Your imported connections, matched to companies.') },

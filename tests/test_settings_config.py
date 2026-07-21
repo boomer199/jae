@@ -49,7 +49,15 @@ def test_role_type_crud(client: FlaskClient) -> None:
 def test_stage_seeded_then_reorder(client: FlaskClient) -> None:
     h = _auth(client)
     stages = client.get("/api/settings/stages", headers=h).get_json()
-    assert [s["key"] for s in stages] == ["new", "applied", "interview", "offer", "closed"]
+    assert [s["key"] for s in stages] == [
+        "applied",
+        "phone_screen",
+        "interview",
+        "offer",
+        "rejected",
+        "withdrawn",
+        "accepted",
+    ]
     reversed_ids = [s["id"] for s in reversed(stages)]
     client.put("/api/settings/stages/order", headers=h, json={"ordered_ids": reversed_ids})
     after = client.get("/api/settings/stages", headers=h).get_json()
@@ -91,12 +99,13 @@ def test_duplicate_creates_return_409(client: FlaskClient) -> None:
         "/api/settings/role-types", headers=h, json={"key": "swe_intern", "display_name": "Dup"}
     )
     assert dup_role.status_code == 409
+    client.get("/api/settings/stages", headers=h)  # lazily seeds the defaults
     dup_stage = client.post(
         "/api/settings/stages",
         headers=h,
-        json={"key": "new", "display_name": "Dup", "group": "open"},
+        json={"key": "applied", "display_name": "Dup", "group": "open"},
     )
-    assert dup_stage.status_code == 409  # 'new' seeded on register
+    assert dup_stage.status_code == 409  # 'applied' lazily seeded above
 
 
 def test_cross_user_isolation_all_families(client: FlaskClient) -> None:

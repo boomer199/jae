@@ -23,6 +23,7 @@ from jae.api.schemas.settings import (
 from jae.core.models import RoleType, Stage, Tag, WritingSample
 from jae.core.security import current_user_id
 from jae.extensions import db
+from jae.pipeline.stages import get_or_create_default_stages
 
 blp = Blueprint("SettingsConfig", __name__, url_prefix="/api/settings", description="Config")
 
@@ -144,9 +145,7 @@ class Stages(MethodView):
     @blp.response(200, StageSchema(many=True))
     @jwt_required()
     def get(self) -> list[Any]:
-        return (
-            db.session.query(Stage).filter_by(user_id=current_user_id()).order_by(Stage.order).all()
-        )
+        return get_or_create_default_stages(current_user_id())
 
     @blp.doc(operationId="createStage")
     @blp.arguments(StageSchema)

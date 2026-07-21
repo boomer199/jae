@@ -41,11 +41,14 @@ class Jobs(MethodView):
         sort = query_args["sort"]
         q = query_args["q"]
         posted_after = query_args["posted_after"]
+        review_status = query_args["review_status"]
         query = db.session.query(Job).filter_by(user_id=current_user_id())
         if q:
             query = query.filter(or_(Job.company.ilike(f"%{q}%"), Job.title.ilike(f"%{q}%")))
         if posted_after:
             query = query.filter(Job.date_posted >= posted_after)
+        if review_status != "all":
+            query = query.filter(Job.review_status == review_status)
         if sort == "deterministic_score":
             query = query.order_by(
                 Job.deterministic_score.is_(None),
