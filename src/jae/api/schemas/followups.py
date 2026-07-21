@@ -1,0 +1,27 @@
+"""Marshmallow schemas for the Phase 4b follow-up API: rule CRUD (FollowUpRule) and follow-up
+list/manual-add/edit (FollowUp)."""
+
+from marshmallow import Schema, fields, validate
+
+KIND_CHOICES = ["nudge", "thank_you", "check_in", "custom"]
+STATUS_CHOICES = ["pending", "done", "dismissed"]
+
+
+class FollowUpRuleSchema(Schema):
+    id = fields.Integer(dump_only=True)
+    name = fields.String(required=True, validate=validate.Length(min=1))
+    trigger_stage_id = fields.Integer(required=True)
+    delay_days = fields.Integer(load_default=0, validate=validate.Range(min=0))
+    kind = fields.String(required=True, validate=validate.OneOf(KIND_CHOICES))
+    role_type_id = fields.Integer(load_default=None, allow_none=True)
+    is_active = fields.Boolean(load_default=True)
+    created_at = fields.DateTime(dump_only=True)
+
+
+class FollowUpRulePatchSchema(Schema):
+    name = fields.String(validate=validate.Length(min=1))
+    trigger_stage_id = fields.Integer()
+    delay_days = fields.Integer(validate=validate.Range(min=0))
+    kind = fields.String(validate=validate.OneOf(KIND_CHOICES))
+    role_type_id = fields.Integer(allow_none=True)
+    is_active = fields.Boolean()
