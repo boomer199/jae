@@ -1,5 +1,5 @@
-"""Tests for the discovery runner: staging -> normalize/filter -> dedup -> enrich -> persist,
-fully offline via a fake adapter (no network)."""
+"""Tests for the discovery runner: staging -> normalize/filter -> dedup -> enrich -> persist
+-> stale-job delisting, fully offline via a fake adapter (no network)."""
 
 from typing import Any
 
@@ -416,3 +416,227 @@ def test_fetch_receives_a_plain_snapshot_not_a_live_jobsource(app: Flask, monkey
         assert snapshot.key == "acme"
         assert snapshot.config == {"slug": "acme"}
         assert type(snapshot).__name__ == "_SourceSnapshot"
+
+
+def test_stale_job_delisted_when_source_stops_returning_it(app: Flask, monkeypatch: Any) -> None:
+    """Run 1: source S returns jobs A and B. Run 2: source S returns only A. B should drop
+    out (is_active False); A stays active with a bumped last_seen_at."""
+    from jae.core.models import Job, JobSource, User
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    def job_a() -> RawJobData:
+        return RawJobData(
+            company="Acme",
+            title="SWE Intern A",
+            location="SF",
+            apply_url="https://acme/a",
+            source_key="greenhouse",
+            description="x" * 200,
+        )
+
+    def job_b() -> RawJobData:
+        return RawJobData(
+            company="Acme",
+            title="Backend Engineer B",
+            location="SF",
+            apply_url="https://acme/b",
+            source_key="greenhouse",
+            description="y" * 200,
+        )
+
+    responses = [[job_a(), job_b()], [job_a()]]
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            return responses.pop(0)
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+
+    with app.app_context():
+        u = User(email="stale@example.com", password_hash="x", display_name="Stale")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+        a1 = db.session.query(Job).filter_by(user_id=u.id, title="SWE Intern A").one()
+        b1 = db.session.query(Job).filter_by(user_id=u.id, title="Backend Engineer B").one()
+        assert a1.is_active is True and b1.is_active is True
+        assert a1.last_seen_at is not None
+        last_seen_after_run1 = a1.last_seen_at
+
+        runner.run_discovery(u.id)
+
+        a2 = db.session.query(Job).filter_by(user_id=u.id, title="SWE Intern A").one()
+        b2 = db.session.query(Job).filter_by(user_id=u.id, title="Backend Engineer B").one()
+        assert a2.is_active is True
+        assert a2.last_seen_at is not None and a2.last_seen_at >= last_seen_after_run1
+        assert b2.is_active is False
+
+
+def test_tracked_job_not_delisted_when_source_stops_returning_it(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """A job the user has already tracked must never be delisted, even once its source stops
+    returning it — the review_status == 'new' guard keeps it out of the delist query."""
+    from jae.core.models import Job, JobSource, User
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    def tracked_job() -> RawJobData:
+        return RawJobData(
+            company="Acme",
+            title="Tracked Role",
+            location="SF",
+            apply_url="https://acme/t",
+            source_key="greenhouse",
+            description="x" * 200,
+        )
+
+    responses = [[tracked_job()], []]
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            return responses.pop(0)
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+
+    with app.app_context():
+        u = User(email="tracked@example.com", password_hash="x", display_name="Tracked")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+        job = db.session.query(Job).filter_by(user_id=u.id, title="Tracked Role").one()
+        job.review_status = "tracked"
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+
+        refreshed = db.session.query(Job).filter_by(user_id=u.id, title="Tracked Role").one()
+        assert refreshed.review_status == "tracked"
+        assert refreshed.is_active is True
+
+
+def test_job_not_delisted_when_owning_source_errors_this_run(app: Flask, monkeypatch: Any) -> None:
+    """A source that errors on a later run must not be able to delist the jobs it owns —
+    succeeded_source_ids only includes sources whose fetch didn't error, so a partial/failed
+    run can't wrongly nuke a source's previously-discovered jobs."""
+    from jae.core.models import Job, JobSource, User
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    call_count = {"n": 0}
+
+    class FlakyAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                return [
+                    RawJobData(
+                        company="Acme",
+                        title="Flaky Role",
+                        location="SF",
+                        apply_url="https://acme/f",
+                        source_key="greenhouse",
+                        description="x" * 200,
+                    )
+                ]
+            raise RuntimeError("source is down")
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FlakyAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+
+    with app.app_context():
+        u = User(email="flaky@example.com", password_hash="x", display_name="Flaky")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+        job = db.session.query(Job).filter_by(user_id=u.id, title="Flaky Role").one()
+        assert job.is_active is True
+
+        runner.run_discovery(u.id)  # source errors this time
+
+        refreshed = db.session.query(Job).filter_by(user_id=u.id, title="Flaky Role").one()
+        assert refreshed.is_active is True
+
+
+def test_job_still_returned_by_another_source_stays_active(app: Flask, monkeypatch: Any) -> None:
+    """A job stops being returned by its owning source but an unrelated, successfully-fetched
+    source returns the identical (company, title, location) this run: the job's dedup_hash
+    lands in seen_hashes_this_run regardless of who contributed it, so it stays active."""
+    from jae.core.models import Job, JobSource, User
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    def shared_job(apply_url: str) -> RawJobData:
+        return RawJobData(
+            company="Acme",
+            title="Shared Role",
+            location="SF",
+            apply_url=apply_url,
+            source_key="greenhouse",
+            description="x" * 200,
+        )
+
+    # Run 1: only board-a returns the job. Run 2: board-a returns nothing, board-b returns
+    # the identical (company, title, location) job — same dedup_hash, different source.
+    board_a_responses = [[shared_job("https://a/1")], []]
+    board_b_responses = [[], [shared_job("https://b/1")]]
+
+    class SharedAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            if source.key == "board-a":
+                return board_a_responses.pop(0)
+            return board_b_responses.pop(0)
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: SharedAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+
+    with app.app_context():
+        u = User(email="shared@example.com", password_hash="x", display_name="Shared")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="board-a", source_type="greenhouse", config={}))
+        db.session.add(JobSource(key="board-b", source_type="greenhouse", config={}))
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+        job = db.session.query(Job).filter_by(user_id=u.id, title="Shared Role").one()
+        assert job.is_active is True
+        owning_source_id = job.job_source_id
+
+        runner.run_discovery(u.id)
+
+        refreshed = db.session.query(Job).filter_by(user_id=u.id, title="Shared Role").one()
+        assert refreshed.is_active is True
+        assert refreshed.job_source_id == owning_source_id  # ownership doesn't change

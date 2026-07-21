@@ -21,10 +21,23 @@ independently, so a mid-run failure on one source (fetch OR process) never loses
 that already completed. The Phase 3 deterministic scoring pass at the end is free/local (no
 paid call) and best-effort: it never fails the run, matching the Phase 2 lesson that a
 downstream step's failure shouldn't lose an otherwise-successful import.
+
+Stale-job delisting: a source that stops returning a job it used to should make that job drop
+out of the inbox (Job.is_active -> False) without a partial/stuck run ever wrongly delisting
+everything. Two run-level accumulators, threaded through _process_fetched and built up as
+sources complete, carry that safety: seen_hashes_this_run (every candidate dedup_hash any
+successfully-fetched source returned this run) and succeeded_source_ids (sources whose fetch
++ normalize didn't blow up). _delist_stale_jobs then only flips is_active False for a job
+when its OWNING source (job_source_id) is in succeeded_source_ids AND its hash is absent from
+seen_hashes_this_run — so a source this run never reached, or one whose fetch/normalize
+errored, can't touch jobs it owns, and a job any OTHER source still returns stays active
+regardless of who originally owns it. review_status == 'new' keeps tracked/rejected jobs out
+of reach entirely.
 """
 
 import dataclasses
 import time
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from typing import Any
@@ -47,6 +60,24 @@ _ENRICH_WORKERS = 8
 # them out so 500+ sources don't serialize on network latency. Bounded to stay a polite
 # fan-out rather than a thundering herd against ATSes we don't control.
 _FETCH_WORKERS = 12
+
+# SQLite (and other backends) cap how many bound parameters a single statement can carry
+# (SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 32766) — comfortably above one source's own
+# batch (DEFAULT_MAX_ITEMS=1500) but not above a whole run's accumulated hash set once 500+
+# sources are in play. Every `.in_()`/`.notin_()` built from a run- or source-scale collection
+# chunks through this to stay well under that ceiling regardless of backend.
+_SQL_IN_CHUNK = 500
+
+
+def _chunked[T](items: Iterable[T], size: int = _SQL_IN_CHUNK) -> Iterator[list[T]]:
+    chunk: list[T] = []
+    for item in items:
+        chunk.append(item)
+        if len(chunk) == size:
+            yield chunk
+            chunk = []
+    if chunk:
+        yield chunk
 
 
 @dataclasses.dataclass(frozen=True)
@@ -120,6 +151,13 @@ def run_discovery(user_id: int, *, progress: dict[str, Any] | None = None) -> in
     }
     deduper = RunDeduper(seen_hashes)
 
+    # Run-level delisting accumulators — see the module docstring's "Stale-job delisting"
+    # section. run_started_at stamps every last_seen_at touch this run with one consistent
+    # timestamp rather than a slightly-different now() per source.
+    run_started_at = datetime.now(UTC)
+    seen_hashes_this_run: set[str] = set()
+    succeeded_source_ids: set[int] = set()
+
     # Snapshot every source's plain data on the main thread before any worker thread starts.
     to_fetch = [_snapshot_and_opts(source) for source in sources]
 
@@ -129,11 +167,21 @@ def run_discovery(user_id: int, *, progress: dict[str, Any] | None = None) -> in
         for future in as_completed(futures):
             source_id, raw_items, error_message = future.result()
             _process_fetched(
-                run, sources_by_id[source_id], user_id, raw_items, error_message, deduper
+                run,
+                sources_by_id[source_id],
+                user_id,
+                raw_items,
+                error_message,
+                deduper,
+                run_started_at,
+                seen_hashes_this_run,
+                succeeded_source_ids,
             )
             done += 1
             if progress is not None:
                 progress.update({"done": done, "total": total, "stage": "processing"})
+
+    _delist_stale_jobs(user_id, succeeded_source_ids, seen_hashes_this_run)
 
     run.status = "done"
     run.finished_at = datetime.now(UTC)
@@ -142,6 +190,49 @@ def run_discovery(user_id: int, *, progress: dict[str, Any] | None = None) -> in
     if progress is not None:
         progress.update({"done": total, "total": total, "stage": "done"})
     return run.id
+
+
+def _delist_stale_jobs(
+    user_id: int, succeeded_source_ids: set[int], seen_hashes_this_run: set[str]
+) -> None:
+    """End-of-run safety gate: flips is_active False only for a 'new' job whose OWNING
+    source (job_source_id) succeeded this run AND whose dedup_hash no source returned this
+    run. A partial/stuck run that only reached a handful of sources leaves every other
+    source's jobs untouched (their job_source_id is absent from succeeded_source_ids); a job
+    any OTHER source still returns this run stays active (its hash is in
+    seen_hashes_this_run, independent of who owns it). Tracked/rejected jobs are never
+    touched (review_status == 'new' guard) — delisting only ever affects the inbox.
+
+    seen_hashes_this_run can run into the hundreds of thousands across a 500+-source run, so
+    it's never embedded in a SQL IN/NOT IN clause (SQLite's bound-parameter ceiling): the
+    candidate set is pulled with a plain SELECT (bounded by how many active 'new' jobs
+    succeeded sources own) and the run's hash set is excluded in Python instead.
+    """
+    if not succeeded_source_ids:
+        return
+    candidates: list[tuple[int, str]] = []
+    for source_id_chunk in _chunked(succeeded_source_ids):
+        rows = (
+            db.session.query(Job.id, Job.dedup_hash)
+            .filter(
+                Job.user_id == user_id,
+                Job.review_status == "new",
+                Job.is_active.is_(True),
+                Job.job_source_id.in_(source_id_chunk),
+            )
+            .all()
+        )
+        candidates.extend((job_id, dedup_hash) for job_id, dedup_hash in rows)
+    stale_ids = [
+        job_id for job_id, dedup_hash in candidates if dedup_hash not in seen_hashes_this_run
+    ]
+    if not stale_ids:
+        return
+    for id_chunk in _chunked(stale_ids):
+        db.session.query(Job).filter(Job.id.in_(id_chunk)).update(
+            {"is_active": False}, synchronize_session=False
+        )
+    db.session.commit()
 
 
 def _score_new_jobs(user_id: int) -> None:
@@ -167,14 +258,24 @@ def _process_fetched(
     raw_items: list[RawJobData] | None,
     error_message: str | None,
     deduper: RunDeduper,
+    run_started_at: datetime,
+    seen_hashes_this_run: set[str],
+    succeeded_source_ids: set[int],
 ) -> None:
     """Runs on the main thread once this source's fetch has completed: stage RawJobs,
     normalize/filter, dedup (RunDeduper stays serial — one source at a time here), enrich,
     persist Jobs, write the per-source stat row, set last_run_at/last_status, and commit.
 
-    A fetch failure (error_message set) skips straight to an error stat row. A process-phase
-    failure (DB, normalize, enrich) rolls back and records its own error row. Either way, one
-    source's failure never stops the others — matching the original per-source isolation.
+    A fetch failure (error_message set) skips straight to an error stat row and never touches
+    seen_hashes_this_run/succeeded_source_ids — an errored source can't keep its own jobs
+    alive nor anyone else's. On success, candidates are normalized and folded into both
+    accumulators FIRST, before any DB write: a later failure in this same try block (DB,
+    enrich) rolls back the transaction but can't undo those in-memory set updates, so the
+    delist gate still sees accurately what this source's fetch actually returned even if
+    persisting it blew up. A normalize failure (to_candidate/keep raising) skips both
+    accumulators entirely, same as a fetch error — its candidates were never established.
+    Either way, one source's failure never stops the others — matching the original
+    per-source isolation; a process-phase failure rolls back and records its own error row.
     """
     if error_message is not None:
         db.session.add(
@@ -193,6 +294,11 @@ def _process_fetched(
     assert raw_items is not None  # error_message is None iff _fetch_source returned items
     start = time.monotonic()
     try:
+        candidates = [to_candidate(item, user_id) for item in raw_items if keep(item)]
+        candidate_hashes = {c["dedup_hash"] for c in candidates}
+        succeeded_source_ids.add(source.id)
+        seen_hashes_this_run.update(candidate_hashes)
+
         for item in raw_items:
             db.session.add(
                 RawJob(
@@ -203,8 +309,18 @@ def _process_fetched(
                 )
             )
 
-        candidates = [to_candidate(item, user_id) for item in raw_items if keep(item)]
         unique = deduper.add_source_batch(candidates)
+
+        # Jobs already in the DB (from a prior run, or persisted earlier this run by another
+        # source) that this source re-returned aren't re-persisted by the deduper — bump
+        # their last_seen_at (and reactivate, in case a previous run had delisted them) so
+        # they don't look stale to _delist_stale_jobs. Chunked: one source's own batch can
+        # already approach DEFAULT_MAX_ITEMS, close enough to some backends' bound-parameter
+        # ceilings to be worth staying under deliberately (see _SQL_IN_CHUNK).
+        for hash_chunk in _chunked(candidate_hashes):
+            db.session.query(Job).filter(
+                Job.user_id == user_id, Job.dedup_hash.in_(hash_chunk)
+            ).update({"last_seen_at": run_started_at, "is_active": True}, synchronize_session=False)
 
         # Enrich concurrently (network-only), then persist serially on this thread.
         if unique:
@@ -213,7 +329,14 @@ def _process_fetched(
         else:
             enriched_all = []
         for enriched in enriched_all:
-            db.session.add(Job(**enriched))
+            db.session.add(
+                Job(
+                    **enriched,
+                    job_source_id=source.id,
+                    is_active=True,
+                    last_seen_at=run_started_at,
+                )
+            )
 
         db.session.add(
             ImportRunSource(

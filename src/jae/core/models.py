@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -162,7 +163,10 @@ class RawJob(db.Model):  # type: ignore[name-defined, misc]
 
 
 class Job(db.Model):  # type: ignore[name-defined, misc]
-    """A discovered job posting, user-scoped; score columns stay null until Phase 3."""
+    """A discovered job posting, user-scoped; score columns stay null until Phase 3.
+    job_source_id is the source that produced the row; is_active/last_seen_at back stale-job
+    delisting (runner._delist_stale_jobs) — a job stops surfacing in the inbox once its
+    owning source stops returning it, without ever touching tracked/rejected rows."""
 
     __tablename__ = "job"
     __table_args__ = (UniqueConstraint("user_id", "dedup_hash"),)
@@ -182,6 +186,11 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     discovered_at: Mapped[datetime] = mapped_column(default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
     review_status: Mapped[str] = mapped_column(String(16), default="new")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    job_source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("job_source.id"), index=True, default=None
+    )
     role_type_id: Mapped[int | None] = mapped_column(ForeignKey("role_type.id"), default=None)
     deterministic_score: Mapped[int | None] = mapped_column(Integer, default=None)
     deterministic_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
