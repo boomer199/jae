@@ -21,6 +21,18 @@ TITLE_JACCARD = 0.6
 DESC_JACCARD = 0.30
 MIN_DESC_LEN = 150
 
+# Caps how many representative candidates a single company block accumulates for the
+# run-level fuzzy pass (see RunDeduper.add_source_batch). Without a cap, one big
+# single-company source (a Workday/Greenhouse feed with 1000+ postings) drives the whole
+# block to grow unbounded, and every new candidate gets fuzzy-compared against all of it --
+# O(n^2) on that one source alone. Capped, each candidate is compared against at most
+# _BLOCK_CAP reps, so a company's total fuzzy work across a run is O(n * _BLOCK_CAP) instead.
+# 200 is comfortably above how many genuinely distinct concurrent openings one company
+# realistically has in a block (title/description gates already separate real roles), while
+# keeping the worst-case per-source compare count (1500 candidates * 200 reps = 300k) well
+# under a second.
+_BLOCK_CAP = 200
+
 _LEGAL_SUFFIX_RE = re.compile(
     r"\b(inc\.?|llc\.?|ltd\.?|corp\.?|co\.?|gmbh|s\.a\.?|plc\.?)\s*$", re.IGNORECASE
 )
@@ -176,6 +188,17 @@ class RunDeduper:
     now ALSO cross-source: survivors of each source's batch are compared against every
     previously-kept candidate that shares a coarse company block key, using the same
     conservative 3-gate _is_fuzzy_dup used within a batch.
+
+    add_source_batch folds the intra-batch fuzzy pass INTO this same incremental,
+    capped block loop rather than running a separate O(n^2) _fuzzy_dedup(stage1) pass first:
+    each survivor is checked against (and, while the block is under _BLOCK_CAP, added to) its
+    company block as it's processed, so within-batch duplicates are caught by the exact same
+    capped check that catches cross-source ones. That makes one source's own dedup work
+    O(n * _BLOCK_CAP) instead of O(n^2), which matters because a single big single-company
+    source (1000+ Workday/Greenhouse postings) used to be the whole run's tail latency.
+    A candidate that loses the fuzzy check keeps the earlier (already-blocked) candidate,
+    matching the prior cross-source tie-break; _more_complete is only consulted for exact
+    hash collisions (_exact_dedup), unchanged.
     """
 
     def __init__(self, seen_hashes: set[str]) -> None:
@@ -184,15 +207,15 @@ class RunDeduper:
 
     def add_source_batch(self, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         stage1 = _exact_dedup(candidates, self._seen)
-        intra = _fuzzy_dedup(stage1)  # preserve existing within-batch more-complete behavior
 
         kept: list[dict[str, Any]] = []
-        for cand in intra:
+        for cand in stage1:
             key = _company_block_key(cand.get("company", ""))
             block = self._blocks.setdefault(key, [])
             if any(_is_fuzzy_dup(cand, other) for other in block):
-                continue  # cross-source (vs earlier sources this run) fuzzy duplicate -> drop
+                continue  # fuzzy duplicate of an earlier candidate (this batch or a prior source)
             kept.append(cand)
-            block.append(cand)
+            if len(block) < _BLOCK_CAP:
+                block.append(cand)
             self._seen.add(cand["dedup_hash"])
         return kept

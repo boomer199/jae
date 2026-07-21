@@ -12,19 +12,28 @@ from typing import Any
 from jae.scraping.html import extract_og_description
 from jae.scraping.http import get_text as get_text
 
-__all__ = ["enrich_job_dict", "get_text"]
+__all__ = ["enrich_job_dict", "get_text", "needs_enrichment"]
 
 _THIN_DESC_LEN = 50
+
+
+def needs_enrichment(candidate: dict[str, Any]) -> bool:
+    """True if *candidate*'s description is thin enough (and it has an apply_url to fetch)
+    that enrich_job_dict would attempt a network fetch for it. Exposed so callers (the
+    runner's per-source _ENRICH_CAP) can pick which candidates to spend network calls on
+    without duplicating this threshold check."""
+    description = (candidate.get("description") or "").strip()
+    apply_url = candidate.get("apply_url") or ""
+    return len(description) < _THIN_DESC_LEN and bool(apply_url)
 
 
 def enrich_job_dict(
     candidate: dict[str, Any], *, fetch_html: Callable[..., str | None] | None = None
 ) -> dict[str, Any]:
-    description = (candidate.get("description") or "").strip()
-    apply_url = candidate.get("apply_url") or ""
-    if len(description) >= _THIN_DESC_LEN or not apply_url:
+    if not needs_enrichment(candidate):
         return candidate
 
+    apply_url = candidate.get("apply_url") or ""
     fetcher = fetch_html if fetch_html is not None else get_text
     try:
         page_html = fetcher(apply_url, timeout=10.0)

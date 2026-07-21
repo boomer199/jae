@@ -22,6 +22,14 @@ that already completed. The Phase 3 deterministic scoring pass at the end is fre
 paid call) and best-effort: it never fails the run, matching the Phase 2 lesson that a
 downstream step's failure shouldn't lose an otherwise-successful import.
 
+Per-source process-phase cost is bounded so a single big single-company source (1000+ Workday/
+Greenhouse postings) can't stall the run's tail: RawJob staging is one bulk_insert_mappings
+call instead of one db.session.add() per item; RunDeduper's fuzzy pass caps how many reps of a
+company block it compares each new candidate against (dedup._BLOCK_CAP — see dedup.py) instead
+of scanning the whole, unboundedly-growing block; and enrichment only spends a network fetch on
+the first _ENRICH_CAP description-less unique candidates per source (_split_for_enrichment) —
+the rest persist with whatever description they already have.
+
 Stale-job delisting: a source that stops returning a job it used to should make that job drop
 out of the inbox (Job.is_active -> False) without a partial/stuck run ever wrongly delisting
 everything. Two run-level accumulators, threaded through _process_fetched and built up as
@@ -47,7 +55,7 @@ from jae.extensions import db
 from jae.scraping import registry
 from jae.scraping.base import DEFAULT_MAX_ITEMS, FetchOptions, RawJobData
 from jae.scraping.dedup import RunDeduper
-from jae.scraping.enrich import enrich_job_dict
+from jae.scraping.enrich import enrich_job_dict, needs_enrichment
 from jae.scraping.normalize import keep, to_candidate
 
 get_adapter = registry.get
@@ -60,6 +68,15 @@ _ENRICH_WORKERS = 8
 # them out so 500+ sources don't serialize on network latency. Bounded to stay a polite
 # fan-out rather than a thundering herd against ATSes we don't control.
 _FETCH_WORKERS = 12
+
+# A single source can return hundreds of description-less unique jobs (Workday withholds
+# descriptions from its list API; aggregators like Simplify often do too). Enriching every
+# one of them serially fetches an apply page per job — on a 1000+-job source that stalls the
+# run even with _ENRICH_WORKERS fan-out. Cap how many description-less jobs one source's
+# _process_fetched will spend a network call enriching per run; the rest persist with
+# whatever description they already have (possibly empty) and can pick up an og:description
+# on a later run once this source's most-recent postings are already enriched.
+_ENRICH_CAP = 60
 
 # SQLite (and other backends) cap how many bound parameters a single statement can carry
 # (SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 32766) — comfortably above one source's own
@@ -251,6 +268,23 @@ def _score_new_jobs(user_id: int) -> None:
         )
 
 
+def _split_for_enrichment(
+    unique: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split *unique* into (to_enrich, passthrough): the first _ENRICH_CAP candidates that
+    actually need a network fetch (see enrich.needs_enrichment) go to to_enrich; everything
+    else -- candidates with a real description already, and description-less candidates past
+    the cap -- goes to passthrough untouched."""
+    to_enrich: list[dict[str, Any]] = []
+    passthrough: list[dict[str, Any]] = []
+    for cand in unique:
+        if len(to_enrich) < _ENRICH_CAP and needs_enrichment(cand):
+            to_enrich.append(cand)
+        else:
+            passthrough.append(cand)
+    return to_enrich, passthrough
+
+
 def _process_fetched(
     run: ImportRun,
     source: JobSource,
@@ -299,15 +333,20 @@ def _process_fetched(
         succeeded_source_ids.add(source.id)
         seen_hashes_this_run.update(candidate_hashes)
 
-        for item in raw_items:
-            db.session.add(
-                RawJob(
-                    import_run_id=run.id,
-                    source_key=item.source_key,
-                    payload=dataclasses.asdict(item),
-                    processed=True,
-                )
-            )
+        # One bulk insert instead of one db.session.add() per item: a 1000+-job source used to
+        # mean 1000+ individual ORM inserts here just to stage the raw payloads.
+        db.session.bulk_insert_mappings(
+            RawJob,
+            [
+                {
+                    "import_run_id": run.id,
+                    "source_key": item.source_key,
+                    "payload": dataclasses.asdict(item),
+                    "processed": True,
+                }
+                for item in raw_items
+            ],
+        )
 
         unique = deduper.add_source_batch(candidates)
 
@@ -322,12 +361,15 @@ def _process_fetched(
                 Job.user_id == user_id, Job.dedup_hash.in_(hash_chunk)
             ).update({"last_seen_at": run_started_at, "is_active": True}, synchronize_session=False)
 
-        # Enrich concurrently (network-only), then persist serially on this thread.
-        if unique:
-            with ThreadPoolExecutor(max_workers=min(_ENRICH_WORKERS, len(unique))) as pool:
-                enriched_all = list(pool.map(enrich_job_dict, unique))
+        # Enrich concurrently (network-only), then persist serially on this thread. Only the
+        # first _ENRICH_CAP description-less candidates get a network fetch (see _ENRICH_CAP);
+        # the rest pass through unchanged so a big description-less source can't stall the run.
+        to_enrich, passthrough = _split_for_enrichment(unique)
+        if to_enrich:
+            with ThreadPoolExecutor(max_workers=min(_ENRICH_WORKERS, len(to_enrich))) as pool:
+                enriched_all = list(pool.map(enrich_job_dict, to_enrich)) + passthrough
         else:
-            enriched_all = []
+            enriched_all = passthrough
         for enriched in enriched_all:
             db.session.add(
                 Job(

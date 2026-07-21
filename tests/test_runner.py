@@ -585,6 +585,106 @@ def test_job_not_delisted_when_owning_source_errors_this_run(app: Flask, monkeyp
         assert refreshed.is_active is True
 
 
+def test_raw_job_staging_records_all_fetched_items(app: Flask, monkeypatch: Any) -> None:
+    """RawJob staging is now one bulk_insert_mappings call (see runner._process_fetched)
+    instead of one db.session.add() per item; it must still record every fetched item,
+    including ones that later get deduped away -- RawJob staging happens before dedup."""
+    from jae.core.models import JobSource, RawJob, User
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    n = 40
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            return [
+                RawJobData(
+                    company="BulkCo",
+                    title=f"Role {i}",
+                    location="Remote",
+                    apply_url=f"https://bulkco/{i}",
+                    source_key="greenhouse",
+                    description="x" * 200,
+                )
+                for i in range(n)
+            ]
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+
+    with app.app_context():
+        u = User(email="bulk@example.com", password_hash="x", display_name="Bulk")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="bulkco", source_type="greenhouse", config={}))
+        db.session.commit()
+
+        run_id = runner.run_discovery(u.id)
+
+        rows = db.session.query(RawJob).filter_by(import_run_id=run_id).all()
+        assert len(rows) == n
+        assert all(r.processed is True for r in rows)
+        assert {r.payload["title"] for r in rows} == {f"Role {i}" for i in range(n)}
+
+
+def test_enrichment_is_capped_per_source(app: Flask, monkeypatch: Any) -> None:
+    """A source returning far more than _ENRICH_CAP description-less unique jobs only spends
+    a network fetch (the enrich seam) on the first _ENRICH_CAP of them -- the rest still
+    persist (with their existing, empty description) so a big description-less source (e.g.
+    Workday, which withholds descriptions from its list API) can't stall the run."""
+    from jae.core.models import Job, JobSource, User
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    n = runner._ENRICH_CAP + 40
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "workday"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            return [
+                RawJobData(
+                    company="CapCo",
+                    title=f"Role {i}",
+                    location="Remote",
+                    apply_url=f"https://capco/{i}",
+                    source_key="workday",
+                    description="",  # description-less, like Workday's list API
+                )
+                for i in range(n)
+            ]
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    call_count = {"n": 0}
+
+    def counting_enrich(candidate: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        call_count["n"] += 1
+        return candidate
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+    monkeypatch.setattr(runner, "enrich_job_dict", counting_enrich)
+
+    with app.app_context():
+        u = User(email="cap@example.com", password_hash="x", display_name="Cap")
+        db.session.add(u)
+        db.session.flush()
+        db.session.add(JobSource(key="capco", source_type="workday", config={}))
+        db.session.commit()
+
+        runner.run_discovery(u.id)
+
+        assert call_count["n"] == runner._ENRICH_CAP
+        jobs = db.session.query(Job).filter_by(user_id=u.id).all()
+        assert len(jobs) == n  # every distinct role still persisted, just not all enriched
+
+
 def test_job_still_returned_by_another_source_stays_active(app: Flask, monkeypatch: Any) -> None:
     """A job stops being returned by its owning source but an unrelated, successfully-fetched
     source returns the identical (company, title, location) this run: the job's dedup_hash
