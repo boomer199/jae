@@ -4,6 +4,7 @@ tag add/remove, and notes; all ownership-checked (`_owned_or_404`) like sources.
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+import structlog
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
@@ -21,10 +22,13 @@ from jae.api.schemas.settings import TagSchema
 from jae.core.models import Application, ApplicationTag, Job, Note, Stage, StageTransition, Tag
 from jae.core.security import current_user_id
 from jae.extensions import db
+from jae.followups.rules import apply_rules_on_stage_entry
 
 blp = Blueprint(
     "Applications", __name__, url_prefix="/api/applications", description="Pipeline applications"
 )
+
+_logger = structlog.get_logger("jae.followups")
 
 
 class _OwnedRow(Protocol):
@@ -144,6 +148,17 @@ class ApplicationStage(MethodView):
             )
         )
         db.session.commit()
+
+        try:
+            apply_rules_on_stage_entry(application, stage.id)
+        except Exception:
+            db.session.rollback()
+            _logger.exception(
+                "follow-up rule engine failed on stage entry",
+                application_id=application.id,
+                stage_id=stage.id,
+            )
+
         return _detail(application)
 
 
