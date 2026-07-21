@@ -4,12 +4,13 @@ Dispatches on `source.config["company"]` to a per-company `_fetch_<company>` fun
 Amazon/Google are verified live; Microsoft/Apple/Tesla/Meta are best-effort (yield [] on failure).
 """
 
+import json
 import re
 from typing import Any
 from urllib.parse import urlencode
 
 from jae.scraping.base import FetchOptions, RawJobData, SourceAdapter
-from jae.scraping.dates import parse_iso
+from jae.scraping.dates import parse_epoch_ms, parse_iso
 from jae.scraping.http import get_json, get_text, session
 from jae.scraping.registry import register
 
@@ -85,59 +86,113 @@ def _fetch_amazon(source: Any, opts: FetchOptions) -> list[RawJobData]:
 
 
 # ── Google ───────────────────────────────────────────────────────────────────
-# The careers results page is server-rendered; each posting is an anchor
-# href="jobs/results/{id}-{slug}?..." aria-label="Learn more about {TITLE}". The v3
-# JSON API was retired. Location isn't in the card markup, so it's left blank.
+# The careers results page is a client-rendered SPA (the old v3 JSON API is retired
+# and the aria-label anchor markup this adapter used to regex over is populated by
+# JS a bare `requests` fetch never runs). But Google server-embeds the initial search
+# payload for that SPA as `AF_initDataCallback({key: 'ds:N', ...})` script blocks; the
+# block whose `data[0]` is a list of job tuples carries id/title/apply-signin-url/
+# locations/an updated-timestamp per posting. The chunk key isn't stable (it shifts
+# with page composition), so `_google_find_jobs_chunk` scans every chunk and picks the
+# one that looks job-shaped rather than hardcoding e.g. 'ds:1'.
 _GOOGLE_BASE = "https://www.google.com/about/careers/applications"
 _GOOGLE_URL = _GOOGLE_BASE + "/jobs/results"
+_GOOGLE_QUERIES = ("software engineer intern", "software engineer")
 _GOOGLE_MAX_PAGES = 10
-_GOOGLE_ANCHOR_RE = re.compile(
-    r'href="(jobs/results/\d+-[^"?]+)\?[^"]*"\s+aria-label="Learn more about ([^"]+)"'
+_GOOGLE_CHUNK_RE = re.compile(
+    r"AF_initDataCallback\(\{key: '[^']*', hash: '[^']*', data:(\[.*?\]), sideChannel: \{\}\}\);",
+    re.DOTALL,
 )
+
+
+def _google_find_jobs_chunk(html: str) -> list[Any] | None:
+    for raw in _GOOGLE_CHUNK_RE.findall(html):
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        jobs = data[0] if isinstance(data, list) and data else None
+        if (
+            isinstance(jobs, list)
+            and jobs
+            and isinstance(jobs[0], list)
+            and len(jobs[0]) > 14
+            and isinstance(jobs[0][1], str)
+        ):
+            return jobs
+    return None
+
+
+def _google_job_from_entry(entry: list[Any]) -> RawJobData | None:
+    if len(entry) <= 14:
+        return None
+    job_id = str(entry[0] or "").strip()
+    title = str(entry[1] or "").strip()
+    apply_url = entry[2] if isinstance(entry[2], str) else ""
+    if not job_id or not title or not apply_url.startswith("http"):
+        return None
+
+    names = [
+        loc[0]
+        for loc in (entry[9] if isinstance(entry[9], list) else [])
+        if isinstance(loc, list) and loc and isinstance(loc[0], str)
+    ]
+    location = names[0] + (f" +{len(names) - 1} more" if len(names) > 1 else "") if names else ""
+
+    posted_date = None
+    ts = entry[14]
+    if isinstance(ts, list) and ts and isinstance(ts[0], (int, float)):
+        posted_date = parse_epoch_ms(ts[0] * 1000)
+
+    return RawJobData(
+        company=_COMPANY_NAMES["google"],
+        title=title,
+        location=location,
+        apply_url=apply_url,
+        source_key="direct",
+        source_job_id=job_id,
+        posted_date=posted_date,
+    )
 
 
 def _fetch_google(source: Any, opts: FetchOptions) -> list[RawJobData]:
     out: list[RawJobData] = []
-    seen_paths: set[str] = set()
+    seen_ids: set[str] = set()
 
     try:
-        for page in range(1, _GOOGLE_MAX_PAGES + 1):
+        for query in _GOOGLE_QUERIES:
             if len(out) >= opts.max_items:
                 break
-            url = f"{_GOOGLE_URL}?{urlencode({'q': 'intern', 'page': page})}"
-            html = get_text(url, timeout=opts.timeout)
-            if not html:
-                break
-
-            matches = _GOOGLE_ANCHOR_RE.findall(html)
-            if not matches:
-                break
-
-            new_on_page = 0
-            for path, title in matches:
-                if path in seen_paths:
-                    continue
-                seen_paths.add(path)
-                new_on_page += 1
-                out.append(
-                    RawJobData(
-                        company=_COMPANY_NAMES["google"],
-                        title=title.strip(),
-                        location="",
-                        apply_url=f"{_GOOGLE_BASE}/{path}",
-                        source_key="direct",
-                        source_job_id=path,
-                        posted_date=None,
-                    )
-                )
+            for page in range(1, _GOOGLE_MAX_PAGES + 1):
                 if len(out) >= opts.max_items:
                     break
+                url = f"{_GOOGLE_URL}?{urlencode({'q': query, 'page': page})}"
+                html = get_text(url, timeout=opts.timeout)
+                if not html:
+                    break
 
-            # Real pagination is driven by a `page` query param on the live site;
-            # the fixture-backed test only exercises a single static get_text
-            # response, so a page with no new postings ends the loop either way.
-            if new_on_page == 0:
-                break
+                jobs_chunk = _google_find_jobs_chunk(html)
+                if not jobs_chunk:
+                    break
+
+                new_on_page = 0
+                for entry in jobs_chunk:
+                    if not isinstance(entry, list):
+                        continue
+                    job = _google_job_from_entry(entry)
+                    if job is None or job.source_job_id in seen_ids:
+                        continue
+                    seen_ids.add(job.source_job_id)
+                    new_on_page += 1
+                    out.append(job)
+                    if len(out) >= opts.max_items:
+                        break
+
+                # A page with no *new* postings ends this query's pagination — either
+                # the live site ran out of results, or (as in the fixture-backed test,
+                # which only stubs a single static get_text response) the same page
+                # keeps coming back.
+                if new_on_page == 0:
+                    break
     except Exception:
         import structlog
 
