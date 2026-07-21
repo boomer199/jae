@@ -1490,7 +1490,7 @@
     "ats": "greenhouse"
   },
   {
-    "name": "Fussball Club Cincinnati LLC (“FC Cincinnati”)",
+    "name": "Fussball Club Cincinnati LLC (\u201cFC Cincinnati\u201d)",
     "slug": "fccincinnati",
     "ats": "greenhouse"
   },
@@ -2563,5 +2563,70 @@
     "name": "Sportradar",
     "slug": "sportradar",
     "ats": "smartrecruiters"
+  },
+  {
+    "name": "Optiver",
+    "slug": "optiver",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Optiver",
+    "slug": "optiverprivate",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Jump Trading",
+    "slug": "jumptrading",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Flow Traders",
+    "slug": "flowtraders",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Squarepoint Capital",
+    "slug": "squarepointcapital",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Tower Research Capital",
+    "slug": "towerresearchcapital",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Old Mission Capital",
+    "slug": "oldmissioncapital",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Marshall Wace",
+    "slug": "marshallwace",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "BCG",
+    "slug": "bcg",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Chicago Trading Company",
+    "slug": "chicagotrading",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "AQR Capital Management",
+    "slug": "aqr",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "PDT Partners",
+    "slug": "pdtpartners",
+    "ats": "greenhouse"
+  },
+  {
+    "name": "Netflix",
+    "slug": "netflix",
+    "ats": "lever"
   }
 ]
