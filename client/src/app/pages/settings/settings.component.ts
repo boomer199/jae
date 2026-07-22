@@ -18,6 +18,7 @@ const SECTIONS: SettingsSection[] = [
   { label: 'Role types', path: 'role-types' },
   { label: 'Stages & tags', path: 'stages-tags' },
   { label: 'Scoring', path: 'scoring' },
+  { label: 'Follow-up rules', path: 'followup-rules' },
 ];
 
 @Component({
