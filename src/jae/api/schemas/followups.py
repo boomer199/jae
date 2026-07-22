@@ -25,3 +25,42 @@ class FollowUpRulePatchSchema(Schema):
     kind = fields.String(validate=validate.OneOf(KIND_CHOICES))
     role_type_id = fields.Integer(allow_none=True)
     is_active = fields.Boolean()
+
+
+class FollowUpApplicationSummarySchema(Schema):
+    company = fields.String(dump_only=True)
+    title = fields.String(dump_only=True)
+
+
+class FollowUpSchema(Schema):
+    id = fields.Integer(dump_only=True)
+    application_id = fields.Integer(dump_only=True)
+    kind = fields.String(dump_only=True)
+    title = fields.String(dump_only=True)
+    due_at = fields.DateTime(dump_only=True)
+    status = fields.String(dump_only=True)
+    draft_subject = fields.String(dump_only=True)
+    draft_body = fields.String(dump_only=True)
+    drafted_at = fields.DateTime(dump_only=True, allow_none=True)
+    application = fields.Nested(FollowUpApplicationSummarySchema, dump_only=True)
+
+
+class FollowUpCreateSchema(Schema):
+    title = fields.String(required=True, validate=validate.Length(min=1))
+    due_at = fields.DateTime(required=True)
+    kind = fields.String(required=True, validate=validate.OneOf(KIND_CHOICES))
+
+
+class FollowUpPatchSchema(Schema):
+    title = fields.String(validate=validate.Length(min=1))
+    due_at = fields.DateTime()
+    status = fields.String(validate=validate.OneOf(STATUS_CHOICES))
+    draft_subject = fields.String()
+    draft_body = fields.String()
+
+
+class FollowUpsQuerySchema(Schema):
+    status = fields.String(
+        load_default="pending", validate=validate.OneOf([*STATUS_CHOICES, "all"])
+    )
+    due = fields.Boolean(load_default=False)

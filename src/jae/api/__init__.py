@@ -57,3 +57,7 @@ def register_blueprints(api: Api) -> None:
     from jae.api.followup_rules import blp as followup_rules_blp
 
     api.register_blueprint(followup_rules_blp)
+
+    from jae.api.followups import blp as followups_blp
+
+    api.register_blueprint(followups_blp)
