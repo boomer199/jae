@@ -1,5 +1,5 @@
-"""Marshmallow schemas for the Phase 4b follow-up API: rule CRUD (FollowUpRule) and follow-up
-list/manual-add/edit (FollowUp)."""
+"""Marshmallow schemas for the Phase 4b follow-up API: rule CRUD (FollowUpRule), follow-up
+list/manual-add/edit (FollowUp), and gated AI-drafting estimate/run/progress."""
 
 from marshmallow import Schema, fields, validate
 
@@ -64,3 +64,35 @@ class FollowUpsQuerySchema(Schema):
         load_default="pending", validate=validate.OneOf([*STATUS_CHOICES, "all"])
     )
     due = fields.Boolean(load_default=False)
+
+
+class DraftEstimateSchema(Schema):
+    eligible = fields.Integer()
+    capped = fields.Integer()
+    model = fields.String()
+    est_cost_usd = fields.Float()
+
+
+class DraftRunRequestSchema(Schema):
+    """Body for POST /followups/draft/run. `expected_count` is the confirmed follow-up count
+    the user saw in the cost-confirm dialog (the estimate's `capped`); when given, the run is
+    clamped to at most this many follow-ups so a growing eligible set between estimate and run
+    can never silently draft more than the user confirmed."""
+
+    expected_count = fields.Integer(
+        load_default=None, allow_none=True, validate=validate.Range(min=0)
+    )
+
+
+class DraftRunTokenSchema(Schema):
+    token = fields.String()
+
+
+class DraftRunProgressSchema(Schema):
+    status = fields.String()
+    done = fields.Integer()
+    total = fields.Integer()
+    stage = fields.String()
+    drafted = fields.Integer(allow_none=True)
+    eligible = fields.Integer(allow_none=True)
+    capped = fields.Integer(allow_none=True)
