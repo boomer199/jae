@@ -3,14 +3,17 @@
  * stage-transition history. Route: /applications/:id. */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { firstValueFrom, forkJoin } from 'rxjs';
 import { ApplicationsService } from '../../api/services/applications.service';
 import { StagesService } from '../../api/services/stages.service';
 import { TagsService } from '../../api/services/tags.service';
+import { FollowUpsService } from '../../api/services/follow-ups.service';
 import { ApplicationDetail } from '../../api/models/application-detail';
 import { ApplicationTransition } from '../../api/models/application-transition';
 import { PipelineStage } from '../../api/models/pipeline-stage';
 import { Tag } from '../../api/models/tag';
+import { FollowUp } from '../../api/models/follow-up';
+import { FollowUpCreate } from '../../api/models/follow-up-create';
 import { TagComponent } from '../../ui/tag/tag.component';
 import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
 import { ButtonComponent } from '../../ui/button/button.component';
@@ -18,6 +21,10 @@ import { TextAreaComponent } from '../../ui/text-area/text-area.component';
 import { TextFieldComponent } from '../../ui/text-field/text-field.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+
+type Kind = Exclude<FollowUpCreate['kind'], undefined>;
+
+const KIND_OPTIONS: Kind[] = ['nudge', 'thank_you', 'check_in', 'custom'];
 
 @Component({
   selector: 'jae-application-detail',
@@ -38,6 +45,7 @@ export class ApplicationDetailComponent {
   private readonly applicationsApi = inject(ApplicationsService);
   private readonly stagesApi = inject(StagesService);
   private readonly tagsApi = inject(TagsService);
+  private readonly followUpsApi = inject(FollowUpsService);
   private readonly route = inject(ActivatedRoute);
 
   readonly application = signal<ApplicationDetail | null>(null);
@@ -51,6 +59,14 @@ export class ApplicationDetailComponent {
   readonly newTagName = signal('');
   readonly addingTag = signal(false);
 
+  readonly kindOptions = KIND_OPTIONS;
+  readonly followUps = signal<FollowUp[]>([]);
+  readonly loadingFollowUps = signal(true);
+  readonly newFollowUpTitle = signal('');
+  readonly newFollowUpDueAt = signal('');
+  readonly newFollowUpKind = signal<Kind>('nudge');
+  readonly addingFollowUp = signal(false);
+
   /** Transition history, newest first (the API returns them oldest-first, storage order). */
   readonly historyDesc = computed<ApplicationTransition[]>(() =>
     [...(this.application()?.transitions ?? [])].reverse(),
@@ -62,13 +78,17 @@ export class ApplicationDetailComponent {
     return this.allTags().filter((t) => !applied.has(t.id));
   });
 
+  private applicationId = 0;
+
   constructor() {
     const id = Number(this.route.snapshot.paramMap.get('id'));
     if (!id) {
       this.loading.set(false);
+      this.loadingFollowUps.set(false);
       this.notFound.set(true);
       return;
     }
+    this.applicationId = id;
     forkJoin({
       application: this.applicationsApi.getApplication({ application_id: id }),
       stages: this.stagesApi.listPipelineStages(),
@@ -82,8 +102,18 @@ export class ApplicationDetailComponent {
       },
       error: () => {
         this.loading.set(false);
+        this.loadingFollowUps.set(false);
         this.notFound.set(true);
       },
+    });
+    // The follow-ups endpoint isn't scoped by application_id (spec §7: filter client-side), so
+    // this loads independently of the forkJoin above rather than blocking the main page render.
+    this.followUpsApi.listFollowUps({ status: 'all' }).subscribe({
+      next: (list) => {
+        this.followUps.set(list.filter((f) => f.application_id === id));
+        this.loadingFollowUps.set(false);
+      },
+      error: () => this.loadingFollowUps.set(false),
     });
   }
 
@@ -158,5 +188,52 @@ export class ApplicationDetailComponent {
       },
       error: () => this.addingTag.set(false),
     });
+  }
+
+  onFollowUpSubjectInput(followUp: FollowUp, value: string): void {
+    this.followUps.update((list) => list.map((f) => (f.id === followUp.id ? { ...f, draft_subject: value } : f)));
+  }
+
+  onFollowUpBodyInput(followUp: FollowUp, value: string): void {
+    this.followUps.update((list) => list.map((f) => (f.id === followUp.id ? { ...f, draft_body: value } : f)));
+  }
+
+  async addFollowUp(): Promise<void> {
+    const title = this.newFollowUpTitle().trim();
+    const dueAtRaw = this.newFollowUpDueAt();
+    if (!this.applicationId || !title || !dueAtRaw) return;
+    this.addingFollowUp.set(true);
+    try {
+      const created = await firstValueFrom(
+        this.followUpsApi.createFollowUp({
+          application_id: this.applicationId,
+          body: { title, due_at: new Date(dueAtRaw).toISOString(), kind: this.newFollowUpKind() },
+        }),
+      );
+      this.followUps.update((list) => [...list, created]);
+      this.newFollowUpTitle.set('');
+      this.newFollowUpDueAt.set('');
+    } finally {
+      this.addingFollowUp.set(false);
+    }
+  }
+
+  async markFollowUpDone(followUp: FollowUp): Promise<void> {
+    await this.patchFollowUpStatus(followUp, 'done');
+  }
+
+  async dismissFollowUp(followUp: FollowUp): Promise<void> {
+    await this.patchFollowUpStatus(followUp, 'dismissed');
+  }
+
+  private async patchFollowUpStatus(followUp: FollowUp, status: 'done' | 'dismissed'): Promise<void> {
+    if (followUp.id == null) return;
+    const updated = await firstValueFrom(
+      this.followUpsApi.updateFollowUp({
+        followup_id: followUp.id,
+        body: { status, draft_subject: followUp.draft_subject ?? '', draft_body: followUp.draft_body ?? '' },
+      }),
+    );
+    this.followUps.update((list) => list.filter((f) => f.id !== updated.id));
   }
 }

@@ -18,11 +18,13 @@ import { WritingSamplesSectionComponent } from './pages/settings/sections/writin
 import { RoleTypesSectionComponent } from './pages/settings/sections/role-types.component';
 import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tags.component';
 import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-settings.component';
+import { FollowUpRulesSectionComponent } from './pages/settings/sections/followup-rules.component';
 import { SourcesComponent } from './pages/sources/sources.component';
 import { InboxComponent } from './pages/inbox.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
 import { PipelineComponent } from './pages/pipeline/pipeline.component';
 import { ApplicationDetailComponent } from './pages/application-detail/application-detail.component';
+import { FollowUpsComponent } from './pages/followups/followups.component';
 import { authGuard } from './auth/auth.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
@@ -46,7 +48,7 @@ export const routes: Routes = [
       { path: 'sources', component: SourcesComponent },
       { path: 'pipeline', component: PipelineComponent },
       { path: 'applications/:id', component: ApplicationDetailComponent },
-      { path: 'follow-ups', ...placeholder('Follow-ups', 'Phase 4', 'Rule-seeded and manual follow-ups, batch drafting.') },
+      { path: 'follow-ups', component: FollowUpsComponent },
       { path: 'materials', ...placeholder('Materials', 'Phase 7', 'Tailored resumes, cover letters, and Q&A drafts.') },
       { path: 'network', ...placeholder('Network', 'Phase 8', 'Your imported connections, matched to companies.') },
       { path: 'insights', ...placeholder('Insights', 'Phase 9', 'Feedback themes, calibration, and funnel stats.') },
@@ -62,6 +64,7 @@ export const routes: Routes = [
           { path: 'role-types', component: RoleTypesSectionComponent },
           { path: 'stages-tags', component: StagesTagsSectionComponent },
           { path: 'scoring', component: ScoringSettingsComponent },
+          { path: 'followup-rules', component: FollowUpRulesSectionComponent },
         ],
       },
     ],

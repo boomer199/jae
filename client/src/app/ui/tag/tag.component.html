@@ -1,1 +1,14 @@
 <ng-content />
+@if (removable()) {
+  <button
+    type="button"
+    (click)="onRemove($event)"
+    [attr.aria-label]="removeLabel()"
+    class="ml-0 inline-flex w-0 items-center justify-center overflow-hidden rounded-control text-xs leading-none
+           text-muted opacity-0 transition-all duration-150 ease-out hover:text-ink motion-reduce:transition-none
+           group-hover:ml-1 group-hover:w-3 group-hover:opacity-100
+           focus:ml-1 focus:w-3 focus:opacity-100 focus:outline-2 focus:outline-accent"
+  >
+    ×
+  </button>
+}

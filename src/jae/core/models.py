@@ -1,8 +1,9 @@
 """SQLAlchemy ORM models — the user-scoped 7-table Phase 1 schema (user, settings, profile,
 writing samples, role types, pipeline stages, tags), the Phase 2 discovery schema
 (job sources, import runs, raw jobs, jobs), the Phase 3 scoring schema
-(scoring profiles, dimensions, spend log), and the Phase 4a pipeline schema
-(application, stage transition, application tag, note)."""
+(scoring profiles, dimensions, spend log), the Phase 4a pipeline schema
+(application, stage transition, application tag, note), and the Phase 4b follow-up schema
+(follow-up rules, follow-ups)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -13,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -293,4 +295,42 @@ class Note(db.Model):  # type: ignore[name-defined, misc]
     id: Mapped[int] = mapped_column(primary_key=True)
     application_id: Mapped[int] = mapped_column(ForeignKey("application.id"), index=True)
     body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class FollowUpRule(db.Model):  # type: ignore[name-defined, misc]
+    """A user's rule for auto-creating a FollowUp when an Application enters trigger_stage_id
+    (role_type_id NULL = all roles); lazily seeded via followups.rules."""
+
+    __tablename__ = "follow_up_rule"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    trigger_stage_id: Mapped[int] = mapped_column(ForeignKey("stage.id"))
+    delay_days: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(32))
+    role_type_id: Mapped[int | None] = mapped_column(ForeignKey("role_type.id"), default=None)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class FollowUp(db.Model):  # type: ignore[name-defined, misc]
+    """A due/pending/done/dismissed follow-up action on an Application; rule_id is NULL for
+    manually-added follow-ups. draft_subject/draft_body are filled in by Phase 4b's later
+    AI-drafting run, never auto-sent."""
+
+    __tablename__ = "follow_up"
+    __table_args__ = (Index("ix_follow_up_user_status_due", "user_id", "status", "due_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("application.id"), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("follow_up_rule.id"), default=None)
+    kind: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(255))
+    due_at: Mapped[datetime] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    draft_subject: Mapped[str] = mapped_column(String(255), default="")
+    draft_body: Mapped[str] = mapped_column(Text, default="")
+    drafted_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)

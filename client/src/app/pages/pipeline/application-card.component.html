@@ -6,13 +6,66 @@
 >
 <p class="mt-0.5 truncate text-xs text-muted">{{ application().job?.title }}</p>
 
-@if ((application().tags ?? []).length > 0) {
-  <div class="mt-2 flex flex-wrap gap-1.5">
-    @for (tag of application().tags; track tag.id) {
-      <jae-tag>{{ tag.name }}</jae-tag>
+<div class="mt-2 flex flex-wrap items-center gap-1.5" (mousedown)="$event.stopPropagation()">
+  @for (tag of application().tags; track tag.id) {
+    <jae-tag [removable]="true" [removeLabel]="'Remove tag ' + tag.name" (remove)="removeTag(tag.id)">{{ tag.name }}</jae-tag>
+  }
+
+  <div class="relative">
+    <button
+      type="button"
+      aria-label="Add tag"
+      class="flex h-5 w-5 items-center justify-center rounded-control border border-line text-xs
+             leading-none text-muted hover:bg-raised hover:text-ink focus:outline-2 focus:outline-accent"
+      (click)="togglePicker($event)"
+    >
+      +
+    </button>
+
+    @if (pickerOpen()) {
+      <div class="absolute left-0 top-full z-10 mt-1 w-48 rounded-control border border-line bg-surface p-2 shadow-lg">
+        @if (addableTags().length > 0) {
+          <ul class="flex max-h-32 flex-col gap-0.5 overflow-y-auto">
+            @for (tag of addableTags(); track tag.id) {
+              <li>
+                <button
+                  type="button"
+                  class="block w-full rounded-control px-2 py-1 text-left text-xs text-ink hover:bg-raised"
+                  (click)="selectTag(tag.id, $event)"
+                >
+                  {{ tag.name }}
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="px-2 py-1 text-xs text-muted">No more tags</p>
+        }
+
+        <div class="mt-1.5 flex items-center gap-1 border-t border-line pt-1.5">
+          <input
+            type="text"
+            placeholder="New tag"
+            aria-label="New tag name"
+            class="w-full min-w-0 rounded-control border border-line bg-bg px-2 py-1 text-xs text-ink
+                   focus:outline-2 focus:outline-accent"
+            [value]="newTagName()"
+            (input)="newTagName.set($any($event.target).value)"
+          />
+          <button
+            type="button"
+            class="rounded-control px-1.5 py-1 text-xs font-semibold text-accent-text hover:bg-raised
+                   disabled:opacity-50"
+            [disabled]="!newTagName().trim()"
+            (click)="submitNewTag($event)"
+          >
+            Add
+          </button>
+        </div>
+      </div>
     }
   </div>
-}
+</div>
 
 <div class="mt-2.5 flex items-center justify-between gap-2">
   <span class="font-mono text-[11px] text-muted">{{ application().days_in_stage ?? 0 }}d in stage</span>

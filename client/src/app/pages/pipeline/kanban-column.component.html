@@ -22,7 +22,11 @@
         [cdkDragData]="application"
         [application]="application"
         [stages]="stages()"
+        [allTags]="allTags()"
         (moveRequested)="moveRequested.emit({ application: application, stageId: $event })"
+        (addTagRequested)="addTagRequested.emit($event)"
+        (createTagRequested)="createTagRequested.emit($event)"
+        (removeTagRequested)="removeTagRequested.emit($event)"
       />
     } @empty {
       <p class="px-1 py-2 text-xs text-muted">No applications</p>
