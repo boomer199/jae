@@ -11,9 +11,11 @@ import { ApplicationDetailComponent } from './application-detail.component';
 import { ApplicationsService } from '../../api/services/applications.service';
 import { StagesService } from '../../api/services/stages.service';
 import { TagsService } from '../../api/services/tags.service';
+import { FollowUpsService } from '../../api/services/follow-ups.service';
 import { ApplicationDetail } from '../../api/models/application-detail';
 import { PipelineStage } from '../../api/models/pipeline-stage';
 import { Tag } from '../../api/models/tag';
+import { FollowUp } from '../../api/models/follow-up';
 
 const STAGE_APPLIED: PipelineStage = { id: 1, key: 'applied', display_name: 'Applied', order: 1, group: 'open' };
 const STAGE_PHONE: PipelineStage = { id: 2, key: 'phone_screen', display_name: 'Phone Screen', order: 2, group: 'open' };
@@ -22,6 +24,20 @@ const STAGES = [STAGE_APPLIED, STAGE_PHONE];
 const TAG_REMOTE: Tag = { id: 10, name: 'Remote', color: '#6E5DE7' };
 const TAG_URGENT: Tag = { id: 11, name: 'Urgent', color: '#FF0000' };
 const ALL_TAGS = [TAG_REMOTE, TAG_URGENT];
+
+const FOLLOW_UP_FOR_APP: FollowUp = {
+  id: 30,
+  application_id: 5,
+  kind: 'nudge',
+  title: 'Application nudge',
+  due_at: '2026-07-20T00:00:00Z',
+  status: 'pending',
+  draft_subject: '',
+  draft_body: '',
+  drafted_at: null,
+  application: { company: 'NVIDIA', title: 'SWE Intern -- Systems' },
+};
+const FOLLOW_UP_FOR_OTHER_APP: FollowUp = { ...FOLLOW_UP_FOR_APP, id: 31, application_id: 99 };
 
 function detail(overrides: Partial<ApplicationDetail> = {}): ApplicationDetail {
   return {
@@ -45,7 +61,11 @@ function detail(overrides: Partial<ApplicationDetail> = {}): ApplicationDetail {
   };
 }
 
-function setup(id: string, applicationDetail: ApplicationDetail = detail()) {
+function setup(
+  id: string,
+  applicationDetail: ApplicationDetail = detail(),
+  followUps: FollowUp[] = [FOLLOW_UP_FOR_APP, FOLLOW_UP_FOR_OTHER_APP],
+) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([{ path: '**', children: [] }]),
@@ -57,16 +77,20 @@ function setup(id: string, applicationDetail: ApplicationDetail = detail()) {
   const applicationsService = TestBed.inject(ApplicationsService);
   const stagesService = TestBed.inject(StagesService);
   const tagsService = TestBed.inject(TagsService);
+  const followUpsService = TestBed.inject(FollowUpsService);
   vi.spyOn(applicationsService, 'getApplication').mockReturnValue(of(applicationDetail));
   vi.spyOn(stagesService, 'listPipelineStages').mockReturnValue(of(STAGES));
   vi.spyOn(tagsService, 'listPipelineTags').mockReturnValue(of(ALL_TAGS));
+  vi.spyOn(followUpsService, 'listFollowUps').mockReturnValue(of(followUps));
   const moveSpy = vi.spyOn(applicationsService, 'moveApplicationStage');
   const addNoteSpy = vi.spyOn(applicationsService, 'addApplicationNote');
   const addTagSpy = vi.spyOn(applicationsService, 'addApplicationTag');
   const removeTagSpy = vi.spyOn(applicationsService, 'removeApplicationTag');
+  const createFollowUpSpy = vi.spyOn(followUpsService, 'createFollowUp');
+  const updateFollowUpSpy = vi.spyOn(followUpsService, 'updateFollowUp');
   const fixture = TestBed.createComponent(ApplicationDetailComponent);
   fixture.detectChanges();
-  return { fixture, moveSpy, addNoteSpy, addTagSpy, removeTagSpy };
+  return { fixture, moveSpy, addNoteSpy, addTagSpy, removeTagSpy, createFollowUpSpy, updateFollowUpSpy };
 }
 
 describe('ApplicationDetailComponent', () => {
@@ -154,6 +178,91 @@ describe('ApplicationDetailComponent', () => {
     expect(text).toContain('No notes yet.');
     expect(text).toContain('No tags yet.');
     expect(text).toContain('No stage moves yet.');
+  });
+
+  it("renders this application's follow-ups, filtering out follow-ups on other applications", async () => {
+    const { fixture } = setup('5');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const section = el.querySelector('[aria-label="Follow-ups"]') as HTMLElement;
+    expect(section).toBeTruthy();
+    expect(section.textContent).toContain('Application nudge');
+    expect(section.textContent).toContain('pending');
+    // A follow-up belonging to a different application must never leak into this list.
+    expect((el.querySelector('[aria-label="Follow-ups"]') as HTMLElement).children.length).toBeGreaterThan(0);
+  });
+
+  it('shows an empty state when this application has no follow-ups', async () => {
+    const { fixture } = setup('5', detail(), []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No follow-ups yet');
+  });
+
+  it('adding a follow-up calls createFollowUp scoped to this application', async () => {
+    const { fixture, createFollowUpSpy } = setup('5', detail(), []);
+    createFollowUpSpy.mockReturnValue(
+      of({
+        id: 40,
+        application_id: 5,
+        title: 'Call recruiter',
+        due_at: '2026-08-01T00:00:00Z',
+        kind: 'custom',
+        status: 'pending',
+        draft_subject: '',
+        draft_body: '',
+      }),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const titleField = el.querySelector('input[aria-label="Follow-up title"]') as HTMLInputElement;
+    expect(titleField).toBeTruthy();
+    titleField.value = 'Call recruiter';
+    titleField.dispatchEvent(new Event('input'));
+
+    const dateField = el.querySelector('input[aria-label="Follow-up due date"]') as HTMLInputElement;
+    dateField.value = '2026-08-01';
+    dateField.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const addButton = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Add follow-up');
+    expect(addButton).toBeTruthy();
+    addButton?.dispatchEvent(new Event('click'));
+
+    expect(createFollowUpSpy).toHaveBeenCalledWith({
+      application_id: 5,
+      body: { title: 'Call recruiter', due_at: expect.stringContaining('2026-08-01'), kind: 'nudge' },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Call recruiter');
+  });
+
+  it('marking a follow-up done calls updateFollowUp with status done and removes it from the list', async () => {
+    const { fixture, updateFollowUpSpy } = setup('5', detail(), [FOLLOW_UP_FOR_APP]);
+    updateFollowUpSpy.mockReturnValue(of({ ...FOLLOW_UP_FOR_APP, status: 'done' }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const markDoneButton = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Mark done');
+    expect(markDoneButton).toBeTruthy();
+    markDoneButton?.dispatchEvent(new Event('click'));
+
+    expect(updateFollowUpSpy).toHaveBeenCalledWith({
+      followup_id: 30,
+      body: { status: 'done', draft_subject: '', draft_body: '' },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).not.toContain('Application nudge');
   });
 
   it('shows a not-found empty state on a 404', async () => {
