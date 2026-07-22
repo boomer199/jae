@@ -61,6 +61,32 @@ def test_run_progress_unknown_token_404(client: FlaskClient) -> None:
     assert resp.status_code == 404
 
 
+def test_run_returns_409_when_a_run_is_already_in_progress_for_the_user(
+    client: FlaskClient, app: Any
+) -> None:
+    """A scheduled batch (or another manual run) already holding the per-user guard must
+    block a manual discovery start rather than racing it -- two SQLite writers for the same
+    user at once."""
+    h = _auth(client, "collision@example.com")
+    with app.app_context():
+        from jae.core.models import User
+        from jae.extensions import db
+        from jae.scoring import background as scoring_background
+
+        user_id = db.session.query(User).filter_by(email="collision@example.com").one().id
+
+    from jae.scoring import background as scoring_background
+
+    scoring_background._RUNNING_USERS.add(user_id)
+    try:
+        with patch("jae.api.discovery.start_run") as sr:
+            resp = client.post("/api/discovery/run", headers=h)
+            assert resp.status_code == 409
+            sr.assert_not_called()
+    finally:
+        scoring_background._RUNNING_USERS.discard(user_id)
+
+
 def test_global_source_stats_are_per_user(client: FlaskClient, app: Any) -> None:
     ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")

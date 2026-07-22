@@ -17,6 +17,7 @@ dependencies = [
     "anthropic>=0.117",
     "requests>=2.34.2",
     "python-dateutil>=2.9.0.post0",
+    "apscheduler>=3.11.3",
 ]
 
 [dependency-groups]
@@ -52,7 +53,7 @@ mypy_path = "src"
 packages = ["jae"]
 
 [[tool.mypy.overrides]]
-module = ["flask_smorest.*", "flask_migrate.*", "flask_sqlalchemy.*"]
+module = ["flask_smorest.*", "flask_migrate.*", "flask_sqlalchemy.*", "apscheduler.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -15,6 +15,7 @@ from jae.api.schemas.discovery import ImportRunSchema, RunProgressSchema, RunTok
 from jae.core.models import ImportRun, ImportRunSource, JobSource
 from jae.core.security import current_user_id
 from jae.extensions import db
+from jae.scoring import background as scoring_background
 from jae.scraping.background import progress, start_run
 
 blp = Blueprint("Discovery", __name__, url_prefix="/api/discovery", description="Discovery runs")
@@ -53,7 +54,14 @@ class Run(MethodView):
     @blp.response(200, RunTokenSchema)
     @jwt_required()
     def post(self) -> dict[str, Any]:
-        token = start_run(current_app._get_current_object(), current_user_id())  # type: ignore[attr-defined]
+        user_id = current_user_id()
+        # Consult the same per-user run guard the scheduler's scheduled batch holds for its
+        # whole duration (discovery + budget-gated AI) -- without this, a manual discovery run
+        # could race a scheduled batch's own discovery phase (two SQLite writers).
+        with scoring_background._RUNNING_USERS_LOCK:
+            if user_id in scoring_background._RUNNING_USERS:
+                abort(409, message="A run is already in progress.")
+        token = start_run(current_app._get_current_object(), user_id)  # type: ignore[attr-defined]
         return {"token": token}
 
 
