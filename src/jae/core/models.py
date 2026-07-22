@@ -2,8 +2,9 @@
 writing samples, role types, pipeline stages, tags), the Phase 2 discovery schema
 (job sources, import runs, raw jobs, jobs), the Phase 3 scoring schema
 (scoring profiles, dimensions, spend log), the Phase 4a pipeline schema
-(application, stage transition, application tag, note), and the Phase 4b follow-up schema
-(follow-up rules, follow-ups)."""
+(application, stage transition, application tag, note), the Phase 4b follow-up schema
+(follow-up rules, follow-ups), and the Phase 5a budget/schedule schema (budget settings,
+schedule settings)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -312,6 +313,38 @@ class FollowUpRule(db.Model):  # type: ignore[name-defined, misc]
     role_type_id: Mapped[int | None] = mapped_column(ForeignKey("role_type.id"), default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class BudgetSettings(db.Model):  # type: ignore[name-defined, misc]
+    """A user's monthly autonomous-AI spend cap; budget 0 (the default) means scheduled runs
+    do zero AI scoring. Lazily seeded via budget.get_or_create_budget."""
+
+    __tablename__ = "budget_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    monthly_budget_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    hard_stop: Mapped[bool] = mapped_column(Boolean, default=True)
+    alert_threshold_pct: Mapped[int] = mapped_column(Integer, default=80)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
+def _default_run_times() -> list[str]:
+    return ["07:00", "19:00"]
+
+
+class ScheduleSettings(db.Model):  # type: ignore[name-defined, misc]
+    """A user's auto-run schedule (discovery + budget-gated AI scoring); disabled by default.
+    Lazily seeded via budget.get_or_create_schedule; last_run_at/last_status are written by
+    the Phase 5a scheduler's tick job."""
+
+    __tablename__ = "schedule_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    run_times: Mapped[list[str]] = mapped_column(JSON, default=_default_run_times)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    last_status: Mapped[str | None] = mapped_column(String(16), default=None)
 
 
 class FollowUp(db.Model):  # type: ignore[name-defined, misc]
