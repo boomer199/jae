@@ -19,6 +19,7 @@ const SECTIONS: SettingsSection[] = [
   { label: 'Stages & tags', path: 'stages-tags' },
   { label: 'Scoring', path: 'scoring' },
   { label: 'Follow-up rules', path: 'followup-rules' },
+  { label: 'Automation', path: 'automation' },
 ];
 
 @Component({

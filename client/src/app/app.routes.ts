@@ -19,6 +19,7 @@ import { RoleTypesSectionComponent } from './pages/settings/sections/role-types.
 import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tags.component';
 import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-settings.component';
 import { FollowUpRulesSectionComponent } from './pages/settings/sections/followup-rules.component';
+import { AutomationSectionComponent } from './pages/settings/sections/automation.component';
 import { SourcesComponent } from './pages/sources/sources.component';
 import { InboxComponent } from './pages/inbox.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
@@ -65,6 +66,7 @@ export const routes: Routes = [
           { path: 'stages-tags', component: StagesTagsSectionComponent },
           { path: 'scoring', component: ScoringSettingsComponent },
           { path: 'followup-rules', component: FollowUpRulesSectionComponent },
+          { path: 'automation', component: AutomationSectionComponent },
         ],
       },
     ],
