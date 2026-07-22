@@ -6,6 +6,7 @@ never makes a network call -- it just finalizes an empty ImportRun and runs the 
 deterministic scoring pass over any of the user's unscored jobs.
 """
 
+import sys
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import Mock
@@ -394,6 +395,50 @@ def test_init_scheduler_starts_in_debug_when_reloader_main_process(
     flask_app = Flask(__name__)
     flask_app.config["ENABLE_SCHEDULER"] = True
     flask_app.debug = True
+    scheduler_module.init_scheduler(flask_app)
+
+    assert fake.started is True
+
+
+def test_init_scheduler_skips_a_non_run_flask_cli_subcommand(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`flask db upgrade` / `openapi-export` / `seed` must never start a live ticking
+    scheduler as a side effect of a one-off maintenance command (discovered via `make
+    codegen` actually starting one before this guard existed)."""
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+    monkeypatch.setenv("FLASK_RUN_FROM_CLI", "true")
+    monkeypatch.setattr(sys, "argv", ["flask", "--app", "jae:create_app", "db", "upgrade"])
+
+    def _must_not_be_called() -> Any:
+        raise AssertionError("BackgroundScheduler should not be constructed")
+
+    monkeypatch.setattr(scheduler_module, "BackgroundScheduler", _must_not_be_called)
+
+    flask_app = Flask(__name__)
+    flask_app.config["ENABLE_SCHEDULER"] = True
+    flask_app.debug = False
+    scheduler_module.init_scheduler(flask_app)
+
+    assert scheduler_module._scheduler is None
+
+
+def test_init_scheduler_starts_for_the_flask_cli_run_subcommand(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+    monkeypatch.setenv("FLASK_RUN_FROM_CLI", "true")
+    monkeypatch.setattr(sys, "argv", ["flask", "--app", "jae:create_app", "run", "--port", "5001"])
+    fake = _FakeApscheduler()
+    monkeypatch.setattr(scheduler_module, "BackgroundScheduler", lambda: fake)
+
+    flask_app = Flask(__name__)
+    flask_app.config["ENABLE_SCHEDULER"] = True
+    flask_app.debug = False
     scheduler_module.init_scheduler(flask_app)
 
     assert fake.started is True

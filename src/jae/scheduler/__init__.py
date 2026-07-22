@@ -3,6 +3,7 @@ a single 5-minute tick that runs each due, enabled user's scheduled batch sequen
 """
 
 import os
+import sys
 from datetime import UTC, datetime
 
 import structlog
@@ -39,14 +40,30 @@ def _tick(app: Flask) -> None:
         run_scheduled_batch(app, user_id)
 
 
+def _flask_cli_is_serving() -> bool:
+    """True unless create_app() was reached via a non-`run` Flask CLI subcommand (`db
+    upgrade`, `openapi-export`, `seed`, `seed-sources`, ...). Flask's CLI sets
+    FLASK_RUN_FROM_CLI for every subcommand alike, so it alone can't tell `flask run` apart
+    from a one-off maintenance command -- those must never start a live ticking scheduler as
+    a side effect (discovered by `make codegen` actually starting one). A production WSGI
+    import (gunicorn etc, no Flask CLI involved) leaves FLASK_RUN_FROM_CLI unset and is
+    treated as serving."""
+    if os.environ.get("FLASK_RUN_FROM_CLI") != "true":
+        return True
+    return "run" in sys.argv
+
+
 def init_scheduler(app: Flask) -> None:
     """Start the module-level BackgroundScheduler, but only when
-    `app.config["ENABLE_SCHEDULER"]` is true (false in the test config) and, under the
+    `app.config["ENABLE_SCHEDULER"]` is true (false in the test config), we're not inside a
+    one-off Flask CLI command other than `run` (see `_flask_cli_is_serving`), and, under the
     Werkzeug debug reloader, only in the reloader's main process (`WERKZEUG_RUN_MAIN`) so the
     parent+child reloader processes don't each start their own scheduler. Guards against a
     double start if called more than once."""
     global _scheduler
     if not app.config.get("ENABLE_SCHEDULER"):
+        return
+    if not _flask_cli_is_serving():
         return
     if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
         return
