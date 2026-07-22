@@ -13,8 +13,10 @@ import { CdkDragDrop } from '@angular/cdk/drag-drop';
 import { PipelineComponent } from './pipeline.component';
 import { StagesService } from '../../api/services/stages.service';
 import { ApplicationsService } from '../../api/services/applications.service';
+import { TagsService } from '../../api/services/tags.service';
 import { ApplicationListItem } from '../../api/models/application-list-item';
 import { PipelineStage } from '../../api/models/pipeline-stage';
+import { Tag } from '../../api/models/tag';
 
 const STAGE_APPLIED: PipelineStage = { id: 1, key: 'applied', display_name: 'Applied', order: 1, group: 'open' };
 const STAGE_PHONE: PipelineStage = { id: 2, key: 'phone_screen', display_name: 'Phone Screen', order: 2, group: 'open' };
@@ -39,18 +41,20 @@ function appItem(id: number, stage: PipelineStage, overrides: Partial<Applicatio
   };
 }
 
-function setup(stages: PipelineStage[] = STAGES, applications: ApplicationListItem[] = []) {
+function setup(stages: PipelineStage[] = STAGES, applications: ApplicationListItem[] = [], tags: Tag[] = []) {
   TestBed.configureTestingModule({
     providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
   });
   const stagesService = TestBed.inject(StagesService);
   const applicationsService = TestBed.inject(ApplicationsService);
+  const tagsService = TestBed.inject(TagsService);
   vi.spyOn(stagesService, 'listPipelineStages').mockReturnValue(of(stages));
   vi.spyOn(applicationsService, 'listApplications').mockReturnValue(of(applications));
+  vi.spyOn(tagsService, 'listPipelineTags').mockReturnValue(of(tags));
   const moveSpy = vi.spyOn(applicationsService, 'moveApplicationStage');
   const fixture = TestBed.createComponent(PipelineComponent);
   fixture.detectChanges();
-  return { fixture, applicationsService, moveSpy };
+  return { fixture, applicationsService, tagsService, moveSpy };
 }
 
 function fakeDrop(
@@ -146,6 +150,29 @@ describe('PipelineComponent', () => {
     fixture.detectChanges();
 
     expect(moveSpy).toHaveBeenCalledWith({ application_id: 1, body: { stage_id: 2 } });
+  });
+
+  it('clicking "+" and selecting a tag calls addApplicationTag and shows the tag on that card', async () => {
+    const apps = [appItem(1, STAGE_APPLIED, { tags: [] })];
+    const TAG: Tag = { id: 9, name: 'Priority' };
+    const { fixture, applicationsService } = setup(STAGES, apps, [TAG]);
+    const addTagSpy = vi.spyOn(applicationsService, 'addApplicationTag').mockReturnValue(of([TAG]));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const plus = el.querySelector('jae-application-card button[aria-label="Add tag"]') as HTMLButtonElement;
+    plus.click();
+    fixture.detectChanges();
+
+    const tagButton = Array.from(el.querySelectorAll('jae-application-card button')).find(
+      (b) => b.textContent?.trim() === 'Priority',
+    ) as HTMLButtonElement;
+    tagButton.click();
+    fixture.detectChanges();
+
+    expect(addTagSpy).toHaveBeenCalledWith({ application_id: 1, body: { tag_id: 9 } });
+    expect(el.textContent).toContain('Priority');
   });
 
   it('the Kanban/List toggle renders a table of applications', async () => {

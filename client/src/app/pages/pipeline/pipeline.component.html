@@ -59,10 +59,13 @@
         [stage]="stage"
         [applications]="applicationsForStage(stage)"
         [stages]="stages()"
+        [allTags]="allTags()"
         [dropListId]="dropListIdFor(stage)"
         [connectedListIds]="connectedListIdsFor(stage)"
         (dropped)="drop($event, stage)"
         (moveRequested)="onMoveRequested($event)"
+        (addTagRequested)="onAddTagRequested($event)"
+        (createTagRequested)="onCreateTagRequested($event)"
       />
     }
   </div>
