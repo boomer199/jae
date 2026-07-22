@@ -299,6 +299,35 @@ def test_patch_followup_edits_draft_and_marks_done_sets_completed_at(
         assert row.completed_at is not None
 
 
+def test_patch_followup_clears_completed_at_when_status_leaves_done(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+    created = _add_manual_followup(client, h, application_id)
+
+    client.patch(f"/api/followups/{created['id']}", headers=h, json={"status": "done"})
+    with app.app_context():
+        from jae.core.models import FollowUp
+        from jae.extensions import db
+
+        row = db.session.get(FollowUp, created["id"])
+        assert row is not None
+        assert row.completed_at is not None
+
+    resp = client.patch(f"/api/followups/{created['id']}", headers=h, json={"status": "pending"})
+    assert resp.status_code == 200
+
+    with app.app_context():
+        from jae.core.models import FollowUp
+        from jae.extensions import db
+
+        row = db.session.get(FollowUp, created["id"])
+        assert row is not None
+        assert row.completed_at is None
+
+
 def test_patch_followup_bad_status_422(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     job_id = _make_job(app, "a@example.com")

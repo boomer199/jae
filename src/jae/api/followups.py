@@ -98,8 +98,7 @@ class FollowUpItem(MethodView):
                 setattr(item, field, data[field])
         if "status" in data:
             item.status = data["status"]
-            if data["status"] == "done":
-                item.completed_at = datetime.now(UTC)
+            item.completed_at = datetime.now(UTC) if data["status"] == "done" else None
         db.session.commit()
         return _follow_up_item(item)
 

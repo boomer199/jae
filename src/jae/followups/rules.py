@@ -85,7 +85,7 @@ def apply_rules_on_stage_entry(application: Application, new_stage_id: int) -> i
                 FollowUp.rule_id == rule.id,
                 FollowUp.status != "dismissed",
             )
-            .one_or_none()
+            .first()
         )
         if existing is not None:
             continue

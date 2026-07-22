@@ -177,6 +177,47 @@ def test_apply_rules_on_stage_entry_inactive_rule_skipped(app: Flask) -> None:
         assert db.session.query(FollowUp).filter_by(application_id=application.id).count() == 0
 
 
+def test_apply_rules_on_stage_entry_survives_two_non_dismissed_rows_for_same_pair(
+    app: Flask,
+) -> None:
+    """PATCH /api/followups/<id> can move a follow-up's status back to "pending", so two
+    non-dismissed FollowUps can legitimately exist for the same (application_id, rule_id).
+    The idempotency check must be presence-only (.first()), not .one_or_none() — a second
+    non-dismissed row must not raise MultipleResultsFound on the next stage entry."""
+    from jae.core.models import FollowUp
+    from jae.followups.rules import apply_rules_on_stage_entry, get_or_create_default_rules
+
+    with app.app_context():
+        user = _make_user()
+        get_or_create_default_rules(user.id)
+        application = _make_application(user)  # lands at "applied" (first open stage)
+
+        # 1st entry: creates follow-up #1 (pending).
+        assert apply_rules_on_stage_entry(application, application.stage_id) == 1
+        first = db.session.query(FollowUp).filter_by(application_id=application.id).one()
+        first.status = "dismissed"
+        db.session.commit()
+
+        # 2nd entry: #1 is dismissed, so a new follow-up #2 is created (pending).
+        assert apply_rules_on_stage_entry(application, application.stage_id) == 1
+
+        # Simulate PATCH /api/followups/<id> setting #1's status back to "pending" — now
+        # there are two non-dismissed rows for the same (application_id, rule_id).
+        first.status = "pending"
+        db.session.commit()
+        assert (
+            db.session.query(FollowUp)
+            .filter(FollowUp.application_id == application.id, FollowUp.status != "dismissed")
+            .count()
+            == 2
+        )
+
+        # 3rd entry must not raise MultipleResultsFound, and must not create a 3rd duplicate.
+        third = apply_rules_on_stage_entry(application, application.stage_id)
+        assert third == 0
+        assert db.session.query(FollowUp).filter_by(application_id=application.id).count() == 2
+
+
 def _auth(client: FlaskClient, email: str = "a@example.com") -> dict[str, str]:
     r = client.post(
         "/api/auth/register",
