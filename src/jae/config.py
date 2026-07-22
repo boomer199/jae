@@ -26,4 +26,7 @@ def load_config() -> dict[str, object]:
         "JWT_ACCESS_TOKEN_EXPIRES": int(os.environ.get("JWT_ACCESS_MINUTES", "15")) * 60,
         "JWT_REFRESH_TOKEN_EXPIRES": int(os.environ.get("JWT_REFRESH_DAYS", "30")) * 86400,
         "ENCRYPTION_KEY": os.environ.get("ENCRYPTION_KEY", _DEV_ONLY_ENCRYPTION_KEY),
+        # Off under pytest/CLI (see tests/conftest.py's app fixture override); the
+        # dev/prod default is on -- Phase 5a's in-process APScheduler tick.
+        "ENABLE_SCHEDULER": os.environ.get("ENABLE_SCHEDULER", "1") == "1",
     }

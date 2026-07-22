@@ -16,6 +16,9 @@ def app(tmp_path: Path) -> Flask:
         {
             "TESTING": True,
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'test.sqlite3'}",
+            # The scheduler must never run under pytest: no background threads, no real
+            # timers, no chance of a scheduled batch racing a test's own DB session.
+            "ENABLE_SCHEDULER": False,
         }
     )
     with app.app_context():

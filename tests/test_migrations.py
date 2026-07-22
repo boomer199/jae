@@ -16,7 +16,11 @@ def _has_table(name: str) -> bool:
 
 def test_migration_round_trip(tmp_path: Path) -> None:
     app = create_app(
-        {"TESTING": True, "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'mig.sqlite3'}"}
+        {
+            "TESTING": True,
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'mig.sqlite3'}",
+            "ENABLE_SCHEDULER": False,
+        }
     )
     with app.app_context():
         upgrade()

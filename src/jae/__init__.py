@@ -52,4 +52,8 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
         )
         return response
 
+    from jae.scheduler import init_scheduler
+
+    init_scheduler(app)
+
     return app
