@@ -66,13 +66,17 @@ def run_ai_scoring(
     *,
     progress: dict[str, Any] | None = None,
     expected_count: int | None = None,
+    max_jobs: int | None = None,
 ) -> int:
     """Resolve profile + key, score the capped eligible set, persist ai_* fields, and write a
     SpendLog row covering whatever was actually scored. Per-job failures are isolated
     (ai_flags=["scoring_error: ..."]) and never abort the batch. `expected_count`, when given,
     clamps the run to at most that many jobs — the count the user confirmed at estimate time —
     so a growing eligible set between estimate and run can never silently score more than was
-    shown in the cost-confirm dialog. Returns the number of jobs successfully scored."""
+    shown in the cost-confirm dialog. `max_jobs`, when given, is a second independent cap (the
+    budget-derived count for a scheduled run): the effective run size is
+    min(eligible, per_run_cap, max_jobs); `None` (the manual/API path) leaves the cap unchanged.
+    Returns the number of jobs successfully scored."""
     settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
     if settings is None or not settings.anthropic_api_key_encrypted:
         raise NoApiKeyError(f"No Anthropic API key configured for user {user_id}.")
@@ -89,6 +93,8 @@ def run_ai_scoring(
     jobs = eligible[: profile.per_run_cap]
     if expected_count is not None:
         jobs = jobs[: max(0, expected_count)]
+    if max_jobs is not None:
+        jobs = jobs[: max(0, max_jobs)]
 
     if progress is not None:
         progress.update(
