@@ -84,8 +84,7 @@ export class ApplicationCardComponent {
     this.closePicker();
   }
 
-  protected removeTag(tagId: number | undefined, event: Event): void {
-    event.stopPropagation();
+  protected removeTag(tagId: number | undefined): void {
     const applicationId = this.application().id;
     if (!applicationId || tagId == null) return;
     this.removeTagRequested.emit({ applicationId, tagId });

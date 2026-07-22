@@ -8,19 +8,7 @@
 
 <div class="mt-2 flex flex-wrap items-center gap-1.5" (mousedown)="$event.stopPropagation()">
   @for (tag of application().tags; track tag.id) {
-    <span class="group inline-flex items-center">
-      <jae-tag>{{ tag.name }}</jae-tag>
-      <button
-        type="button"
-        [attr.aria-label]="'Remove tag ' + tag.name"
-        class="-ml-1 flex h-4 w-4 items-center justify-center rounded-control text-xs leading-none text-muted
-               opacity-0 transition-opacity hover:bg-raised hover:text-ink focus:opacity-100 focus:outline-2
-               focus:outline-accent group-hover:opacity-100"
-        (click)="removeTag(tag.id, $event)"
-      >
-        ×
-      </button>
-    </span>
+    <jae-tag [removable]="true" [removeLabel]="'Remove tag ' + tag.name" (remove)="removeTag(tag.id)">{{ tag.name }}</jae-tag>
   }
 
   <div class="relative">

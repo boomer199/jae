@@ -132,11 +132,18 @@ describe('ApplicationCardComponent tag removal', () => {
     ) as HTMLButtonElement;
   }
 
-  it('renders a remove button per tag chip, hidden by default and revealed on hover', () => {
+  it('renders the remove button INSIDE the tag chip, collapsed by default and revealed on hover', () => {
     const fixture = render(appItem({ tags: [TAG_A] }));
     const button = removeButton(fixture, 'Remote');
 
     expect(button).toBeTruthy();
+    // The × lives inside the jae-tag chip itself (no separate external button next to it).
+    const chip = button.closest('jae-tag') as HTMLElement;
+    expect(chip).toBeTruthy();
+    expect(chip.className).toContain('rounded-control');
+    expect(chip.className).not.toContain('rounded-full');
+    // Collapsed (width/opacity animated to 0) until the chip is hovered/focused.
+    expect(button.className).toContain('w-0');
     expect(button.className).toContain('opacity-0');
     expect(button.className).toMatch(/group-hover/);
   });
