@@ -296,14 +296,225 @@ def test_run_scheduled_batch_skips_entirely_when_a_run_is_already_in_progress(
 
         discovery_spy = Mock()
         monkeypatch.setattr(jobs_module, "run_discovery", discovery_spy)
+        ai_spy = Mock()
+        monkeypatch.setattr(jobs_module, "_run_budget_gated_ai", ai_spy)
 
+        # Simulate a manual run (or another tick) already holding the guard for this user.
         scoring_background._RUNNING_USERS.add(user_id)
         try:
             jobs_module.run_scheduled_batch(app, user_id)
+            # The batch must skip entirely -- no discovery, no AI -- AND must leave the
+            # pre-existing guard entry it did not add untouched.
+            discovery_spy.assert_not_called()
+            ai_spy.assert_not_called()
+            assert user_id in scoring_background._RUNNING_USERS
         finally:
             scoring_background._RUNNING_USERS.discard(user_id)
 
-        discovery_spy.assert_not_called()
+
+def test_run_scheduled_batch_holds_the_guard_for_the_whole_batch_including_discovery(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The guard must be held BEFORE discovery starts (discovery is minutes of I/O) and for
+    the entire batch, not just added partway through by the AI step -- otherwise a manual run
+    can slip in and race a scheduled batch's discovery phase."""
+    with app.app_context():
+        user = _make_user("holds-guard@example.com")
+        db.session.commit()
+        user_id = user.id
+
+        seen: dict[str, bool] = {}
+
+        def _spy_discovery(uid: int, *, progress: Any = None) -> int:
+            seen["present_during_discovery"] = uid in scoring_background._RUNNING_USERS
+            return 0
+
+        monkeypatch.setattr(jobs_module, "run_discovery", _spy_discovery)
+        monkeypatch.setattr(jobs_module, "_run_budget_gated_ai", lambda uid: None)
+
+        jobs_module.run_scheduled_batch(app, user_id)
+
+        assert seen["present_during_discovery"] is True
+        assert user_id not in scoring_background._RUNNING_USERS
+
+
+def test_run_budget_gated_ai_does_not_touch_the_running_users_guard(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """_run_budget_gated_ai must not add/discard the guard itself -- run_scheduled_batch is
+    the sole owner of the guard entry for the batch's duration."""
+    with app.app_context():
+        user = _make_user("no-guard-touch@example.com")
+        _add_settings(user.id, with_key=True)
+        get_or_create_default_profile(user.id)
+        db.session.commit()
+        user_id = user.id
+
+        b = budget.get_or_create_budget(user_id)
+        b.monthly_budget_usd = 100.0
+        db.session.commit()
+
+        monkeypatch.setattr(
+            jobs_module.estimate,
+            "estimate_run",
+            lambda uid, profile: {
+                "eligible": 0,
+                "capped": 0,
+                "model": "claude-haiku-4-5",
+                "est_cost_usd": 0.0,
+            },
+        )
+        _patch_ai_seam(monkeypatch)
+
+        assert user_id not in scoring_background._RUNNING_USERS
+        jobs_module._run_budget_gated_ai(user_id)
+        assert user_id not in scoring_background._RUNNING_USERS
+
+
+def test_run_scheduled_batch_rolls_back_a_failed_transaction_before_the_final_commit(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A DB-level failure inside the batch (not just a plain Python exception -- one that
+    actually leaves the SQLAlchemy Session's transaction invalid, e.g. a flush-time
+    IntegrityError) must be rolled back in the except handler; otherwise the finally block's
+    own commit() (stamping last_run_at) raises PendingRollbackError, which would escape
+    run_scheduled_batch and abort _tick's remaining users."""
+    from jae.core.models import User as _User
+
+    with app.app_context():
+        user = _make_user("rollback@example.com")
+        db.session.commit()
+        user_id = user.id
+
+        def _boom(uid: int, *, progress: Any = None) -> int:
+            # Duplicate email -> a flush-time IntegrityError, which (unlike a bare
+            # `raise RuntimeError(...)`) actually leaves the Session's transaction invalid --
+            # any further use without an explicit rollback() raises PendingRollbackError.
+            db.session.add(
+                _User(email="rollback@example.com", password_hash="x", display_name="dup")
+            )
+            db.session.flush()
+            return 0
+
+        monkeypatch.setattr(jobs_module, "run_discovery", _boom)
+
+        jobs_module.run_scheduled_batch(app, user_id)  # must not raise
+
+        schedule_row = budget.get_or_create_schedule(user_id)
+        assert schedule_row.last_run_at is not None
+        assert schedule_row.last_status == "error"
+
+
+# ---------------------------------------------------------------------------
+# jobs._run_budget_gated_ai -- hard_stop semantics
+# ---------------------------------------------------------------------------
+
+
+def _capture_max_jobs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    captured: dict[str, Any] = {}
+
+    def _fake_run_ai_scoring(uid: int, *, max_jobs: int | None = None, **kwargs: Any) -> int:
+        captured["max_jobs"] = max_jobs
+        return 0
+
+    monkeypatch.setattr(scoring_background, "run_ai_scoring", _fake_run_ai_scoring)
+    return captured
+
+
+def test_run_budget_gated_ai_hard_stop_false_allows_soft_overshoot_up_to_per_run_cap(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user("soft-overshoot@example.com")
+        db.session.commit()
+        profile = get_or_create_default_profile(user.id)
+        user_id = user.id
+
+        b = budget.get_or_create_budget(user_id)
+        b.monthly_budget_usd = 0.001  # tiny remaining -- less than one job's cost
+        b.hard_stop = False
+        db.session.commit()
+
+        monkeypatch.setattr(
+            jobs_module.estimate,
+            "estimate_run",
+            lambda uid, profile: {
+                "eligible": 5,
+                "capped": 5,
+                "model": "claude-haiku-4-5",
+                "est_cost_usd": 1.0,
+            },
+        )
+        captured = _capture_max_jobs(monkeypatch)
+
+        jobs_module._run_budget_gated_ai(user_id)
+
+        assert captured["max_jobs"] == profile.per_run_cap
+
+
+def test_run_budget_gated_ai_hard_stop_true_blocks_when_remaining_is_less_than_one_job(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user("hard-stop-tiny@example.com")
+        db.session.commit()
+        get_or_create_default_profile(user.id)
+        user_id = user.id
+
+        b = budget.get_or_create_budget(user_id)
+        b.monthly_budget_usd = 0.001  # same tiny remaining as the soft-overshoot test above
+        b.hard_stop = True
+        db.session.commit()
+
+        monkeypatch.setattr(
+            jobs_module.estimate,
+            "estimate_run",
+            lambda uid, profile: {
+                "eligible": 5,
+                "capped": 5,
+                "model": "claude-haiku-4-5",
+                "est_cost_usd": 1.0,
+            },
+        )
+        captured = _capture_max_jobs(monkeypatch)
+
+        jobs_module._run_budget_gated_ai(user_id)
+
+        assert captured["max_jobs"] == 0
+
+
+def test_run_budget_gated_ai_zero_per_job_cost_scores_nothing_not_per_run_cap(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """capped == 0 (nothing eligible/priced) must yield max_jobs == 0, not a fallback to
+    per_run_cap -- there is nothing to price, so scoring 0 is correct and closes a TOCTOU on
+    the eligible set."""
+    with app.app_context():
+        user = _make_user("zero-cost@example.com")
+        db.session.commit()
+        get_or_create_default_profile(user.id)
+        user_id = user.id
+
+        b = budget.get_or_create_budget(user_id)
+        b.monthly_budget_usd = 5.0
+        b.hard_stop = True
+        db.session.commit()
+
+        monkeypatch.setattr(
+            jobs_module.estimate,
+            "estimate_run",
+            lambda uid, profile: {
+                "eligible": 0,
+                "capped": 0,
+                "model": "claude-haiku-4-5",
+                "est_cost_usd": 0.0,
+            },
+        )
+        captured = _capture_max_jobs(monkeypatch)
+
+        jobs_module._run_budget_gated_ai(user_id)
+
+        assert captured["max_jobs"] == 0
 
 
 # ---------------------------------------------------------------------------
