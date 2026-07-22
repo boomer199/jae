@@ -5,7 +5,12 @@ import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { ApplicationListItem } from '../../api/models/application-list-item';
 import { PipelineStage } from '../../api/models/pipeline-stage';
 import { Tag } from '../../api/models/tag';
-import { ApplicationCardComponent, AddTagRequestedEvent, CreateTagRequestedEvent } from './application-card.component';
+import {
+  ApplicationCardComponent,
+  AddTagRequestedEvent,
+  CreateTagRequestedEvent,
+  RemoveTagRequestedEvent,
+} from './application-card.component';
 
 export interface MoveRequestedEvent {
   application: ApplicationListItem;
@@ -30,4 +35,5 @@ export class KanbanColumnComponent {
   readonly moveRequested = output<MoveRequestedEvent>();
   readonly addTagRequested = output<AddTagRequestedEvent>();
   readonly createTagRequested = output<CreateTagRequestedEvent>();
+  readonly removeTagRequested = output<RemoveTagRequestedEvent>();
 }

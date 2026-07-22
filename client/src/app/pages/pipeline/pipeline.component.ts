@@ -16,7 +16,7 @@ import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { TagComponent } from '../../ui/tag/tag.component';
 import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
 import { KanbanColumnComponent, MoveRequestedEvent } from './kanban-column.component';
-import { AddTagRequestedEvent, CreateTagRequestedEvent } from './application-card.component';
+import { AddTagRequestedEvent, CreateTagRequestedEvent, RemoveTagRequestedEvent } from './application-card.component';
 
 type ViewMode = 'kanban' | 'list';
 
@@ -98,6 +98,20 @@ export class PipelineComponent {
       this.allTags.update((tags) => [...tags, tag]);
       if (tag.id != null) this.onAddTagRequested({ applicationId: event.applicationId, tagId: tag.id });
     });
+  }
+
+  /** Removes one tag from one card, in place -- the endpoint returns void (204), so state is
+   * updated manually by filtering the removed tag id out of just that application's tags. */
+  onRemoveTagRequested(event: RemoveTagRequestedEvent): void {
+    this.applicationsApi
+      .removeApplicationTag({ application_id: event.applicationId, tag_id: event.tagId })
+      .subscribe(() => {
+        this.applications.update((apps) =>
+          apps.map((a) =>
+            a.id === event.applicationId ? { ...a, tags: (a.tags ?? []).filter((t) => t.id !== event.tagId) } : a,
+          ),
+        );
+      });
   }
 
   private setApplicationTags(applicationId: number, tags: Tag[]): void {

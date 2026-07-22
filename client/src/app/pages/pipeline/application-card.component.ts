@@ -1,6 +1,6 @@
-/** A single pipeline card -- company/title/tags/days-in-stage/score, a link to its detail page,
- * an inline "+" tag picker, and a keyboard-accessible "Move to" menu (the drag handle is applied
- * to the whole card by its parent kanban-column, via `cdkDrag`). */
+/** A single pipeline card -- company/title/tags (hover-to-remove, "+" picker to add)/days-in-stage/
+ * score, a link to its detail page, and a keyboard-accessible "Move to" menu (the drag handle is
+ * applied to the whole card by its parent kanban-column, via `cdkDrag`). */
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApplicationListItem } from '../../api/models/application-list-item';
@@ -17,6 +17,11 @@ export interface AddTagRequestedEvent {
 export interface CreateTagRequestedEvent {
   applicationId: number;
   name: string;
+}
+
+export interface RemoveTagRequestedEvent {
+  applicationId: number;
+  tagId: number;
 }
 
 @Component({
@@ -40,6 +45,8 @@ export class ApplicationCardComponent {
   readonly addTagRequested = output<AddTagRequestedEvent>();
   /** Emits when a brand-new tag name is submitted; the parent creates it, then adds it. */
   readonly createTagRequested = output<CreateTagRequestedEvent>();
+  /** Emits when a tag chip's hover-revealed "×" is clicked; the parent owns the API call and state update. */
+  readonly removeTagRequested = output<RemoveTagRequestedEvent>();
 
   protected readonly pickerOpen = signal(false);
   protected readonly newTagName = signal('');
@@ -75,6 +82,13 @@ export class ApplicationCardComponent {
     if (!applicationId || tagId == null) return;
     this.addTagRequested.emit({ applicationId, tagId });
     this.closePicker();
+  }
+
+  protected removeTag(tagId: number | undefined, event: Event): void {
+    event.stopPropagation();
+    const applicationId = this.application().id;
+    if (!applicationId || tagId == null) return;
+    this.removeTagRequested.emit({ applicationId, tagId });
   }
 
   protected submitNewTag(event: Event): void {

@@ -175,6 +175,26 @@ describe('PipelineComponent', () => {
     expect(el.textContent).toContain('Priority');
   });
 
+  it('clicking a tag\'s remove "×" calls removeApplicationTag and removes the tag from that card', async () => {
+    const TAG: Tag = { id: 9, name: 'Priority' };
+    const apps = [appItem(1, STAGE_APPLIED, { tags: [TAG] })];
+    const { fixture, applicationsService } = setup(STAGES, apps, [TAG]);
+    const removeTagSpy = vi.spyOn(applicationsService, 'removeApplicationTag').mockReturnValue(of(undefined));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const removeButton = el.querySelector(
+      'jae-application-card button[aria-label="Remove tag Priority"]',
+    ) as HTMLButtonElement;
+    expect(removeButton).toBeTruthy();
+    removeButton.click();
+    fixture.detectChanges();
+
+    expect(removeTagSpy).toHaveBeenCalledWith({ application_id: 1, tag_id: 9 });
+    expect(el.textContent).not.toContain('Priority');
+  });
+
   it('the Kanban/List toggle renders a table of applications', async () => {
     const apps = [appItem(1, STAGE_APPLIED)];
     const { fixture } = setup(STAGES, apps);

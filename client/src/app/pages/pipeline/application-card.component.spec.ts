@@ -124,3 +124,47 @@ describe('ApplicationCardComponent tag picker', () => {
     expect(clickSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('ApplicationCardComponent tag removal', () => {
+  function removeButton(fixture: ReturnType<typeof render>, tagName: string): HTMLButtonElement {
+    return (fixture.nativeElement as HTMLElement).querySelector(
+      `button[aria-label="Remove tag ${tagName}"]`,
+    ) as HTMLButtonElement;
+  }
+
+  it('renders a remove button per tag chip, hidden by default and revealed on hover', () => {
+    const fixture = render(appItem({ tags: [TAG_A] }));
+    const button = removeButton(fixture, 'Remote');
+
+    expect(button).toBeTruthy();
+    expect(button.className).toContain('opacity-0');
+    expect(button.className).toMatch(/group-hover/);
+  });
+
+  it('emits removeTagRequested with the application and tag ids on click', () => {
+    const fixture = render(appItem({ id: 7, tags: [TAG_A, TAG_B] }));
+    const emitted: { applicationId: number; tagId: number }[] = [];
+    fixture.componentInstance.removeTagRequested.subscribe((e) => emitted.push(e));
+
+    removeButton(fixture, 'Dream job').click();
+    fixture.detectChanges();
+
+    expect(emitted).toEqual([{ applicationId: 7, tagId: 2 }]);
+  });
+
+  it('does not let remove-button clicks/mousedowns propagate to the card (no navigation/drag trigger)', () => {
+    const fixture = render(appItem({ tags: [TAG_A] }));
+    const el = fixture.nativeElement as HTMLElement;
+    const clickSpy = vi.fn();
+    const mousedownSpy = vi.fn();
+    el.addEventListener('click', clickSpy);
+    el.addEventListener('mousedown', mousedownSpy);
+
+    const button = removeButton(fixture, 'Remote');
+    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(mousedownSpy).not.toHaveBeenCalled();
+    expect(clickSpy).not.toHaveBeenCalled();
+  });
+});
