@@ -8,6 +8,7 @@ from marshmallow import Schema, ValidationError, fields, validate
 
 SCOPE_CHOICES = ["favorites", "all"]
 CHANNEL_TYPE_CHOICES = ["slack"]
+LOCATION_FILTER_CHOICES = ["us"]
 
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 
@@ -47,6 +48,9 @@ class WatchRuleSchema(Schema):
     scope = fields.String(required=True, validate=validate.OneOf(SCOPE_CHOICES))
     channel_ids = fields.List(fields.Integer(), required=True)
     is_active = fields.Boolean(load_default=True)
+    location_filter = fields.String(
+        load_default=None, allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
+    )
     created_at = fields.DateTime(dump_only=True)
 
 
@@ -57,6 +61,9 @@ class WatchRulePatchSchema(Schema):
     scope = fields.String(validate=validate.OneOf(SCOPE_CHOICES))
     channel_ids = fields.List(fields.Integer())
     is_active = fields.Boolean()
+    location_filter = fields.String(
+        allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
+    )
 
 
 class WatchRulePreviewSchema(Schema):

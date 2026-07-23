@@ -26,6 +26,7 @@ _RULE_FIELDS = (
     "scope",
     "channel_ids",
     "is_active",
+    "location_filter",
 )
 
 

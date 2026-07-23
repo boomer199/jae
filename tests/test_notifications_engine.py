@@ -55,6 +55,7 @@ def _make_rule(
     title_keywords: list[str] | None = None,
     description_keywords: list[str] | None = None,
     is_active: bool = True,
+    location_filter: str | None = None,
 ) -> WatchRule:
     rule = WatchRule(
         user_id=user_id,
@@ -66,6 +67,7 @@ def _make_rule(
         scope=scope,
         channel_ids=channel_ids,
         is_active=is_active,
+        location_filter=location_filter,
     )
     db.session.add(rule)
     db.session.flush()
@@ -81,6 +83,7 @@ def _make_job(
     job_source_id: int | None = None,
     deterministic_score: int | None = None,
     apply_url: str = "https://acme.example/apply",
+    location: str = "",
 ) -> Job:
     job = Job(
         user_id=user_id,
@@ -92,6 +95,7 @@ def _make_job(
         job_source_id=job_source_id,
         apply_url=apply_url,
         deterministic_score=deterministic_score,
+        location=location,
     )
     db.session.add(job)
     db.session.flush()
@@ -383,6 +387,40 @@ def test_notify_after_run_digest_text_lists_matched_jobs_and_score(
         assert "https://acme.example/a" in text
         assert "Beta Co" in text and "Rust Engineer B" in text
         assert "https://beta.example/b" in text
+
+
+def test_notify_after_run_us_only_rule_drops_foreign_job_but_pings_us_job(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        foreign_job = _make_job(
+            user.id, title="Rust Engineer London", company="Acme UK", location="London, UK"
+        )
+        us_job = _make_job(
+            user.id, title="Rust Engineer Austin", company="Acme US", location="Austin, TX"
+        )
+        db.session.commit()
+
+        sent: list[str] = []
+
+        def fake_send(ch: NotificationChannel, text: str) -> tuple[bool, str | None]:
+            sent.append(text)
+            return True, None
+
+        monkeypatch.setattr(notifier, "send_to_channel", fake_send)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 1
+        assert len(sent) == 1
+        assert "Rust Engineer Austin" in sent[0]
+        assert "Rust Engineer London" not in sent[0]
+        logs = db.session.query(NotificationLog).filter_by(user_id=user.id).all()
+        assert [log.job_id for log in logs] == [us_job.id]
+        assert foreign_job.id not in [log.job_id for log in logs]
 
 
 def test_notify_after_run_inactive_rule_does_not_ping(

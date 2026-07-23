@@ -390,7 +390,9 @@ class FavoriteCompany(db.Model):  # type: ignore[name-defined, misc]
 
 class WatchRule(db.Model):  # type: ignore[name-defined, misc]
     """A user's WORD-1 (title) / WORD-2 (description) keyword watch, scoped to favorites or
-    all jobs, fanning out to one or more NotificationChannels via channel_ids."""
+    all jobs, fanning out to one or more NotificationChannels via channel_ids.
+    location_filter "us" (nullable, default None = no filter) applies match.location_ok's
+    lenient US-only policy on top of the keyword/scope match."""
 
     __tablename__ = "watch_rule"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -402,6 +404,7 @@ class WatchRule(db.Model):  # type: ignore[name-defined, misc]
     channel_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    location_filter: Mapped[str | None] = mapped_column(String(16), default=None)
 
 
 class NotificationChannel(db.Model):  # type: ignore[name-defined, misc]

@@ -121,6 +121,8 @@ def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
                 continue
             if not match.in_scope(job, rule, favorite_source_ids, favorite_companies):
                 continue
+            if not match.location_ok(job, rule):
+                continue
             for channel_id in rule.channel_ids:
                 if channel_id not in channels_by_id:
                     continue

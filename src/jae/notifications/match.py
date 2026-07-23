@@ -1,8 +1,160 @@
 """Pure WORD-1 (title) / WORD-2 (description) watch-rule matcher, plus preview_count() which
-runs it over a user's current active jobs for the "~N would match" UI."""
+runs it over a user's current active jobs for the "~N would match" UI. Also the lenient
+US-only location filter (is_us_location / is_foreign_location / location_ok) applied on top."""
+
+import re
+import unicodedata
 
 from jae.core.models import FavoriteCompany, Job, WatchRule
 from jae.extensions import db
+
+# -- US-only location filter --------------------------------------------------
+#
+# Lenient policy: a positive US signal always wins (even over a foreign one, e.g. ", CA" is
+# read as California rather than Canada); a clearly-foreign signal with no US signal drops the
+# job; anything ambiguous or blank is kept. Short/ambiguous tokens ("us", "uk", state codes)
+# are matched as delimited tokens (not preceded/followed by a letter or digit) so they never
+# fire on a raw substring hit inside another word (e.g. "us" inside "Austin"/"Houston").
+
+_US_PHRASES = ("usa", "u.s.a", "united states")
+_US_DELIMITED_TOKENS = ("us", "u.s.")
+
+_US_STATE_FULL_NAMES = (
+    "alabama",
+    "alaska",
+    "arizona",
+    "arkansas",
+    "california",
+    "colorado",
+    "connecticut",
+    "delaware",
+    "florida",
+    "georgia",
+    "hawaii",
+    "idaho",
+    "illinois",
+    "indiana",
+    "iowa",
+    "kansas",
+    "kentucky",
+    "louisiana",
+    "maine",
+    "maryland",
+    "massachusetts",
+    "michigan",
+    "minnesota",
+    "mississippi",
+    "missouri",
+    "montana",
+    "nebraska",
+    "nevada",
+    "new hampshire",
+    "new jersey",
+    "new mexico",
+    "new york",
+    "north carolina",
+    "north dakota",
+    "ohio",
+    "oklahoma",
+    "oregon",
+    "pennsylvania",
+    "rhode island",
+    "south carolina",
+    "south dakota",
+    "tennessee",
+    "texas",
+    "utah",
+    "vermont",
+    "virginia",
+    "washington",
+    "west virginia",
+    "wisconsin",
+    "wyoming",
+    "district of columbia",
+)
+
+_US_STATE_ABBRS = (
+    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in", "ia",
+    "ks", "ky", "la", "me", "md", "ma", "mi", "mn", "ms", "mo", "mt", "ne", "nv", "nh", "nj",
+    "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt",
+    "va", "wa", "wv", "wi", "wy", "dc",
+)  # fmt: skip
+
+_US_CITIES = (
+    "san francisco", "san jose", "palo alto", "mountain view", "sunnyvale", "new york",
+    "seattle", "austin", "boston", "chicago", "los angeles", "denver", "atlanta", "miami",
+    "dallas", "houston", "san diego", "washington", "bellevue", "redmond", "cupertino",
+    "menlo park", "cambridge", "pittsburgh", "philadelphia", "phoenix", "portland",
+    "san mateo", "santa clara", "honolulu",
+)  # fmt: skip
+
+_FOREIGN_PHRASES = (
+    "canada", "toronto", "vancouver", "montreal", "ontario, canada", "united kingdom",
+    "u.k.", "london", "england", "scotland", "manchester", "ireland", "dublin", "india",
+    "bangalore", "bengaluru", "hyderabad", "mumbai", "pune", "gurgaon", "noida", "chennai",
+    "delhi", "germany", "berlin", "munich", "france", "paris", "netherlands", "amsterdam",
+    "spain", "madrid", "barcelona", "poland", "warsaw", "krakow", "singapore", "australia",
+    "sydney", "melbourne", "israel", "tel aviv", "japan", "tokyo", "china", "beijing",
+    "shanghai", "hong kong", "brazil", "sao paulo", "mexico", "switzerland", "zurich",
+    "sweden", "stockholm", "new zealand", "philippines", "south korea", "seoul", "dubai",
+    "united arab emirates",
+)  # fmt: skip
+_FOREIGN_DELIMITED_TOKENS = ("uk",)
+
+
+def _normalize(text: str) -> str:
+    """Lowercase and strip accents (e.g. "São Paulo" -> "sao paulo") so plain-ASCII signal
+    lists still match accented location text."""
+    stripped = unicodedata.normalize("NFKD", text)
+    without_accents = "".join(ch for ch in stripped if not unicodedata.combining(ch))
+    return without_accents.lower()
+
+
+def _has_delimited_token(text: str, token: str) -> bool:
+    """True if `token` appears in `text` with no letter/digit immediately before or after --
+    i.e. as its own token, not as a raw substring of a longer word."""
+    return re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", text) is not None
+
+
+def is_us_location(location: str) -> bool:
+    """True if `location` carries a positive US signal: USA/United States, a delimited "us"/
+    "u.s." token, a US state (full name or delimited 2-letter USPS code), or a well-known
+    US city name."""
+    loc = _normalize(location or "")
+    if not loc:
+        return False
+    if any(phrase in loc for phrase in _US_PHRASES):
+        return True
+    if any(_has_delimited_token(loc, token) for token in _US_DELIMITED_TOKENS):
+        return True
+    if any(state in loc for state in _US_STATE_FULL_NAMES):
+        return True
+    if any(_has_delimited_token(loc, abbr) for abbr in _US_STATE_ABBRS):
+        return True
+    return any(city in loc for city in _US_CITIES)
+
+
+def is_foreign_location(location: str) -> bool:
+    """True if `location` names a clearly non-US country/city."""
+    loc = _normalize(location or "")
+    if not loc:
+        return False
+    if any(phrase in loc for phrase in _FOREIGN_PHRASES):
+        return True
+    return any(_has_delimited_token(loc, token) for token in _FOREIGN_DELIMITED_TOKENS)
+
+
+def location_ok(job: Job, rule: WatchRule) -> bool:
+    """The lenient US-only policy: no filter always passes; a positive US signal always
+    passes (even over a foreign one); a clearly-foreign location with no US signal is
+    dropped; anything ambiguous or blank is kept."""
+    if rule.location_filter != "us":
+        return True  # no filter
+    loc = job.location or ""
+    if is_us_location(loc):
+        return True  # positive US signal wins
+    # clearly foreign w/ no US signal -> drop; otherwise ambiguous/blank -> keep (lenient)
+    return not is_foreign_location(loc)
 
 
 def matches(job: Job, rule: WatchRule) -> bool:
@@ -39,5 +191,7 @@ def preview_count(user_id: int, rule: WatchRule) -> int:
     return sum(
         1
         for job in jobs
-        if matches(job, rule) and in_scope(job, rule, favorite_source_ids, favorite_companies)
+        if matches(job, rule)
+        and in_scope(job, rule, favorite_source_ids, favorite_companies)
+        and location_ok(job, rule)
     )
