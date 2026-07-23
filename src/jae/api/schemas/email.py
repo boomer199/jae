@@ -3,6 +3,8 @@ email inbox (list/detail/apply-dismiss-undo), and intake settings (token + toggl
 
 from marshmallow import Schema, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
+
 STATUS_CHOICES = ["new", "classified", "actioned", "dismissed"]
 ACTION_CHOICES = ["apply", "dismiss", "undo"]
 
@@ -18,7 +20,7 @@ class EmailInboundSchema(Schema):
     # 256_000 is a generous cap for a plain-text body well under MAX_CONTENT_LENGTH.
     subject = fields.String(load_default="", validate=validate.Length(max=998))
     body = fields.String(load_default="", validate=validate.Length(max=256_000))
-    received_at = fields.DateTime(load_default=None, allow_none=True)
+    received_at = UTCDateTime(load_default=None, allow_none=True)
 
 
 class EmailInboundResultSchema(Schema):
@@ -42,7 +44,7 @@ class EmailSummarySchema(Schema):
     id = fields.Integer(dump_only=True)
     from_addr = fields.String(dump_only=True)
     subject = fields.String(dump_only=True)
-    received_at = fields.DateTime(dump_only=True)
+    received_at = UTCDateTime(dump_only=True)
     status = fields.String(dump_only=True)
     classification = fields.Nested(EmailClassificationSchema, dump_only=True, allow_none=True)
     matched_application_id = fields.Integer(dump_only=True, allow_none=True)
@@ -77,7 +79,7 @@ class EmailIntakeSettingsSchema(Schema):
     imap_folder = fields.String(dump_only=True)
     # Never the password/encrypted blob -- only whether one is configured.
     imap_password_set = fields.Boolean(dump_only=True)
-    imap_last_poll_at = fields.DateTime(dump_only=True, allow_none=True)
+    imap_last_poll_at = UTCDateTime(dump_only=True, allow_none=True)
     imap_last_status = fields.String(dump_only=True, allow_none=True)
     imap_last_error = fields.String(dump_only=True, allow_none=True)
 

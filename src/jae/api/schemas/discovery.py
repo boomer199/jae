@@ -5,6 +5,8 @@ import re
 
 from marshmallow import Schema, ValidationError, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
+
 
 class SourceLatestSchema(Schema):
     fetched = fields.Integer()
@@ -19,7 +21,7 @@ class SourceSchema(Schema):
     source_type = fields.String(required=True)
     config = fields.Dict(load_default=dict)
     is_active = fields.Boolean(dump_only=True)
-    last_run_at = fields.DateTime(dump_only=True, allow_none=True)
+    last_run_at = UTCDateTime(dump_only=True, allow_none=True)
     last_status = fields.String(dump_only=True, allow_none=True)
     latest = fields.Nested(SourceLatestSchema, dump_only=True, allow_none=True)
     is_global = fields.Boolean(dump_only=True)
@@ -58,8 +60,8 @@ class ImportRunSourceStatSchema(Schema):
 
 class ImportRunSchema(Schema):
     id = fields.Integer()
-    started_at = fields.DateTime()
-    finished_at = fields.DateTime(allow_none=True)
+    started_at = UTCDateTime()
+    finished_at = UTCDateTime(allow_none=True)
     status = fields.String()
     sources = fields.List(fields.Nested(ImportRunSourceStatSchema))
 
@@ -116,7 +118,7 @@ class JobDetailSchema(Schema):
     apply_url = fields.String()
     source_key = fields.String()
     date_posted = fields.String(allow_none=True)
-    discovered_at = fields.DateTime()
+    discovered_at = UTCDateTime()
     review_status = fields.String()
     deterministic_score = fields.Integer(allow_none=True)
     deterministic_breakdown = fields.Dict(allow_none=True)
@@ -125,4 +127,4 @@ class JobDetailSchema(Schema):
     ai_strengths = fields.List(fields.String(), allow_none=True)
     ai_concerns = fields.List(fields.String(), allow_none=True)
     ai_flags = fields.List(fields.String(), allow_none=True)
-    scored_at = fields.DateTime(allow_none=True)
+    scored_at = UTCDateTime(allow_none=True)

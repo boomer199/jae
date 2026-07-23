@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from marshmallow import Schema, ValidationError, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
+
 SCOPE_CHOICES = ["favorites", "all"]
 CHANNEL_TYPE_CHOICES = ["slack"]
 LOCATION_FILTER_CHOICES = ["us"]
@@ -37,7 +39,7 @@ class FavoriteCompanySchema(Schema):
     id = fields.Integer(dump_only=True)
     company = fields.String(required=True, validate=validate.Length(min=1))
     job_source_id = fields.Integer(load_default=None, allow_none=True)
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class WatchRuleSchema(Schema):
@@ -51,7 +53,7 @@ class WatchRuleSchema(Schema):
     location_filter = fields.String(
         load_default=None, allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
     )
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class WatchRulePatchSchema(Schema):
@@ -80,7 +82,7 @@ class NotificationChannelSchema(Schema):
     quiet_start = fields.String(dump_only=True, allow_none=True)
     quiet_end = fields.String(dump_only=True, allow_none=True)
     timezone = fields.String(dump_only=True)
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class NotificationChannelCreateSchema(Schema):
