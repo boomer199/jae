@@ -20,6 +20,7 @@ import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tag
 import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-settings.component';
 import { FollowUpRulesSectionComponent } from './pages/settings/sections/followup-rules.component';
 import { AutomationSectionComponent } from './pages/settings/sections/automation.component';
+import { NotificationsSectionComponent } from './pages/settings/sections/notifications.component';
 import { SourcesComponent } from './pages/sources/sources.component';
 import { InboxComponent } from './pages/inbox.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
@@ -67,6 +68,7 @@ export const routes: Routes = [
           { path: 'scoring', component: ScoringSettingsComponent },
           { path: 'followup-rules', component: FollowUpRulesSectionComponent },
           { path: 'automation', component: AutomationSectionComponent },
+          { path: 'notifications', component: NotificationsSectionComponent },
         ],
       },
     ],
