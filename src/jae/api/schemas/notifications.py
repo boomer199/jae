@@ -95,3 +95,11 @@ class NotificationChannelUpdateSchema(Schema):
 class TestPingResultSchema(Schema):
     ok = fields.Boolean()
     error = fields.String(allow_none=True)
+
+
+class NotificationSettingsSchema(Schema):
+    favorites_watch_minutes = fields.Integer(dump_only=True)
+
+
+class NotificationSettingsUpdateSchema(Schema):
+    favorites_watch_minutes = fields.Integer(required=True, validate=validate.Range(min=5))
