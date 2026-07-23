@@ -16,8 +16,19 @@ from flask import Flask
 
 from jae import budget
 from jae.core import crypto
-from jae.core.models import Job, ScheduleSettings, SpendLog, UserSettings
+from jae.core.models import (
+    FavoriteCompany,
+    Job,
+    JobSource,
+    NotificationChannel,
+    NotificationLog,
+    ScheduleSettings,
+    SpendLog,
+    UserSettings,
+    WatchRule,
+)
 from jae.extensions import db
+from jae.notifications import notifier
 from jae.scheduler import due
 from jae.scheduler import jobs as jobs_module
 from jae.scoring import ai
@@ -405,6 +416,29 @@ def test_run_scheduled_batch_rolls_back_a_failed_transaction_before_the_final_co
         assert schedule_row.last_status == "error"
 
 
+def test_run_scheduled_batch_calls_notify_after_run_with_the_runs_started_at(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tier B calls notify_after_run(user_id, run.started_at) after discovery+scoring, best
+    effort -- dedup via NotificationLog makes this safe even though run_discovery's own
+    post-run hook already called it once."""
+    with app.app_context():
+        user = _make_user("notify-spy@example.com")
+        db.session.commit()
+        user_id = user.id
+
+        notify_spy = Mock()
+        monkeypatch.setattr(jobs_module, "notify_after_run", notify_spy)
+        monkeypatch.setattr(jobs_module, "_run_budget_gated_ai", lambda uid: None)
+
+        jobs_module.run_scheduled_batch(app, user_id)
+
+        notify_spy.assert_called_once()
+        called_user_id, called_started_at = notify_spy.call_args[0]
+        assert called_user_id == user_id
+        assert isinstance(called_started_at, datetime)
+
+
 # ---------------------------------------------------------------------------
 # jobs._run_budget_gated_ai -- hard_stop semantics
 # ---------------------------------------------------------------------------
@@ -518,6 +552,163 @@ def test_run_budget_gated_ai_zero_per_job_cost_scores_nothing_not_per_run_cap(
 
 
 # ---------------------------------------------------------------------------
+# jobs.run_favorites_watch -- Tier-A intraday favorites watch
+# ---------------------------------------------------------------------------
+
+
+def _make_channel(user_id: int) -> NotificationChannel:
+    encrypted, hint = notifier.encrypt_slack_config(
+        "https://hooks.slack.com/services/T000AAA/B111BBB/abcdefghijklmnopqrstuvwx"
+    )
+    channel = NotificationChannel(
+        user_id=user_id, type="slack", config_encrypted=encrypted, config_hint=hint
+    )
+    db.session.add(channel)
+    db.session.flush()
+    return channel
+
+
+def _make_favorites_rule(user_id: int, channel_ids: list[int]) -> WatchRule:
+    rule = WatchRule(
+        user_id=user_id,
+        name="favorites watch",
+        title_keywords=["engineer"],
+        description_keywords=["distributed"],
+        scope="favorites",
+        channel_ids=channel_ids,
+    )
+    db.session.add(rule)
+    db.session.flush()
+    return rule
+
+
+def test_run_favorites_watch_discovers_only_favorite_sources_and_notifies(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae.scraping import runner
+    from jae.scraping.base import RawJobData, SourceAdapter
+
+    fetched_keys: list[str] = []
+
+    class FakeAdapter(SourceAdapter):
+        source_type = "greenhouse"
+
+        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
+            fetched_keys.append(source.key)
+            return [
+                RawJobData(
+                    company="Acme",
+                    title="Senior Engineer",
+                    location="Remote",
+                    apply_url=f"https://{source.key}/1",
+                    source_key="greenhouse",
+                    description="Build distributed systems.",
+                )
+            ]
+
+        def health_check(self, source: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
+    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
+
+    sent: list[tuple[int, str]] = []
+
+    def fake_send(channel: NotificationChannel, text: str) -> tuple[bool, str | None]:
+        sent.append((channel.id, text))
+        return True, None
+
+    monkeypatch.setattr(notifier, "send_to_channel", fake_send)
+
+    with app.app_context():
+        user = _make_user("fav-watch@example.com")
+        db.session.flush()
+        fav_source = JobSource(key="fav", source_type="greenhouse", config={})
+        other_source = JobSource(key="other", source_type="greenhouse", config={})
+        db.session.add_all([fav_source, other_source])
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        db.session.add(
+            FavoriteCompany(user_id=user.id, company="Acme", job_source_id=fav_source.id)
+        )
+        db.session.commit()
+        user_id = user.id
+
+        jobs_module.run_favorites_watch(app, user_id)
+
+        assert fetched_keys == ["fav"]  # the un-favorited source was never fetched
+        assert len(sent) == 1
+        logs = db.session.query(NotificationLog).filter_by(user_id=user_id).all()
+        assert len(logs) == 1
+        assert user_id not in scoring_background._RUNNING_USERS  # guard released
+
+
+def test_run_favorites_watch_skips_when_run_guard_is_already_held(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user("fav-collision@example.com")
+        db.session.commit()
+        user_id = user.id
+
+        discovery_spy = Mock()
+        monkeypatch.setattr(jobs_module, "run_discovery", discovery_spy)
+
+        scoring_background._RUNNING_USERS.add(user_id)
+        try:
+            jobs_module.run_favorites_watch(app, user_id)
+            discovery_spy.assert_not_called()
+            assert user_id in scoring_background._RUNNING_USERS  # untouched, not our entry
+        finally:
+            scoring_background._RUNNING_USERS.discard(user_id)
+
+
+def test_run_favorites_watch_returns_early_with_no_favorite_sources(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No active favorites-scope rule + active channel + favorited source -> nothing to
+    discover, so run_discovery is never called."""
+    with app.app_context():
+        user = _make_user("fav-empty@example.com")
+        db.session.commit()
+        user_id = user.id
+
+        discovery_spy = Mock()
+        monkeypatch.setattr(jobs_module, "run_discovery", discovery_spy)
+
+        jobs_module.run_favorites_watch(app, user_id)
+
+        discovery_spy.assert_not_called()
+        assert user_id not in scoring_background._RUNNING_USERS
+
+
+def test_run_favorites_watch_never_raises_on_a_discovery_error(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user("fav-boom@example.com")
+        db.session.flush()
+        source = JobSource(key="boom-src", source_type="greenhouse", config={})
+        db.session.add(source)
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        db.session.add(FavoriteCompany(user_id=user.id, company="Acme", job_source_id=source.id))
+        db.session.commit()
+        user_id = user.id
+
+        def _boom(uid: int, *, progress: Any = None, source_ids: Any = None) -> int:
+            raise RuntimeError("discovery blew up")
+
+        monkeypatch.setattr(jobs_module, "run_discovery", _boom)
+
+        jobs_module.run_favorites_watch(app, user_id)  # must not raise
+
+        assert user_id not in scoring_background._RUNNING_USERS
+
+
+# ---------------------------------------------------------------------------
 # scheduler.init_scheduler
 # ---------------------------------------------------------------------------
 
@@ -564,11 +755,12 @@ def test_init_scheduler_starts_when_enabled_and_not_debug(monkeypatch: pytest.Mo
     scheduler_module.init_scheduler(flask_app)
 
     assert fake.started is True
-    assert len(fake.jobs) == 1
-    job = fake.jobs[0]
-    assert job["id"] == "jae-scheduler-tick"
-    assert job["max_instances"] == 1
-    assert job["coalesce"] is True
+    assert len(fake.jobs) == 2
+    jobs_by_id = {job["id"]: job for job in fake.jobs}
+    assert set(jobs_by_id) == {"jae-scheduler-tick", "jae-favorites-watch-tick"}
+    for job in fake.jobs:
+        assert job["max_instances"] == 1
+        assert job["coalesce"] is True
     assert scheduler_module._scheduler is fake
 
 
@@ -684,3 +876,65 @@ def test_create_app_under_test_config_does_not_start_a_scheduler(app: Flask) -> 
 
     assert app.config["ENABLE_SCHEDULER"] is False
     assert scheduler_module._scheduler is None
+
+
+# ---------------------------------------------------------------------------
+# scheduler._users_with_active_favorites_watch / _favorites_tick
+# ---------------------------------------------------------------------------
+
+
+def test_users_with_active_favorites_watch_requires_both_a_rule_and_a_channel(
+    app: Flask,
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        rule_only = _make_user("rule-only@example.com")
+        channel_only = _make_user("channel-only@example.com")
+        both = _make_user("both@example.com")
+        db.session.flush()
+
+        _make_favorites_rule(rule_only.id, [])  # no channel -> not eligible
+        _make_channel(channel_only.id)  # no rule -> not eligible
+
+        channel = _make_channel(both.id)
+        _make_favorites_rule(both.id, [channel.id])
+        db.session.commit()
+
+        assert scheduler_module._users_with_active_favorites_watch() == [both.id]
+
+
+def test_favorites_tick_calls_run_favorites_watch_sequentially_for_eligible_users(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("tick-eligible@example.com")
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        db.session.commit()
+        user_id = user.id
+
+        calls: list[int] = []
+        monkeypatch.setattr(
+            scheduler_module, "run_favorites_watch", lambda a, uid: calls.append(uid)
+        )
+
+        scheduler_module._favorites_tick(app)
+
+        assert calls == [user_id]
+
+
+def test_favorites_tick_does_nothing_when_no_users_are_eligible(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    watch_spy = Mock()
+    monkeypatch.setattr(scheduler_module, "run_favorites_watch", watch_spy)
+
+    scheduler_module._favorites_tick(app)
+
+    watch_spy.assert_not_called()

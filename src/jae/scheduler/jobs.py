@@ -9,7 +9,9 @@ import structlog
 from flask import Flask
 
 from jae import budget
+from jae.core.models import FavoriteCompany, ImportRun, NotificationChannel, WatchRule
 from jae.extensions import db
+from jae.notifications.engine import notify_after_run
 from jae.scoring import background as scoring_background
 from jae.scoring import estimate
 from jae.scoring.profile import get_or_create_default_profile
@@ -76,8 +78,15 @@ def run_scheduled_batch(app: Flask, user_id: int) -> None:
         schedule_row = budget.get_or_create_schedule(user_id)
         status = "ok"
         try:
-            run_discovery(user_id)
+            run_id = run_discovery(user_id)
             _run_budget_gated_ai(user_id)
+            # Best-effort: dedup via NotificationLog makes a second notify pass a no-op for
+            # jobs already pinged (e.g. by run_discovery's own post-run hook above), so this
+            # never double-sends -- it just makes sure a matching job still gets notified even
+            # if the AI step ran long enough to matter.
+            run = db.session.get(ImportRun, run_id)
+            if run is not None:
+                notify_after_run(user_id, run.started_at)
         except Exception:
             status = "error"
             db.session.rollback()
@@ -89,3 +98,61 @@ def run_scheduled_batch(app: Flask, user_id: int) -> None:
             schedule_row.last_run_at = datetime.now(UTC)
             schedule_row.last_status = status
             db.session.commit()
+
+
+def _favorite_source_ids_for_watch(user_id: int) -> list[int]:
+    """The user's favorited job_source_ids, but only when there's at least one active
+    favorites-scope WatchRule and at least one active NotificationChannel -- otherwise nothing
+    could ever notify, so the intraday watch has no reason to spend a discovery pass."""
+    has_active_rule = (
+        db.session.query(WatchRule)
+        .filter_by(user_id=user_id, is_active=True, scope="favorites")
+        .first()
+        is not None
+    )
+    has_active_channel = (
+        db.session.query(NotificationChannel).filter_by(user_id=user_id, is_active=True).first()
+        is not None
+    )
+    if not has_active_rule or not has_active_channel:
+        return []
+    rows = (
+        db.session.query(FavoriteCompany.job_source_id)
+        .filter(FavoriteCompany.user_id == user_id, FavoriteCompany.job_source_id.isnot(None))
+        .distinct()
+        .all()
+    )
+    return [source_id for (source_id,) in rows if source_id is not None]
+
+
+def run_favorites_watch(app: Flask, user_id: int) -> None:
+    """Tier-A intraday favorites watch: a free (no AI), sources-scoped discovery pass over the
+    user's favorited job sources, followed by notify_after_run. Reuses the same run-guard
+    pattern as run_scheduled_batch so it can never collide with a manual run or a Tier-B batch
+    for the same user -- skips entirely if the guard is already held, and only releases the
+    entry it acquired itself. No ScheduleSettings stamp (this isn't Tier B); best-effort,
+    logged, never raises."""
+    with app.app_context():
+        acquired = False
+        with scoring_background._RUNNING_USERS_LOCK:
+            if user_id in scoring_background._RUNNING_USERS:
+                _log.info("favorites_watch_skipped_run_in_progress", user_id=user_id)
+                return
+            scoring_background._RUNNING_USERS.add(user_id)
+            acquired = True
+
+        try:
+            source_ids = _favorite_source_ids_for_watch(user_id)
+            if not source_ids:
+                return
+            run_id = run_discovery(user_id, source_ids=source_ids)
+            run = db.session.get(ImportRun, run_id)
+            if run is not None:
+                notify_after_run(user_id, run.started_at)
+        except Exception:
+            db.session.rollback()
+            _log.warning("favorites_watch_error", user_id=user_id, exc_info=True)
+        finally:
+            if acquired:
+                with scoring_background._RUNNING_USERS_LOCK:
+                    scoring_background._RUNNING_USERS.discard(user_id)
