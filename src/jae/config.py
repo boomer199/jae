@@ -29,4 +29,8 @@ def load_config() -> dict[str, object]:
         # Off under pytest/CLI (see tests/conftest.py's app fixture override); the
         # dev/prod default is on -- Phase 5a's in-process APScheduler tick.
         "ENABLE_SCHEDULER": os.environ.get("ENABLE_SCHEDULER", "1") == "1",
+        # Caps the whole request body Werkzeug will read before raising 413 -- mainly guards
+        # the unauthenticated POST /api/email/inbound (see also EmailInboundSchema's per-field
+        # validate.Length caps, which return a 422 well below this).
+        "MAX_CONTENT_LENGTH": int(os.environ.get("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))),
     }

@@ -4,8 +4,9 @@ writing samples, role types, pipeline stages, tags), the Phase 2 discovery schem
 (scoring profiles, dimensions, spend log), the Phase 4a pipeline schema
 (application, stage transition, application tag, note), the Phase 4b follow-up schema
 (follow-up rules, follow-ups), the Phase 5a budget/schedule schema (budget settings,
-schedule settings), and the Phase 5b favorites/watch/notifications schema (favorite
-company, watch rule, notification channel, notification log)."""
+schedule settings), the Phase 5b favorites/watch/notifications schema (favorite
+company, watch rule, notification channel, notification log), and the Phase 5c email
+intake schema (email message, email intake settings)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -21,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -432,3 +434,50 @@ class NotificationLog(db.Model):  # type: ignore[name-defined, misc]
     status: Mapped[str] = mapped_column(String(16))
     error: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
+    """An inbound email ingested via the token-authed endpoint; matched_application_id/
+    classification/proposed_action are filled in by the email_intake pipeline.
+    applied_transition_id/prev_stage_id back a reversible auto-close undo."""
+
+    __tablename__ = "email_message"
+    __table_args__ = (
+        Index("ix_email_message_user_status_created", "user_id", "status", "created_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    from_addr: Mapped[str] = mapped_column(String(255))
+    from_domain: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(998), default="")
+    body_text: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime)
+    matched_application_id: Mapped[int | None] = mapped_column(
+        ForeignKey("application.id"), default=None
+    )
+    classification: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    status: Mapped[str] = mapped_column(String(16), default="new")
+    proposed_action: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    auto_applied: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    applied_transition_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stage_transition.id"), default=None
+    )
+    prev_stage_id: Mapped[int | None] = mapped_column(ForeignKey("stage.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
+    """A user's email-intake configuration: enabled/auto_reject_enabled gate the pipeline's
+    ingestion and auto-close guardrail; inbound_token authenticates POST /api/email/inbound
+    (no server default — existing rows are seeded lazily via get_or_create_intake)."""
+
+    __tablename__ = "email_intake_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    auto_reject_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    inbound_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    reject_confidence: Mapped[float] = mapped_column(Float, default=0.9)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)

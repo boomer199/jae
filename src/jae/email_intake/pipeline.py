@@ -1,0 +1,124 @@
+"""Email intake pipeline: parse -> match -> budget-gated classify -> guardrail actions, run
+inline and best-effort so a downstream failure never loses the already-persisted raw
+EmailMessage; also the reversible undo for a guardrail auto-close.
+"""
+
+import secrets
+from dataclasses import asdict
+from datetime import UTC, datetime
+
+import structlog
+
+from jae.core.models import Application, EmailIntakeSettings, EmailMessage, StageTransition
+from jae.email_intake import actions, ai, match, parse
+from jae.extensions import db
+
+_log = structlog.get_logger("jae.email_intake")
+
+
+def get_or_create_intake(user_id: int) -> EmailIntakeSettings:
+    """Return the user's EmailIntakeSettings row, lazily creating the disabled default (with a
+    freshly minted inbound_token) if missing. Idempotent."""
+    row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one_or_none()
+    if row is None:
+        row = EmailIntakeSettings(user_id=user_id, inbound_token=secrets.token_urlsafe(32))
+        db.session.add(row)
+        db.session.commit()
+    return row
+
+
+def process(email_id: int) -> None:
+    """Best-effort entry point for one stored EmailMessage: parse the sender domain, match it
+    to applications, classify (budget-gated -- may skip), then apply the guardrail. Any error
+    is logged and rolled back to the last safe commit; the raw email row is never lost."""
+    email = db.session.get(EmailMessage, email_id)
+    if email is None:
+        return
+    try:
+        _process(email)
+    except Exception:
+        db.session.rollback()
+        _log.warning("email_pipeline_error", email_id=email_id, exc_info=True)
+
+
+def _process(email: EmailMessage) -> None:
+    if not email.from_domain:
+        _, domain = parse.parse_address(email.from_addr)
+        email.from_domain = domain
+
+    matched_apps = match.match_applications(
+        email.user_id, email.from_domain, email.from_addr, email.subject
+    )
+    matched_app = match.best_open_match(matched_apps)
+    if matched_app is None and len(matched_apps) == 1:
+        matched_app = matched_apps[0]
+    email.matched_application_id = matched_app.id if matched_app is not None else None
+    db.session.commit()
+
+    settings = get_or_create_intake(email.user_id)
+    if not settings.enabled:
+        # The user hasn't opted in yet -- store the raw, matched row for later but never spend
+        # on classification or run the auto-apply guardrail while intake is off.
+        email.status = "new"
+        db.session.commit()
+        return
+
+    classification = ai.classify_email(email.user_id, email, matched_app)
+    if classification is None:
+        email.status = "new"
+        db.session.commit()
+        return
+
+    # Persist the classification + a safe default status before running the guardrail, so a
+    # later stage/notify failure can only roll back the guardrail's own effect -- never the
+    # classification the paid call already produced.
+    email.classification = asdict(classification)
+    email.status = "classified"
+    db.session.commit()
+
+    try:
+        actions.apply_actions(email, classification, matched_apps, settings)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        _log.warning("email_actions_error", email_id=email.id, exc_info=True)
+
+
+def undo_auto_apply(email: EmailMessage) -> None:
+    """Reverse a guardrail auto-close: move the matched application back to prev_stage_id via a
+    new StageTransition, and clear auto_applied. No-op unless the email was actually
+    auto-applied and both prev_stage_id and the matched application still exist.
+
+    Guarded against stomping a later manual move: if the application is no longer sitting in
+    the stage the auto-close itself moved it to (i.e. someone moved it again since), undo just
+    clears auto_applied without touching the current stage."""
+    if (
+        not email.auto_applied
+        or email.prev_stage_id is None
+        or email.matched_application_id is None
+    ):
+        return
+    application = db.session.get(Application, email.matched_application_id)
+    if application is None:
+        return
+
+    if email.applied_transition_id is not None:
+        transition = db.session.get(StageTransition, email.applied_transition_id)
+        if transition is not None and application.stage_id != transition.to_stage_id:
+            email.auto_applied = False
+            db.session.commit()
+            return
+
+    old_stage_id = application.stage_id
+    application.stage_id = email.prev_stage_id
+    application.stage_entered_at = datetime.now(UTC)
+    db.session.add(
+        StageTransition(
+            application_id=application.id,
+            from_stage_id=old_stage_id,
+            to_stage_id=email.prev_stage_id,
+            note="Undo auto-close from email",
+        )
+    )
+    email.auto_applied = False
+    db.session.commit()
