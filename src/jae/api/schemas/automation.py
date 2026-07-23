@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from marshmallow import Schema, ValidationError, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
+
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 
 
@@ -30,7 +32,7 @@ class BudgetSchema(Schema):
     monthly_budget_usd = fields.Float()
     hard_stop = fields.Boolean()
     alert_threshold_pct = fields.Integer()
-    updated_at = fields.DateTime(dump_only=True)
+    updated_at = UTCDateTime(dump_only=True)
 
 
 class BudgetUpdateSchema(Schema):
@@ -43,7 +45,7 @@ class ScheduleSchema(Schema):
     enabled = fields.Boolean()
     run_times = fields.List(fields.String())
     timezone = fields.String()
-    last_run_at = fields.DateTime(dump_only=True, allow_none=True)
+    last_run_at = UTCDateTime(dump_only=True, allow_none=True)
     last_status = fields.String(dump_only=True, allow_none=True)
 
 
@@ -61,5 +63,5 @@ class SpendStatusSchema(Schema):
     alert_threshold_pct = fields.Integer()
     over_threshold = fields.Boolean()
     scheduling_enabled = fields.Boolean()
-    last_run_at = fields.DateTime(allow_none=True)
+    last_run_at = UTCDateTime(allow_none=True)
     last_status = fields.String(allow_none=True)

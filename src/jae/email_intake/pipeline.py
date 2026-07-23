@@ -27,6 +27,47 @@ def get_or_create_intake(user_id: int) -> EmailIntakeSettings:
     return row
 
 
+def ingest(
+    user_id: int,
+    *,
+    from_field: str,
+    subject: str,
+    body: str,
+    received_at: datetime | None = None,
+    source_uid: int | None = None,
+    source_uidvalidity: int | None = None,
+) -> EmailMessage:
+    """Create + persist one EmailMessage row from a raw inbound message (parsing `from_field`
+    into from_addr/from_domain), then run it through `process` end to end. Shared by the
+    token-authed HTTP endpoint (api.email_inbound, which always leaves source_uid/
+    source_uidvalidity None) and the Phase 5d IMAP poller (scheduler.jobs.run_email_poll,
+    which passes the fetched message's UID/UIDVALIDITY) so both transports funnel through the
+    same ingestion shape. The (user_id, source_uidvalidity, source_uid) unique constraint on
+    EmailMessage is the durable idempotency key for IMAP-sourced rows -- callers that care
+    about not double-ingesting a re-fetched UID should check for an existing row first (see
+    run_email_poll), since this function itself will raise IntegrityError on a collision
+    rather than silently deduping."""
+    from_addr, from_domain = parse.parse_address(from_field)
+    email = EmailMessage(
+        user_id=user_id,
+        from_addr=from_addr,
+        from_domain=from_domain,
+        subject=subject,
+        body_text=body,
+        received_at=received_at or datetime.now(UTC),
+        source_uid=source_uid,
+        source_uidvalidity=source_uidvalidity,
+    )
+    db.session.add(email)
+    db.session.commit()
+
+    process(email.id)
+
+    refreshed = db.session.get(EmailMessage, email.id)
+    assert refreshed is not None
+    return refreshed
+
+
 def process(email_id: int) -> None:
     """Best-effort entry point for one stored EmailMessage: parse the sender domain, match it
     to applications, classify (budget-gated -- may skip), then apply the guardrail. Any error

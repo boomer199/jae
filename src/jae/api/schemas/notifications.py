@@ -6,8 +6,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from marshmallow import Schema, ValidationError, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
+
 SCOPE_CHOICES = ["favorites", "all"]
 CHANNEL_TYPE_CHOICES = ["slack"]
+LOCATION_FILTER_CHOICES = ["us"]
 
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 
@@ -36,7 +39,7 @@ class FavoriteCompanySchema(Schema):
     id = fields.Integer(dump_only=True)
     company = fields.String(required=True, validate=validate.Length(min=1))
     job_source_id = fields.Integer(load_default=None, allow_none=True)
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class WatchRuleSchema(Schema):
@@ -47,7 +50,10 @@ class WatchRuleSchema(Schema):
     scope = fields.String(required=True, validate=validate.OneOf(SCOPE_CHOICES))
     channel_ids = fields.List(fields.Integer(), required=True)
     is_active = fields.Boolean(load_default=True)
-    created_at = fields.DateTime(dump_only=True)
+    location_filter = fields.String(
+        load_default=None, allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
+    )
+    created_at = UTCDateTime(dump_only=True)
 
 
 class WatchRulePatchSchema(Schema):
@@ -57,6 +63,9 @@ class WatchRulePatchSchema(Schema):
     scope = fields.String(validate=validate.OneOf(SCOPE_CHOICES))
     channel_ids = fields.List(fields.Integer())
     is_active = fields.Boolean()
+    location_filter = fields.String(
+        allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
+    )
 
 
 class WatchRulePreviewSchema(Schema):
@@ -73,7 +82,7 @@ class NotificationChannelSchema(Schema):
     quiet_start = fields.String(dump_only=True, allow_none=True)
     quiet_end = fields.String(dump_only=True, allow_none=True)
     timezone = fields.String(dump_only=True)
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class NotificationChannelCreateSchema(Schema):
@@ -95,3 +104,11 @@ class NotificationChannelUpdateSchema(Schema):
 class TestPingResultSchema(Schema):
     ok = fields.Boolean()
     error = fields.String(allow_none=True)
+
+
+class NotificationSettingsSchema(Schema):
+    favorites_watch_minutes = fields.Integer(dump_only=True)
+
+
+class NotificationSettingsUpdateSchema(Schema):
+    favorites_watch_minutes = fields.Integer(validate=validate.Range(min=5))

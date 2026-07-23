@@ -10,7 +10,7 @@ import structlog
 
 from jae.core.models import FavoriteCompany, Job, NotificationChannel, NotificationLog, WatchRule
 from jae.extensions import db
-from jae.notifications import match, notifier
+from jae.notifications import location_ai, match, notifier
 
 _log = structlog.get_logger("jae.notifications")
 
@@ -48,6 +48,38 @@ def _in_quiet_hours(channel: NotificationChannel) -> bool:
     if start <= end:
         return start <= local_now < end
     return local_now >= start or local_now < end  # window wraps past midnight
+
+
+def _location_ok_for_notify(user_id: int, job: Job, rule: WatchRule) -> bool:
+    """Like match.location_ok, but for an ambiguous location on a `location_filter == "us"`
+    rule this may spend: a blank/whitespace location is still kept for free (lenient, no
+    spend); an already-cached `job.location_is_us` is reused; otherwise it calls
+    location_ai.verify_us_location (budget/key-gated) once and caches the result onto the
+    job -- so a job matched by several us-only rules in one pass is verified only once, since
+    every rule iteration in _notify_after_run's loop shares the same in-memory Job instance.
+    A None verdict (no key or no budget) is kept leniently and left uncached so it's retried
+    once budget/key are available. Only the notification path calls this -- match.location_ok
+    stays pure/free so preview_count() never spends."""
+    if rule.location_filter != "us":
+        return True  # no filter
+    loc = job.location or ""
+    if match.is_us_location(loc):
+        return True  # positive US signal wins
+    if match.is_foreign_location(loc):
+        return False  # clearly foreign w/ no US signal -> drop
+    if not loc.strip():
+        return True  # blank -- lenient, no spend
+    if job.location_is_us is not None:
+        return job.location_is_us  # already verified earlier this pass (or a prior one)
+    verdict = location_ai.verify_us_location(user_id, job)
+    if verdict is None:
+        return True  # no key / no budget -- lenient, don't cache so it retries later
+    job.location_is_us = verdict
+    # Persist immediately: this job may end up unsent (dropped here, quiet hours, or already
+    # notified on another channel), in which case _notify_after_run's later per-channel
+    # commits would never touch it -- the verdict must survive regardless.
+    db.session.commit()
+    return verdict
 
 
 def _digest_text(jobs: list[Job]) -> str:
@@ -120,6 +152,8 @@ def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
             if not match.matches(job, rule):
                 continue
             if not match.in_scope(job, rule, favorite_source_ids, favorite_companies):
+                continue
+            if not _location_ok_for_notify(user_id, job, rule):
                 continue
             for channel_id in rule.channel_ids:
                 if channel_id not in channels_by_id:

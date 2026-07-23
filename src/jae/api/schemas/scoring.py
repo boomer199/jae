@@ -4,6 +4,7 @@ dimensions), deterministic-run result, AI estimate/run/progress, and the SpendLo
 
 from marshmallow import Schema, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
 from jae.api.schemas.settings import MODEL_CHOICES
 
 
@@ -82,7 +83,7 @@ class SpendLogSchema(Schema):
     output_tokens = fields.Integer()
     cost_usd = fields.Float()
     job_count = fields.Integer()
-    created_at = fields.DateTime()
+    created_at = UTCDateTime()
 
 
 class SpendPageSchema(Schema):

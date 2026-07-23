@@ -4,6 +4,7 @@ representation returned by triage (track), and the applications board/detail/mut
 from marshmallow import Schema, fields, validate
 
 from jae.api.schemas.discovery import JobDetailSchema
+from jae.api.schemas.fields import UTCDateTime
 from jae.api.schemas.settings import TagSchema
 
 
@@ -20,9 +21,9 @@ class ApplicationSchema(Schema):
     id = fields.Integer(dump_only=True)
     job_id = fields.Integer(dump_only=True)
     stage_id = fields.Integer(dump_only=True)
-    created_at = fields.DateTime(dump_only=True)
-    updated_at = fields.DateTime(dump_only=True)
-    stage_entered_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
+    updated_at = UTCDateTime(dump_only=True)
+    stage_entered_at = UTCDateTime(dump_only=True)
 
 
 class JobSummarySchema(Schema):
@@ -45,14 +46,14 @@ class ApplicationListItemSchema(Schema):
 class ApplicationNoteSchema(Schema):
     id = fields.Integer(dump_only=True)
     body = fields.String(dump_only=True)
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class ApplicationTransitionSchema(Schema):
     from_stage_id = fields.Integer(data_key="from", dump_only=True, allow_none=True)
     to_stage_id = fields.Integer(data_key="to", dump_only=True)
     note = fields.String(dump_only=True)
-    created_at = fields.DateTime(dump_only=True)
+    created_at = UTCDateTime(dump_only=True)
 
 
 class ApplicationDetailSchema(ApplicationListItemSchema):

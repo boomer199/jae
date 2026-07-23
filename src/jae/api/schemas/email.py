@@ -3,6 +3,8 @@ email inbox (list/detail/apply-dismiss-undo), and intake settings (token + toggl
 
 from marshmallow import Schema, fields, validate
 
+from jae.api.schemas.fields import UTCDateTime
+
 STATUS_CHOICES = ["new", "classified", "actioned", "dismissed"]
 ACTION_CHOICES = ["apply", "dismiss", "undo"]
 
@@ -18,7 +20,7 @@ class EmailInboundSchema(Schema):
     # 256_000 is a generous cap for a plain-text body well under MAX_CONTENT_LENGTH.
     subject = fields.String(load_default="", validate=validate.Length(max=998))
     body = fields.String(load_default="", validate=validate.Length(max=256_000))
-    received_at = fields.DateTime(load_default=None, allow_none=True)
+    received_at = UTCDateTime(load_default=None, allow_none=True)
 
 
 class EmailInboundResultSchema(Schema):
@@ -42,7 +44,7 @@ class EmailSummarySchema(Schema):
     id = fields.Integer(dump_only=True)
     from_addr = fields.String(dump_only=True)
     subject = fields.String(dump_only=True)
-    received_at = fields.DateTime(dump_only=True)
+    received_at = UTCDateTime(dump_only=True)
     status = fields.String(dump_only=True)
     classification = fields.Nested(EmailClassificationSchema, dump_only=True, allow_none=True)
     matched_application_id = fields.Integer(dump_only=True, allow_none=True)
@@ -71,6 +73,15 @@ class EmailIntakeSettingsSchema(Schema):
     reject_confidence = fields.Float(dump_only=True)
     inbound_token = fields.String(dump_only=True)
     inbound_address = fields.String(dump_only=True)
+    imap_host = fields.String(dump_only=True)
+    imap_port = fields.Integer(dump_only=True)
+    imap_username = fields.String(dump_only=True, allow_none=True)
+    imap_folder = fields.String(dump_only=True)
+    # Never the password/encrypted blob -- only whether one is configured.
+    imap_password_set = fields.Boolean(dump_only=True)
+    imap_last_poll_at = UTCDateTime(dump_only=True, allow_none=True)
+    imap_last_status = fields.String(dump_only=True, allow_none=True)
+    imap_last_error = fields.String(dump_only=True, allow_none=True)
 
 
 class EmailIntakeSettingsUpdateSchema(Schema):
@@ -78,3 +89,18 @@ class EmailIntakeSettingsUpdateSchema(Schema):
     auto_reject_enabled = fields.Boolean()
     reject_confidence = fields.Float(validate=validate.Range(min=0.0, max=1.0))
     regenerate_token = fields.Boolean(load_default=False)
+    imap_host = fields.String(validate=validate.Length(min=1))
+    imap_port = fields.Integer(validate=validate.Range(min=1, max=65535))
+    imap_username = fields.String(allow_none=True, validate=validate.Length(max=255))
+    # Write-only: never echoed back. "" clears the stored credential to None.
+    imap_password = fields.String(validate=validate.Length(max=4096))
+    imap_folder = fields.String(validate=validate.Length(min=1))
+
+
+class EmailTestConnectionResultSchema(Schema):
+    ok = fields.Boolean(dump_only=True)
+    error = fields.String(dump_only=True, allow_none=True)
+
+
+class EmailSyncResultSchema(Schema):
+    ingested = fields.Integer(dump_only=True)

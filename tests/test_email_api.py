@@ -5,6 +5,7 @@ default test user has no Anthropic key, so ai.classify_email's own budget/key ga
 paid call without any patching; one test patches pipeline.process directly to assert wiring.
 """
 
+import json
 from typing import Any
 
 from flask.testing import FlaskClient
@@ -571,6 +572,14 @@ def test_get_settings_lazily_creates_and_returns_token(client: FlaskClient) -> N
     assert body["reject_confidence"] == 0.9
     assert body["inbound_token"]
     assert body["inbound_address"] == body["inbound_token"]
+    assert body["imap_host"] == "imap.gmail.com"
+    assert body["imap_port"] == 993
+    assert body["imap_username"] is None
+    assert body["imap_folder"] == "INBOX"
+    assert body["imap_password_set"] is False
+    assert body["imap_last_poll_at"] is None
+    assert body["imap_last_status"] is None
+    assert body["imap_last_error"] is None
 
 
 def test_put_settings_toggles_auto_reject(client: FlaskClient) -> None:
@@ -615,3 +624,245 @@ def test_settings_isolated_per_user(client: FlaskClient) -> None:
     client.put("/api/email/settings", headers=ha, json={"auto_reject_enabled": True})
     b_after = client.get("/api/email/settings", headers=hb).get_json()
     assert b_after["auto_reject_enabled"] is False
+
+
+# ---------------------------------------------------------------------------
+# PUT /api/email/settings -- IMAP mailbox fields (Phase 5d)
+# ---------------------------------------------------------------------------
+
+
+def test_put_imap_password_stored_encrypted_and_never_returned(
+    client: FlaskClient, app: Any
+) -> None:
+    from jae.core import crypto
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-pw@example.com")
+    resp = client.put(
+        "/api/email/settings",
+        headers=h,
+        json={
+            "imap_username": "jobs@example.com",
+            "imap_password": "app-password-secret",
+            "imap_host": "imap.gmail.com",
+            "imap_port": 993,
+            "imap_folder": "INBOX",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["imap_username"] == "jobs@example.com"
+    assert body["imap_password_set"] is True
+    assert "imap_password" not in body
+    assert "imap_password_encrypted" not in body
+    assert "app-password-secret" not in json.dumps(body)
+
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-pw@example.com").one()
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user.id).one()
+        assert row.imap_password_encrypted is not None
+        assert row.imap_password_encrypted != "app-password-secret"
+        assert crypto.decrypt(row.imap_password_encrypted) == "app-password-secret"
+
+    # GET must also never leak it
+    get_body = client.get("/api/email/settings", headers=h).get_json()
+    assert get_body["imap_password_set"] is True
+    assert "imap_password" not in get_body
+
+
+def test_put_empty_imap_password_clears_it(client: FlaskClient, app: Any) -> None:
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-clear@example.com")
+    client.put(
+        "/api/email/settings",
+        headers=h,
+        json={"imap_username": "jobs@example.com", "imap_password": "secret"},
+    )
+    resp = client.put("/api/email/settings", headers=h, json={"imap_password": ""})
+    assert resp.status_code == 200
+    assert resp.get_json()["imap_password_set"] is False
+
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-clear@example.com").one()
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user.id).one()
+        assert row.imap_password_encrypted is None
+
+
+def test_put_changing_imap_username_clears_watermark(client: FlaskClient, app: Any) -> None:
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-watermark@example.com")
+    client.put(
+        "/api/email/settings",
+        headers=h,
+        json={"imap_username": "jobs@example.com", "imap_password": "secret"},
+    )
+
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-watermark@example.com").one()
+        user_id = user.id
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        row.imap_last_uid = 42
+        row.imap_uidvalidity = 100
+        db.session.commit()
+
+    # Unrelated field change must NOT clear the watermark.
+    resp = client.put("/api/email/settings", headers=h, json={"enabled": True})
+    assert resp.status_code == 200
+    with app.app_context():
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        assert row.imap_last_uid == 42
+        assert row.imap_uidvalidity == 100
+
+    # Changing imap_username must reset the watermark (new mailbox -> re-seed forward-only).
+    resp = client.put("/api/email/settings", headers=h, json={"imap_username": "other@example.com"})
+    assert resp.status_code == 200
+    with app.app_context():
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        assert row.imap_last_uid is None
+        assert row.imap_uidvalidity is None
+
+
+def test_put_changing_imap_host_clears_watermark(client: FlaskClient, app: Any) -> None:
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-host@example.com")
+    client.put(
+        "/api/email/settings",
+        headers=h,
+        json={"imap_username": "jobs@example.com", "imap_password": "secret"},
+    )
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-host@example.com").one()
+        user_id = user.id
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        row.imap_last_uid = 5
+        row.imap_uidvalidity = 9
+        db.session.commit()
+
+    resp = client.put("/api/email/settings", headers=h, json={"imap_host": "imap.other.com"})
+    assert resp.status_code == 200
+    with app.app_context():
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        assert row.imap_last_uid is None
+        assert row.imap_uidvalidity is None
+
+
+def test_put_changing_imap_folder_clears_watermark(client: FlaskClient, app: Any) -> None:
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-folder@example.com")
+    client.put(
+        "/api/email/settings",
+        headers=h,
+        json={"imap_username": "jobs@example.com", "imap_password": "secret"},
+    )
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-folder@example.com").one()
+        user_id = user.id
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        row.imap_last_uid = 5
+        row.imap_uidvalidity = 9
+        db.session.commit()
+
+    resp = client.put("/api/email/settings", headers=h, json={"imap_folder": "Jobs"})
+    assert resp.status_code == 200
+    with app.app_context():
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        assert row.imap_last_uid is None
+        assert row.imap_uidvalidity is None
+
+
+def test_put_null_imap_username_clears_it_and_resets_watermark(
+    client: FlaskClient, app: Any
+) -> None:
+    """imap_username is allow_none=True (JSON null, not ""), so explicit null is the clear
+    path -- it must null out the stored username and, like any username change, reset the
+    UID watermark since it points at a different mailbox."""
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-clear-username@example.com")
+    client.put(
+        "/api/email/settings",
+        headers=h,
+        json={"imap_username": "jobs@example.com", "imap_password": "secret"},
+    )
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-clear-username@example.com").one()
+        user_id = user.id
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        row.imap_last_uid = 42
+        row.imap_uidvalidity = 100
+        db.session.commit()
+
+    resp = client.put("/api/email/settings", headers=h, json={"imap_username": None})
+    assert resp.status_code == 200
+    assert resp.get_json()["imap_username"] is None
+
+    with app.app_context():
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        assert row.imap_username is None
+        assert row.imap_last_uid is None
+        assert row.imap_uidvalidity is None
+
+
+def test_put_imap_settings_isolated_per_user(client: FlaskClient) -> None:
+    ha = _auth(client, "imap-iso-a@example.com")
+    hb = _auth(client, "imap-iso-b@example.com")
+
+    client.put(
+        "/api/email/settings",
+        headers=ha,
+        json={"imap_username": "a-jobs@example.com", "imap_password": "secret-a"},
+    )
+
+    b_settings = client.get("/api/email/settings", headers=hb).get_json()
+    assert b_settings["imap_username"] is None
+    assert b_settings["imap_password_set"] is False
+
+
+# ---------------------------------------------------------------------------
+# POST /api/email/settings/test
+# ---------------------------------------------------------------------------
+
+
+def test_post_settings_test_ok(client: FlaskClient, monkeypatch: Any) -> None:
+    from jae.api import email_settings as email_settings_api
+
+    monkeypatch.setattr(
+        email_settings_api.mailbox, "test_connection", lambda settings: (True, None)
+    )
+    h = _auth(client, "imap-test-ok@example.com")
+    resp = client.post("/api/email/settings/test", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == {"ok": True, "error": None}
+
+
+def test_post_settings_test_failure(client: FlaskClient, monkeypatch: Any) -> None:
+    from jae.api import email_settings as email_settings_api
+
+    monkeypatch.setattr(
+        email_settings_api.mailbox,
+        "test_connection",
+        lambda settings: (False, "LOGIN failed"),
+    )
+    h = _auth(client, "imap-test-fail@example.com")
+    resp = client.post("/api/email/settings/test", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == {"ok": False, "error": "LOGIN failed"}
+
+
+# ---------------------------------------------------------------------------
+# POST /api/email/settings/sync
+# ---------------------------------------------------------------------------
+
+
+def test_post_settings_sync_returns_ingested_count(client: FlaskClient, monkeypatch: Any) -> None:
+    from jae.api import email_settings as email_settings_api
+
+    monkeypatch.setattr(email_settings_api, "run_email_poll", lambda app, user_id: 3)
+    h = _auth(client, "imap-sync@example.com")
+    resp = client.post("/api/email/settings/sync", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == {"ingested": 3}

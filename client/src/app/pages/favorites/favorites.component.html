@@ -1,0 +1,45 @@
+<h1 class="font-serif text-3xl font-semibold">Favorites</h1>
+<p class="mt-1 max-w-prose text-sm text-muted">Companies you've starred from the inbox or a job's detail page.</p>
+
+@if (!store.loaded()) {
+  <p class="mt-6 text-sm text-muted">Loading favorites…</p>
+} @else if (totalCount() === 0) {
+  <div class="mt-6 max-w-lg">
+    <jae-empty-state
+      title="No favorites yet"
+      message="Star companies from the inbox or a job's detail page to see them here."
+    />
+  </div>
+} @else {
+  <div class="mt-6 flex flex-wrap items-center justify-between gap-4">
+    <p class="text-sm font-semibold text-ink">
+      {{ totalCount() }} {{ totalCount() === 1 ? 'company' : 'companies' }}
+    </p>
+    <label class="block w-64">
+      <span class="mb-1.5 block text-xs font-semibold text-muted">Filter</span>
+      <input
+        type="text"
+        aria-label="Filter companies"
+        placeholder="Filter by company name"
+        class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="query()"
+        (input)="query.set($any($event.target).value)"
+      />
+    </label>
+  </div>
+
+  <div class="mt-4 flex flex-col gap-2">
+    @for (favorite of filtered(); track favorite.id) {
+      <div
+        data-testid="favorite-row"
+        class="flex items-center justify-between gap-4 rounded-card border border-line bg-surface px-4 py-3"
+      >
+        <span data-testid="favorite-name" class="font-medium text-ink">{{ favorite.company }}</span>
+        <button jae-button variant="danger" (click)="remove(favorite.company)">Remove</button>
+      </div>
+    } @empty {
+      <p class="text-sm text-muted">No companies match “{{ query() }}”.</p>
+    }
+  </div>
+}

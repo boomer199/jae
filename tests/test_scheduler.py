@@ -792,13 +792,42 @@ def test_init_scheduler_starts_when_enabled_and_not_debug(monkeypatch: pytest.Mo
     scheduler_module.init_scheduler(flask_app)
 
     assert fake.started is True
-    assert len(fake.jobs) == 2
+    assert len(fake.jobs) == 3
     jobs_by_id = {job["id"]: job for job in fake.jobs}
-    assert set(jobs_by_id) == {"jae-scheduler-tick", "jae-favorites-watch-tick"}
+    assert set(jobs_by_id) == {
+        "jae-scheduler-tick",
+        "jae-email-poll-tick",
+        "jae-favorites-watch-tick",
+    }
     for job in fake.jobs:
         assert job["max_instances"] == 1
         assert job["coalesce"] is True
     assert scheduler_module._scheduler is fake
+
+
+def test_init_scheduler_wires_email_poll_and_favorites_tick_intervals_from_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The email-poll and favorites-watch ticks' IntervalTrigger must actually be built from
+    config EMAIL_POLL_MINUTES / FAVORITES_TICK_MINUTES, not just hardcoded defaults -- use
+    distinct values here so a wiring bug (e.g. swapped or ignored config) can't hide behind
+    both ticks sharing the same default of 5."""
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+    fake = _FakeApscheduler()
+    monkeypatch.setattr(scheduler_module, "BackgroundScheduler", lambda: fake)
+
+    flask_app = Flask(__name__)
+    flask_app.config["ENABLE_SCHEDULER"] = True
+    flask_app.config["EMAIL_POLL_MINUTES"] = 11
+    flask_app.config["FAVORITES_TICK_MINUTES"] = 17
+    flask_app.debug = False
+    scheduler_module.init_scheduler(flask_app)
+
+    jobs_by_id = {job["id"]: job for job in fake.jobs}
+    assert jobs_by_id["jae-email-poll-tick"]["trigger"].interval == timedelta(minutes=11)
+    assert jobs_by_id["jae-favorites-watch-tick"]["trigger"].interval == timedelta(minutes=17)
 
 
 def test_init_scheduler_skips_in_debug_without_reloader_main_process(
@@ -975,6 +1004,89 @@ def test_favorites_tick_does_nothing_when_no_users_are_eligible(
     scheduler_module._favorites_tick(app)
 
     watch_spy.assert_not_called()
+
+
+def test_favorites_tick_skips_a_user_still_within_their_cadence_window(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user whose favorites_watch_last_at is more recent than their own
+    favorites_watch_minutes must be skipped even though _users_with_active_favorites_watch
+    finds them eligible -- the live per-user cadence, not just rule+channel eligibility."""
+    from jae import scheduler as scheduler_module
+    from jae.notifications.settings import get_or_create_notification_settings
+
+    with app.app_context():
+        user = _make_user("cadence-recent@example.com")
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        ns = get_or_create_notification_settings(user.id)
+        ns.favorites_watch_minutes = 30
+        ns.favorites_watch_last_at = datetime.now(UTC) - timedelta(minutes=5)
+        db.session.commit()
+
+    watch_spy = Mock()
+    monkeypatch.setattr(scheduler_module, "run_favorites_watch", watch_spy)
+
+    scheduler_module._favorites_tick(app)
+
+    watch_spy.assert_not_called()
+
+
+def test_favorites_tick_runs_a_user_past_due_and_stamps_favorites_watch_last_at(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+    from jae.notifications.settings import get_or_create_notification_settings
+
+    with app.app_context():
+        user = _make_user("cadence-due@example.com")
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        ns = get_or_create_notification_settings(user.id)
+        ns.favorites_watch_minutes = 15
+        ns.favorites_watch_last_at = datetime.now(UTC) - timedelta(minutes=20)
+        db.session.commit()
+        user_id = user.id
+
+    calls: list[int] = []
+    monkeypatch.setattr(scheduler_module, "run_favorites_watch", lambda a, uid: calls.append(uid))
+
+    before = datetime.now(UTC)
+    scheduler_module._favorites_tick(app)
+    after = datetime.now(UTC)
+
+    assert calls == [user_id]
+    with app.app_context():
+        ns = get_or_create_notification_settings(user_id)
+        stamped = ns.favorites_watch_last_at
+        assert stamped is not None
+        stamped_aware = stamped if stamped.tzinfo is not None else stamped.replace(tzinfo=UTC)
+        assert before <= stamped_aware <= after
+
+
+def test_favorites_tick_runs_a_user_with_no_prior_favorites_watch_last_at(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """favorites_watch_last_at is None (the lazily-created default) -- must be treated as
+    due, not skipped."""
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("cadence-never-run@example.com")
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        db.session.commit()
+        user_id = user.id
+
+    calls: list[int] = []
+    monkeypatch.setattr(scheduler_module, "run_favorites_watch", lambda a, uid: calls.append(uid))
+
+    scheduler_module._favorites_tick(app)
+
+    assert calls == [user_id]
 
 
 # ---------------------------------------------------------------------------

@@ -34,6 +34,24 @@ function usd(value: number | undefined): string {
   return `$${(value ?? 0).toFixed(2)}`;
 }
 
+/** Curated IANA zones offered in the timezone select — common US zones + UTC + a few major
+ * international ones, chosen to steer users away from fixed-offset zones (EST/PST) that drift
+ * under DST. */
+const TIMEZONES = [
+  'UTC',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Anchorage',
+  'Pacific/Honolulu',
+  'Europe/London',
+  'Europe/Paris',
+  'Asia/Kolkata',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+];
+
 @Component({
   selector: 'jae-settings-automation',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -78,6 +96,12 @@ export class AutomationSectionComponent {
     const s = this.status();
     if (!s?.last_run_at) return 'Never run yet';
     return `${s.last_status ?? 'unknown'} — ${new Date(s.last_run_at).toLocaleString()}`;
+  });
+  /** The curated zone list, with the currently-saved timezone prepended when it isn't already
+   * in that list — so switching to the select never silently discards an off-list value. */
+  readonly timezoneOptions = computed(() => {
+    const current = this.timezone();
+    return current && !TIMEZONES.includes(current) ? [current, ...TIMEZONES] : TIMEZONES;
   });
 
   constructor() {

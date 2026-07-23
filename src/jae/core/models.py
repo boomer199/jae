@@ -5,8 +5,9 @@ writing samples, role types, pipeline stages, tags), the Phase 2 discovery schem
 (application, stage transition, application tag, note), the Phase 4b follow-up schema
 (follow-up rules, follow-ups), the Phase 5a budget/schedule schema (budget settings,
 schedule settings), the Phase 5b favorites/watch/notifications schema (favorite
-company, watch rule, notification channel, notification log), and the Phase 5c email
-intake schema (email message, email intake settings)."""
+company, watch rule, notification channel, notification log), the Phase 5c email
+intake schema (email message, email intake settings), and the Phase 5d IMAP bridge
+schema (imap_* fields on email intake settings, notification settings)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -206,6 +207,10 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     ai_concerns: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     ai_flags: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # None = not yet AI-verified for a US-only watch rule; set once by
+    # notifications.location_ai.verify_us_location and cached from then on (see
+    # notifications.engine._notify_after_run and notifications.match.location_ok).
+    location_is_us: Mapped[bool | None] = mapped_column(Boolean, default=None)
 
 
 class ScoringProfile(db.Model):  # type: ignore[name-defined, misc]
@@ -389,7 +394,9 @@ class FavoriteCompany(db.Model):  # type: ignore[name-defined, misc]
 
 class WatchRule(db.Model):  # type: ignore[name-defined, misc]
     """A user's WORD-1 (title) / WORD-2 (description) keyword watch, scoped to favorites or
-    all jobs, fanning out to one or more NotificationChannels via channel_ids."""
+    all jobs, fanning out to one or more NotificationChannels via channel_ids.
+    location_filter "us" (nullable, default None = no filter) applies match.location_ok's
+    lenient US-only policy on top of the keyword/scope match."""
 
     __tablename__ = "watch_rule"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -401,6 +408,7 @@ class WatchRule(db.Model):  # type: ignore[name-defined, misc]
     channel_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    location_filter: Mapped[str | None] = mapped_column(String(16), default=None)
 
 
 class NotificationChannel(db.Model):  # type: ignore[name-defined, misc]
@@ -439,11 +447,24 @@ class NotificationLog(db.Model):  # type: ignore[name-defined, misc]
 class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
     """An inbound email ingested via the token-authed endpoint; matched_application_id/
     classification/proposed_action are filled in by the email_intake pipeline.
-    applied_transition_id/prev_stage_id back a reversible auto-close undo."""
+    applied_transition_id/prev_stage_id back a reversible auto-close undo. source_uid/
+    source_uidvalidity (Phase 5d, nullable -- only set for IMAP-sourced messages; the
+    token-authed HTTP endpoint always leaves both None) are the durable per-message
+    idempotency key: the unique constraint on (user_id, source_uidvalidity, source_uid) makes
+    re-ingesting the same IMAP message impossible by construction, even across a crash/commit
+    gap that leaves the watermark stale. NULLs are distinct in a multi-column unique
+    constraint in both SQLite and Postgres, so any number of HTTP-sourced rows (source_uid
+    NULL) for the same user remain unconstrained."""
 
     __tablename__ = "email_message"
     __table_args__ = (
         Index("ix_email_message_user_status_created", "user_id", "status", "created_at"),
+        UniqueConstraint(
+            "user_id",
+            "source_uidvalidity",
+            "source_uid",
+            name="uq_email_message_user_source_uid",
+        ),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
@@ -452,6 +473,8 @@ class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
     subject: Mapped[str] = mapped_column(String(998), default="")
     body_text: Mapped[str] = mapped_column(Text, default="")
     received_at: Mapped[datetime] = mapped_column(DateTime)
+    source_uid: Mapped[int | None] = mapped_column(Integer, default=None)
+    source_uidvalidity: Mapped[int | None] = mapped_column(Integer, default=None)
     matched_application_id: Mapped[int | None] = mapped_column(
         ForeignKey("application.id"), default=None
     )
@@ -469,7 +492,11 @@ class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
 class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
     """A user's email-intake configuration: enabled/auto_reject_enabled gate the pipeline's
     ingestion and auto-close guardrail; inbound_token authenticates POST /api/email/inbound
-    (no server default — existing rows are seeded lazily via get_or_create_intake)."""
+    (no server default — existing rows are seeded lazily via get_or_create_intake). The imap_*
+    columns (Phase 5d) configure the read-only mailbox poll: imap_last_uid/imap_uidvalidity are
+    the UID dedup watermark, imap_last_poll_at/imap_last_status/imap_last_error are written by
+    the scheduler tick after every poll. Polling is gated on enabled + imap_username +
+    imap_password_encrypted all being set -- no separate IMAP on/off switch."""
 
     __tablename__ = "email_intake_settings"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -480,4 +507,29 @@ class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
     )
     inbound_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     reject_confidence: Mapped[float] = mapped_column(Float, default=0.9)
+    imap_host: Mapped[str] = mapped_column(
+        String(255), default="imap.gmail.com", server_default="imap.gmail.com"
+    )
+    imap_port: Mapped[int] = mapped_column(Integer, default=993, server_default="993")
+    imap_username: Mapped[str | None] = mapped_column(String(255), default=None)
+    imap_password_encrypted: Mapped[str | None] = mapped_column(Text, default=None)
+    imap_folder: Mapped[str] = mapped_column(String(255), default="INBOX", server_default="INBOX")
+    imap_last_uid: Mapped[int | None] = mapped_column(Integer, default=None)
+    imap_uidvalidity: Mapped[int | None] = mapped_column(Integer, default=None)
+    imap_last_poll_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    imap_last_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    imap_last_error: Mapped[str | None] = mapped_column(Text, default=None)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
+class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
+    """A user's live notification cadence prefs (Phase 5d); favorites_watch_minutes/
+    favorites_watch_last_at drive the scheduler's per-user favorites-watch cadence gate.
+    Lazily seeded via notifications.settings.get_or_create_notification_settings."""
+
+    __tablename__ = "notification_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    favorites_watch_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    favorites_watch_last_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)

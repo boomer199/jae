@@ -20,14 +20,14 @@ const STATUS = {
   last_status: null,
 };
 
-function fieldByLabel(root: HTMLElement, label: string): HTMLInputElement | HTMLTextAreaElement {
+function fieldByLabel(root: HTMLElement, label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement {
   const span = Array.from(root.querySelectorAll('label > span')).find((s) => s.textContent?.trim() === label);
-  const el = span?.parentElement?.querySelector('input, textarea');
+  const el = span?.parentElement?.querySelector('input, textarea, select');
   if (!el) throw new Error(`No field found for label "${label}"`);
-  return el as HTMLInputElement | HTMLTextAreaElement;
+  return el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 }
 
-function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
   el.value = value;
   el.dispatchEvent(new Event('input'));
 }
@@ -140,5 +140,63 @@ describe('AutomationSectionComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Autonomous AI is off');
     expect(el.querySelector('.spend-section .h-2')).toBeNull();
+  });
+
+  it('renders the timezone field as a <select> with the curated zone list', async () => {
+    const { fixture, http } = setup();
+    flushAll(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const select = fieldByLabel(el, 'Timezone') as HTMLSelectElement;
+    expect(select.tagName).toBe('SELECT');
+    const options = Array.from(select.options).map((o) => o.value);
+    expect(options).toEqual([
+      'UTC',
+      'America/New_York',
+      'America/Chicago',
+      'America/Denver',
+      'America/Los_Angeles',
+      'America/Anchorage',
+      'Pacific/Honolulu',
+      'Europe/London',
+      'Europe/Paris',
+      'Asia/Kolkata',
+      'Asia/Tokyo',
+      'Australia/Sydney',
+    ]);
+    expect(select.value).toBe('UTC');
+  });
+
+  it('selecting a different timezone and saving calls updateSchedule with the new zone', async () => {
+    const { fixture, http } = setup();
+    flushAll(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const select = fieldByLabel(el, 'Timezone') as HTMLSelectElement;
+    select.value = 'Asia/Tokyo';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const saveButton = el.querySelector('.scheduling-section button') as HTMLButtonElement;
+    saveButton.dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/schedule') && r.method === 'PUT');
+    expect(req.request.body.timezone).toBe('Asia/Tokyo');
+    req.flush({ ...SCHEDULE, timezone: 'Asia/Tokyo' });
+  });
+
+  it('prepends the saved timezone as an extra option when it is not in the curated list, so it is not lost', async () => {
+    const { fixture, http } = setup();
+    flushAll(http, BUDGET, { ...SCHEDULE, timezone: 'EST' }, STATUS);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const select = fieldByLabel(el, 'Timezone') as HTMLSelectElement;
+    const options = Array.from(select.options).map((o) => o.value);
+    expect(options[0]).toBe('EST');
+    expect(options.filter((o) => o === 'EST')).toHaveLength(1);
+    expect(select.value).toBe('EST');
   });
 });

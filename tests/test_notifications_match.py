@@ -1,10 +1,21 @@
 """Tests for the WORD-1/WORD-2 keyword watch matcher: matches(), in_scope(), preview_count()."""
 
+from unittest.mock import Mock
+
+import pytest
 from flask import Flask
 
 from jae.core.models import FavoriteCompany, Job, JobSource, User, WatchRule
 from jae.extensions import db
-from jae.notifications.match import in_scope, matches, preview_count
+from jae.notifications import location_ai
+from jae.notifications.match import (
+    in_scope,
+    is_foreign_location,
+    is_us_location,
+    location_ok,
+    matches,
+    preview_count,
+)
 
 
 def _make_user(email: str = "a@example.com") -> User:
@@ -19,6 +30,7 @@ def _make_rule(
     title_keywords: list[str],
     description_keywords: list[str],
     scope: str = "all",
+    location_filter: str | None = None,
 ) -> WatchRule:
     rule = WatchRule(
         user_id=user_id,
@@ -26,6 +38,7 @@ def _make_rule(
         title_keywords=title_keywords,
         description_keywords=description_keywords,
         scope=scope,
+        location_filter=location_filter,
     )
     db.session.add(rule)
     db.session.flush()
@@ -39,6 +52,7 @@ def _make_job(
     company: str = "Acme",
     job_source_id: int | None = None,
     is_active: bool = True,
+    location: str = "",
 ) -> Job:
     job = Job(
         user_id=user_id,
@@ -49,6 +63,7 @@ def _make_job(
         source_key="gh",
         job_source_id=job_source_id,
         is_active=is_active,
+        location=location,
     )
     db.session.add(job)
     db.session.flush()
@@ -224,3 +239,321 @@ def test_preview_count_isolated_per_user(app: Flask) -> None:
         rule_a = _make_rule(user_a.id, ["rust"], ["distributed"], scope="all")
         _make_job(user_b.id, title="Rust Engineer", description="distributed systems")
         assert preview_count(user_a.id, rule_a) == 0
+
+
+def test_preview_count_excludes_foreign_job_for_us_only_rule(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], scope="all", location_filter="us")
+        _make_job(
+            user.id,
+            title="Rust Engineer",
+            description="distributed systems",
+            location="London, UK",
+        )
+        _make_job(
+            user.id,
+            title="Rust Engineer 2",
+            description="distributed systems",
+            location="Austin, TX",
+        )
+        assert preview_count(user.id, rule) == 1
+
+
+# -- is_us_location() / is_foreign_location() truth table ---------------------
+
+
+def test_is_us_location_state_abbr_and_city() -> None:
+    assert is_us_location("US, CA, Santa Clara") is True
+
+
+def test_is_us_location_remote_usa() -> None:
+    assert is_us_location("Remote - USA") is True
+
+
+def test_is_us_location_full_state_and_country_phrase() -> None:
+    assert is_us_location("Austin, Texas, United States") is True
+
+
+def test_is_us_location_city_and_state_abbr() -> None:
+    assert is_us_location("New York, NY") is True
+
+
+def test_is_us_location_bare_city_name() -> None:
+    assert is_us_location("San Francisco") is True
+
+
+def test_is_us_location_austin_tx_not_via_us_substring_inside_austin() -> None:
+    # Must be true (Austin is a US city / TX is a state), but NOT because "us" is a raw
+    # substring of "Austin" -- the delimited-token check must reject that false hit. Prove
+    # the rejection directly: a city with no "us"/state/city signal of its own, but which
+    # contains "us" as a raw (non-delimited) substring, must NOT register as a US signal.
+    assert is_us_location("Austin, TX") is True
+    assert is_us_location("Brussels") is False  # contains "us" as a raw substring only
+
+
+def test_is_us_location_houston_tx_not_via_us_substring_inside_houston() -> None:
+    assert is_us_location("Houston, TX") is True
+
+
+def test_is_us_location_london_uk_is_false() -> None:
+    assert is_us_location("London, UK") is False
+
+
+def test_is_us_location_ambiguous_or_blank_is_false() -> None:
+    assert is_us_location("Hybrid") is False
+    assert is_us_location("3 Locations") is False
+    assert is_us_location("") is False
+
+
+def test_is_us_location_ontario_ca_true_via_state_abbr() -> None:
+    # ", CA" is treated as the California abbreviation -- the deliberate asymmetry.
+    assert is_us_location("Ontario, CA") is True
+
+
+def test_is_foreign_location_london_uk() -> None:
+    assert is_foreign_location("London, UK") is True
+
+
+def test_is_foreign_location_toronto_canada() -> None:
+    assert is_foreign_location("Toronto, Canada") is True
+
+
+def test_is_foreign_location_bengaluru_india() -> None:
+    assert is_foreign_location("Bengaluru, India") is True
+
+
+def test_is_foreign_location_sao_paulo_brazil() -> None:
+    assert is_foreign_location("São Paulo, Brazil") is True
+
+
+def test_is_foreign_location_ambiguous_or_blank_is_false() -> None:
+    assert is_foreign_location("Hybrid") is False
+    assert is_foreign_location("3 Locations") is False
+    assert is_foreign_location("") is False
+
+
+def test_is_foreign_location_ontario_ca_is_false() -> None:
+    # "ca" here is the California abbreviation, not Canada -- is_foreign_location has no
+    # positive foreign signal for it (only the bare, unqualified "ontario, canada" phrase).
+    assert is_foreign_location("Ontario, CA") is False
+
+
+# -- tightened US detector: comma-preceded state abbrs, delimited "usa", region terms --------
+
+
+def test_is_us_location_comma_preceded_state_abbrs_still_us() -> None:
+    assert is_us_location("US, CA, Santa Clara") is True
+    assert is_us_location("Austin, TX") is True
+    assert is_us_location("New York, NY") is True
+    assert is_us_location("San Francisco , CA, USA") is True
+
+
+def test_is_us_location_full_state_names_and_bare_cities_still_us() -> None:
+    assert is_us_location("California") is True
+    assert is_us_location("Washington") is True
+    assert is_us_location("San Francisco") is True
+
+
+def test_is_us_location_remote_usa_delimited_token() -> None:
+    assert is_us_location("Remote - USA") is True
+
+
+def test_is_us_location_state_abbr_requires_comma_not_bare_substring() -> None:
+    # "de" in "Rio de Janeiro" must not read as Delaware; no comma precedes it.
+    assert is_us_location("Rio de Janeiro, Brazil") is False
+    # "la" in "La Paz" must not read as Louisiana; no comma precedes it. Bolivia isn't in the
+    # foreign list either, so this only asserts the false US signal is gone -- not that the
+    # location is classed foreign.
+    assert is_us_location("La Paz, Bolivia") is False
+    # "al" in "Al Ain" must not read as Alabama; no comma precedes it.
+    assert is_us_location("Al Ain, UAE") is False
+    # "in" in "Remote in Europe" must not read as Indiana; no comma precedes it.
+    assert is_us_location("Remote in Europe") is False
+    # "or" in "London or Berlin" must not read as Oregon; no comma precedes it.
+    assert is_us_location("London or Berlin") is False
+
+
+def test_is_us_location_usa_delimited_not_raw_substring() -> None:
+    # "usa" must not fire from inside "Jerusalem" or "Nusa Dua".
+    assert is_us_location("Jerusalem, Israel") is False
+    assert is_us_location("Nusa Dua") is False
+
+
+def test_is_us_location_comma_preceded_abbr_regression_cities_and_states() -> None:
+    assert is_us_location("Milwaukee, WI") is True
+    assert is_us_location("Indianapolis, IN") is True  # via the comma-preceded ", IN"
+    assert is_us_location("Paris, TX") is True
+    assert is_us_location("Ontario, CA") is True
+
+
+def test_is_foreign_location_new_region_terms() -> None:
+    assert is_foreign_location("Remote in Europe") is True
+    assert is_foreign_location("EMEA") is True
+    assert is_foreign_location("APAC") is True
+    assert is_foreign_location("LATAM") is True
+
+
+def test_is_foreign_location_uae() -> None:
+    assert is_foreign_location("Al Ain, UAE") is True
+
+
+def test_is_foreign_location_still_true_for_existing_signals_after_tightening() -> None:
+    assert is_foreign_location("Rio de Janeiro, Brazil") is True
+    assert is_foreign_location("London or Berlin") is True
+    assert is_foreign_location("Jerusalem, Israel") is True
+
+
+def test_location_ok_us_only_rule_drops_now_correctly_classified_foreign_jobs(
+    app: Flask,
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        for i, location in enumerate(
+            (
+                "Rio de Janeiro, Brazil",
+                "Al Ain, UAE",
+                "Remote in Europe",
+                "London or Berlin",
+                "Jerusalem, Israel",
+            )
+        ):
+            job = _make_job(user.id, title=f"Rust Engineer {i}", location=location)
+            assert location_ok(job, rule) is False, location
+
+
+def test_location_ok_us_only_rule_keeps_real_us_locations(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        for i, location in enumerate(
+            (
+                "US, CA, Santa Clara",
+                "Austin, TX",
+                "New York, NY",
+                "San Francisco , CA, USA",
+                "Remote - USA",
+                "California",
+                "Washington",
+                "San Francisco",
+                "Milwaukee, WI",
+                "Indianapolis, IN",
+                "Paris, TX",
+                "Ontario, CA",
+            )
+        ):
+            job = _make_job(user.id, title=f"Rust Engineer {i}", location=location)
+            assert location_ok(job, rule) is True, location
+
+
+# -- location_ok() -------------------------------------------------------------
+
+
+def test_location_ok_no_filter_keeps_everything(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter=None)
+        job_uk = _make_job(user.id, title="A", location="London, UK")
+        job_us = _make_job(user.id, title="B", location="Austin, TX")
+        job_blank = _make_job(user.id, title="C", location="")
+        assert location_ok(job_uk, rule) is True
+        assert location_ok(job_us, rule) is True
+        assert location_ok(job_blank, rule) is True
+
+
+def test_location_ok_us_filter_drops_foreign_job(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="London, UK")
+        assert location_ok(job, rule) is False
+
+
+def test_location_ok_us_filter_keeps_us_job(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="Austin, TX")
+        assert location_ok(job, rule) is True
+
+
+def test_location_ok_us_filter_keeps_ambiguous_job(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="Hybrid")
+        assert location_ok(job, rule) is True
+
+
+def test_location_ok_us_filter_keeps_blank_job(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="")
+        assert location_ok(job, rule) is True
+
+
+# -- location_ok() honors a cached AI verdict, but never calls the AI itself -------------------
+
+
+def test_location_ok_ambiguous_honors_cached_verdict_true(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="Hybrid")
+        job.location_is_us = True
+        assert location_ok(job, rule) is True
+
+
+def test_location_ok_ambiguous_honors_cached_verdict_false(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="Hybrid")
+        job.location_is_us = False
+        assert location_ok(job, rule) is False
+
+
+def test_location_ok_ambiguous_no_cached_verdict_stays_lenient(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="3 Locations")
+        assert job.location_is_us is None
+        assert location_ok(job, rule) is True
+
+
+def test_preview_count_honors_cached_location_is_us_false(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], scope="all", location_filter="us")
+        job = _make_job(
+            user.id,
+            title="Rust Engineer",
+            description="distributed systems",
+            location="Hybrid",
+        )
+        job.location_is_us = False
+        assert preview_count(user.id, rule) == 0
+
+
+def test_preview_count_never_calls_ai_for_ambiguous_location(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], scope="all", location_filter="us")
+        _make_job(
+            user.id,
+            title="Rust Engineer",
+            description="distributed systems",
+            location="Hybrid",
+        )
+        verify_spy = Mock()
+        monkeypatch.setattr(location_ai, "verify_us_location", verify_spy)
+
+        count = preview_count(user.id, rule)
+
+        assert count == 1  # ambiguous, no cached verdict -- lenient keep, no AI call
+        verify_spy.assert_not_called()

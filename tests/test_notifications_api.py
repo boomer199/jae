@@ -342,6 +342,110 @@ def test_put_watch_rule_bad_scope_422(client: FlaskClient) -> None:
     assert resp.status_code == 422
 
 
+def test_create_watch_rule_with_location_filter_us_round_trips(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "US rust roles",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+            "location_filter": "us",
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.get_json()
+    assert body["location_filter"] == "us"
+
+    listed = client.get("/api/watch-rules", headers=h).get_json()
+    assert listed[0]["location_filter"] == "us"
+
+
+def test_create_watch_rule_without_location_filter_defaults_to_none(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Rust roles",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.get_json()["location_filter"] is None
+
+
+def test_create_watch_rule_bad_location_filter_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Bad rule",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+            "location_filter": "canada",
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_put_watch_rule_sets_and_clears_location_filter(client: FlaskClient) -> None:
+    h = _auth(client)
+    created = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Rust roles",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+        },
+    ).get_json()
+    assert created["location_filter"] is None
+
+    set_resp = client.put(
+        f"/api/watch-rules/{created['id']}", headers=h, json={"location_filter": "us"}
+    )
+    assert set_resp.status_code == 200
+    assert set_resp.get_json()["location_filter"] == "us"
+
+    clear_resp = client.put(
+        f"/api/watch-rules/{created['id']}", headers=h, json={"location_filter": None}
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.get_json()["location_filter"] is None
+
+
+def test_put_watch_rule_bad_location_filter_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    created = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Rust roles",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+        },
+    ).get_json()
+
+    resp = client.put(
+        f"/api/watch-rules/{created['id']}", headers=h, json={"location_filter": "eu"}
+    )
+    assert resp.status_code == 422
+
+
 def test_delete_watch_rule(client: FlaskClient) -> None:
     h = _auth(client)
     created = client.post(

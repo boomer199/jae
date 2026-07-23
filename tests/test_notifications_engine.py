@@ -8,13 +8,17 @@ from unittest.mock import Mock
 import pytest
 from flask import Flask
 
+from jae import budget as budget_module
+from jae.core import crypto
 from jae.core.models import (
     FavoriteCompany,
     Job,
     JobSource,
     NotificationChannel,
     NotificationLog,
+    SpendLog,
     User,
+    UserSettings,
     WatchRule,
 )
 from jae.extensions import db
@@ -55,6 +59,7 @@ def _make_rule(
     title_keywords: list[str] | None = None,
     description_keywords: list[str] | None = None,
     is_active: bool = True,
+    location_filter: str | None = None,
 ) -> WatchRule:
     rule = WatchRule(
         user_id=user_id,
@@ -66,6 +71,7 @@ def _make_rule(
         scope=scope,
         channel_ids=channel_ids,
         is_active=is_active,
+        location_filter=location_filter,
     )
     db.session.add(rule)
     db.session.flush()
@@ -81,6 +87,7 @@ def _make_job(
     job_source_id: int | None = None,
     deterministic_score: int | None = None,
     apply_url: str = "https://acme.example/apply",
+    location: str = "",
 ) -> Job:
     job = Job(
         user_id=user_id,
@@ -92,6 +99,7 @@ def _make_job(
         job_source_id=job_source_id,
         apply_url=apply_url,
         deterministic_score=deterministic_score,
+        location=location,
     )
     db.session.add(job)
     db.session.flush()
@@ -100,6 +108,13 @@ def _make_job(
 
 def _run_started_before_now() -> datetime:
     return datetime.now(UTC) - timedelta(seconds=5)
+
+
+def _add_settings_with_key(user_id: int) -> None:
+    settings = UserSettings(user_id=user_id)
+    settings.anthropic_api_key_encrypted = crypto.encrypt("sk-ant-test")
+    settings.anthropic_api_key_last4 = "test"
+    db.session.add(settings)
 
 
 # ---------------------------------------------------------------------------
@@ -383,6 +398,192 @@ def test_notify_after_run_digest_text_lists_matched_jobs_and_score(
         assert "https://acme.example/a" in text
         assert "Beta Co" in text and "Rust Engineer B" in text
         assert "https://beta.example/b" in text
+
+
+def test_notify_after_run_us_only_rule_drops_foreign_job_but_pings_us_job(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        foreign_job = _make_job(
+            user.id, title="Rust Engineer London", company="Acme UK", location="London, UK"
+        )
+        us_job = _make_job(
+            user.id, title="Rust Engineer Austin", company="Acme US", location="Austin, TX"
+        )
+        db.session.commit()
+
+        sent: list[str] = []
+
+        def fake_send(ch: NotificationChannel, text: str) -> tuple[bool, str | None]:
+            sent.append(text)
+            return True, None
+
+        monkeypatch.setattr(notifier, "send_to_channel", fake_send)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 1
+        assert len(sent) == 1
+        assert "Rust Engineer Austin" in sent[0]
+        assert "Rust Engineer London" not in sent[0]
+        logs = db.session.query(NotificationLog).filter_by(user_id=user.id).all()
+        assert [log.job_id for log in logs] == [us_job.id]
+        assert foreign_job.id not in [log.job_id for log in logs]
+
+
+def test_notify_after_run_clear_us_and_foreign_jobs_never_call_ai(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        _make_job(user.id, title="Rust Engineer Austin", company="Acme US", location="Austin, TX")
+        _make_job(user.id, title="Rust Engineer London", company="Acme UK", location="London, UK")
+        db.session.commit()
+
+        verify_spy = Mock(return_value=True)
+        monkeypatch.setattr(engine.location_ai, "verify_us_location", verify_spy)
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 1
+        send_spy.assert_called_once()
+        verify_spy.assert_not_called()
+
+
+def test_notify_after_run_ambiguous_us_only_job_verified_and_dropped_when_ai_says_non_us(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        job = _make_job(user.id, title="Rust Engineer Hybrid", location="Hybrid")
+        db.session.commit()
+
+        verify_spy = Mock(return_value=False)
+        monkeypatch.setattr(engine.location_ai, "verify_us_location", verify_spy)
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 0
+        send_spy.assert_not_called()
+        verify_spy.assert_called_once()
+        db.session.refresh(job)
+        assert job.location_is_us is False
+
+
+def test_notify_after_run_ambiguous_us_only_job_verified_and_kept_when_ai_says_us(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        job = _make_job(user.id, title="Rust Engineer Hybrid", location="Hybrid")
+        db.session.commit()
+
+        verify_spy = Mock(return_value=True)
+        monkeypatch.setattr(engine.location_ai, "verify_us_location", verify_spy)
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 1
+        send_spy.assert_called_once()
+        verify_spy.assert_called_once()
+        db.session.refresh(job)
+        assert job.location_is_us is True
+
+
+def test_notify_after_run_ambiguous_job_matched_by_two_us_rules_verifies_only_once(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job matched by two different us-only watch rules in the same pass must trigger only
+    one AI verification -- the second rule's check must hit the freshly-cached
+    job.location_is_us instead of calling the AI again."""
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(
+            user.id, [channel.id], scope="all", location_filter="us", title_keywords=["rust"]
+        )
+        _make_rule(
+            user.id,
+            [channel.id],
+            scope="all",
+            location_filter="us",
+            title_keywords=["engineer"],
+        )
+        _make_job(user.id, title="Rust Engineer Hybrid", location="Hybrid")
+        db.session.commit()
+
+        verify_spy = Mock(return_value=True)
+        monkeypatch.setattr(engine.location_ai, "verify_us_location", verify_spy)
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 1
+        verify_spy.assert_called_once()
+
+
+def test_notify_after_run_second_pass_uses_cached_verdict_and_makes_no_new_ai_call(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        _make_job(user.id, title="Rust Engineer Hybrid", location="Hybrid")
+        db.session.commit()
+
+        verify_spy = Mock(return_value=True)
+        monkeypatch.setattr(engine.location_ai, "verify_us_location", verify_spy)
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        run_started_at = _run_started_before_now()
+        first = engine.notify_after_run(user.id, run_started_at)
+        second = engine.notify_after_run(user.id, run_started_at)
+
+        assert first == 1
+        assert second == 0  # dedup -- already notified
+        verify_spy.assert_called_once()  # cache hit on pass 2, no new AI call
+
+
+def test_notify_after_run_ambiguous_job_kept_leniently_with_zero_budget_and_no_spendlog(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        _add_settings_with_key(user.id)
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all", location_filter="us")
+        job = _make_job(user.id, title="Rust Engineer Hybrid", location="Hybrid")
+        db.session.commit()
+
+        monkeypatch.setattr(budget_module, "remaining", lambda user_id: 0.0)
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())
+
+        assert pings == 1
+        send_spy.assert_called_once()
+        db.session.refresh(job)
+        assert job.location_is_us is None  # not cached -- retryable once budget returns
+        assert db.session.query(SpendLog).filter_by(user_id=user.id).count() == 0
 
 
 def test_notify_after_run_inactive_rule_does_not_ping(

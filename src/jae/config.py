@@ -33,4 +33,14 @@ def load_config() -> dict[str, object]:
         # the unauthenticated POST /api/email/inbound (see also EmailInboundSchema's per-field
         # validate.Length caps, which return a 422 well below this).
         "MAX_CONTENT_LENGTH": int(os.environ.get("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))),
+        # Phase 5d scheduler tick intervals -- the IMAP email-poll tick and the base
+        # granularity of the favorites-watch tick (the actual per-user cadence is
+        # NotificationSettings.favorites_watch_minutes, checked against this tick).
+        "EMAIL_POLL_MINUTES": int(os.environ.get("EMAIL_POLL_MINUTES", "5")),
+        "FAVORITES_TICK_MINUTES": int(os.environ.get("FAVORITES_TICK_MINUTES", "5")),
+        # Socket timeout (connect + each read/write) for the IMAP4_SSL client -- without it, a
+        # black-holed host or wrong port blocks forever, and since _email_poll_tick holds the
+        # shared scheduler _tick_lock across mailbox._connect, a single hung mailbox host would
+        # wedge every scheduler tick (Tier A/B batches, favorites watch) indefinitely.
+        "IMAP_TIMEOUT_SECONDS": int(os.environ.get("IMAP_TIMEOUT_SECONDS", "20")),
     }
