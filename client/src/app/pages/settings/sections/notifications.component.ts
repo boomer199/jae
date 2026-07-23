@@ -41,6 +41,13 @@ function withToggled(current: Set<number>, id: number, checked: boolean): Set<nu
   return next;
 }
 
+/** ng-openapi-gen renders the nullable `location_filter` enum as `'us' | 'null'` (a literal
+ * *string* `'null'`) instead of `'us' | null`; this bridges our real null/'us' value across
+ * that generated-code type gap without hand-editing the generated model. */
+function usOnlyToLocationFilter(usOnly: boolean): WatchRule['location_filter'] {
+  return (usOnly ? 'us' : null) as unknown as WatchRule['location_filter'];
+}
+
 interface TestPingState {
   ok: boolean;
   error?: string | null;
@@ -86,6 +93,7 @@ export class NotificationsSectionComponent {
   readonly newScope = signal<Scope>('favorites');
   readonly newChannelIds = signal<Set<number>>(new Set());
   readonly newActive = signal(true);
+  readonly newUsOnly = signal(false);
   readonly addingRule = signal(false);
   readonly addRuleError = signal<string | null>(null);
 
@@ -97,6 +105,7 @@ export class NotificationsSectionComponent {
   readonly editScope = signal<Scope>('favorites');
   readonly editChannelIds = signal<Set<number>>(new Set());
   readonly editActive = signal(true);
+  readonly editUsOnly = signal(false);
   readonly savingRuleEdit = signal(false);
 
   // Preview
@@ -217,6 +226,7 @@ export class NotificationsSectionComponent {
           scope: this.newScope(),
           channel_ids: Array.from(this.newChannelIds()),
           is_active: this.newActive(),
+          location_filter: usOnlyToLocationFilter(this.newUsOnly()),
         },
       })
       .subscribe({
@@ -228,6 +238,7 @@ export class NotificationsSectionComponent {
           this.newScope.set('favorites');
           this.newChannelIds.set(new Set());
           this.newActive.set(true);
+          this.newUsOnly.set(false);
           this.addingRule.set(false);
           if (created.id != null) this.schedulePreview(created.id);
         },
@@ -246,6 +257,7 @@ export class NotificationsSectionComponent {
     this.editScope.set(rule.scope);
     this.editChannelIds.set(new Set(rule.channel_ids ?? []));
     this.editActive.set(rule.is_active ?? true);
+    this.editUsOnly.set(rule.location_filter === 'us');
   }
 
   cancelEditRule(): void {
@@ -268,6 +280,7 @@ export class NotificationsSectionComponent {
           scope: this.editScope(),
           channel_ids: Array.from(this.editChannelIds()),
           is_active: this.editActive(),
+          location_filter: usOnlyToLocationFilter(this.editUsOnly()),
         },
       })
       .subscribe({

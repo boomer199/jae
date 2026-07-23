@@ -203,6 +203,7 @@ describe('NotificationsSectionComponent', () => {
       scope: 'favorites',
       channel_ids: [1],
       is_active: true,
+      location_filter: null,
     });
     req.flush({
       id: 11,
@@ -212,11 +213,52 @@ describe('NotificationsSectionComponent', () => {
       scope: 'favorites',
       channel_ids: [1],
       is_active: true,
+      location_filter: null,
     });
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(el.textContent).toContain('Anthropic research');
+  });
+
+  it('checking "US jobs only" sends location_filter: "us" when adding a rule', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const nameInput = Array.from(el.querySelectorAll('input[type="text"]')).find((i) =>
+      (i as HTMLInputElement).closest('label')?.textContent?.includes('Name'),
+    ) as HTMLInputElement;
+    nameInput.value = 'US remote roles';
+    nameInput.dispatchEvent(new Event('input'));
+
+    const textareas = Array.from(el.querySelectorAll('textarea')) as HTMLTextAreaElement[];
+    const titleArea = textareas.find((t) => t.closest('label')?.textContent?.includes('Title keywords'));
+    const descArea = textareas.find((t) => t.closest('label')?.textContent?.includes('Description keywords'));
+    titleArea!.value = 'engineer';
+    titleArea!.dispatchEvent(new Event('input'));
+    descArea!.value = 'remote';
+    descArea!.dispatchEvent(new Event('input'));
+
+    const usOnlyCheckbox = el.querySelector('input[aria-label="US jobs only"]') as HTMLInputElement;
+    expect(usOnlyCheckbox).toBeTruthy();
+    usOnlyCheckbox.checked = true;
+    usOnlyCheckbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    findButton(el, 'Add rule').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'POST');
+    expect(req.request.body).toEqual({
+      name: 'US remote roles',
+      title_keywords: ['engineer'],
+      description_keywords: ['remote'],
+      scope: 'favorites',
+      channel_ids: [],
+      is_active: true,
+      location_filter: 'us',
+    });
   });
 
   it('editing a rule calls updateWatchRule with the edited fields', async () => {
@@ -245,12 +287,47 @@ describe('NotificationsSectionComponent', () => {
       scope: 'favorites',
       channel_ids: [1],
       is_active: true,
+      location_filter: null,
     });
     req.flush({ ...RULE_NVIDIA, name: 'NVIDIA systems roles (updated)' });
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(el.textContent).toContain('NVIDIA systems roles (updated)');
+  });
+
+  it('reflects a saved us-only rule\'s "US jobs only" checkbox as checked when editing', async () => {
+    const { fixture } = setup([CHANNEL_SLACK], [{ ...RULE_NVIDIA, location_filter: 'us' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Edit').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    const usOnlyCheckbox = el.querySelector('input[aria-label="US jobs only (edit)"]') as HTMLInputElement;
+    expect(usOnlyCheckbox).toBeTruthy();
+    expect(usOnlyCheckbox.checked).toBe(true);
+  });
+
+  it('unchecking "US jobs only" while editing sends location_filter: null on save', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], [{ ...RULE_NVIDIA, location_filter: 'us' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Edit').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    const usOnlyCheckbox = el.querySelector('input[aria-label="US jobs only (edit)"]') as HTMLInputElement;
+    usOnlyCheckbox.checked = false;
+    usOnlyCheckbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    findButton(el, 'Save').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules/5') && r.method === 'PUT');
+    expect(req.request.body.location_filter).toBe(null);
   });
 
   it('deleting a rule calls deleteWatchRule and removes it', async () => {

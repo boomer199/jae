@@ -151,6 +151,15 @@
               <label class="flex items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
+                  aria-label="US jobs only (edit)"
+                  [checked]="editUsOnly()"
+                  (change)="editUsOnly.set($any($event.target).checked)"
+                />
+                US jobs only
+              </label>
+              <label class="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
                   [checked]="editActive()"
                   (change)="editActive.set($any($event.target).checked)"
                 />
@@ -241,6 +250,15 @@
             }
           </div>
         </div>
+        <label class="flex items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            aria-label="US jobs only"
+            [checked]="newUsOnly()"
+            (change)="newUsOnly.set($any($event.target).checked)"
+          />
+          US jobs only
+        </label>
         <label class="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" [checked]="newActive()" (change)="newActive.set($any($event.target).checked)" />
           Active

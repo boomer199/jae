@@ -17,6 +17,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Inbox', path: '/inbox' },
       { label: 'Sources', path: '/sources' },
+      { label: 'Favorites', path: '/favorites' },
     ],
   },
   {
