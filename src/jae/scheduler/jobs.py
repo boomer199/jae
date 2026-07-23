@@ -7,9 +7,10 @@ from datetime import UTC, datetime
 
 import structlog
 from flask import Flask
+from sqlalchemy import func
 
 from jae import budget
-from jae.core.models import FavoriteCompany, ImportRun, NotificationChannel, WatchRule
+from jae.core.models import FavoriteCompany, ImportRun, Job, NotificationChannel, WatchRule
 from jae.extensions import db
 from jae.notifications.engine import notify_after_run
 from jae.scoring import background as scoring_background
@@ -103,7 +104,14 @@ def run_scheduled_batch(app: Flask, user_id: int) -> None:
 def _favorite_source_ids_for_watch(user_id: int) -> list[int]:
     """The user's favorited job_source_ids, but only when there's at least one active
     favorites-scope WatchRule and at least one active NotificationChannel -- otherwise nothing
-    could ever notify, so the intraday watch has no reason to spend a discovery pass."""
+    could ever notify, so the intraday watch has no reason to spend a discovery pass.
+
+    A favorite carries job_source_id only when it was starred from a job row (Tier A can then
+    scope discovery to that exact source); a favorite starred by name alone via the jobs UI --
+    the only way the UI creates favorites, since the jobs list API doesn't serialize
+    job_source_id -- always has job_source_id None. For those, resolve a source id by matching
+    the favorite's company name (case-insensitively) against the user's own Job rows, so a
+    UI-starred company isn't a permanent no-op for this watch."""
     has_active_rule = (
         db.session.query(WatchRule)
         .filter_by(user_id=user_id, is_active=True, scope="favorites")
@@ -116,13 +124,25 @@ def _favorite_source_ids_for_watch(user_id: int) -> list[int]:
     )
     if not has_active_rule or not has_active_channel:
         return []
-    rows = (
-        db.session.query(FavoriteCompany.job_source_id)
-        .filter(FavoriteCompany.user_id == user_id, FavoriteCompany.job_source_id.isnot(None))
-        .distinct()
-        .all()
-    )
-    return [source_id for (source_id,) in rows if source_id is not None]
+
+    favorites = db.session.query(FavoriteCompany).filter_by(user_id=user_id).all()
+    source_ids = {f.job_source_id for f in favorites if f.job_source_id is not None}
+
+    favorite_company_names = {f.company.lower() for f in favorites}
+    if favorite_company_names:
+        rows = (
+            db.session.query(Job.job_source_id)
+            .filter(
+                Job.user_id == user_id,
+                func.lower(Job.company).in_(favorite_company_names),
+                Job.job_source_id.isnot(None),
+            )
+            .distinct()
+            .all()
+        )
+        source_ids.update(source_id for (source_id,) in rows if source_id is not None)
+
+    return sorted(source_ids)
 
 
 def run_favorites_watch(app: Flask, user_id: int) -> None:

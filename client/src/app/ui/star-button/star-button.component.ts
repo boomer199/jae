@@ -1,5 +1,6 @@
 /** Ink & Iris icon-button primitive — a star toggle (filled when favorited) for a company, with
- * an accessible "(Un)favorite {company}" label and click-stopPropagation baked in. */
+ * an accessible "(Un)favorite {company}" label and click/Enter-keydown stopPropagation baked in
+ * so an enclosing row's own click/keydown.enter handler never also fires. */
 
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
@@ -13,6 +14,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
     '[attr.aria-label]': 'ariaLabel()',
     '[attr.aria-pressed]': 'filled()',
     '(click)': 'onClick($event)',
+    '(keydown.enter)': 'onKeydownEnter($event)',
   },
 })
 export class StarButtonComponent {
@@ -32,5 +34,13 @@ export class StarButtonComponent {
   protected onClick(event: Event): void {
     event.stopPropagation();
     this.toggled.emit();
+  }
+
+  /** A native <button>'s Enter keypress also synthesizes a click (handled above), but the
+   * keydown itself bubbles first, independently of that click's own stopPropagation -- without
+   * this, Enter on a focused star both toggles it and lets an enclosing row's own
+   * (keydown.enter) handler (e.g. row navigation) fire too. */
+  protected onKeydownEnter(event: Event): void {
+    event.stopPropagation();
   }
 }

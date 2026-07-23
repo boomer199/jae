@@ -21,13 +21,20 @@ export class FavoritesStoreService {
     return map;
   });
 
-  /** Fires the one-time GET /api/favorites load; safe to call from every consumer's constructor. */
+  /** Fires the one-time GET /api/favorites load; safe to call from every consumer's constructor.
+   * On failure, resets the latch so a later call (e.g. re-navigating to the page) retries
+   * instead of leaving `favorites` permanently empty for the rest of the session. */
   ensureLoaded(): void {
     if (this.loadStarted) return;
     this.loadStarted = true;
-    this.api.listFavorites().subscribe((list) => {
-      this.favorites.set(list);
-      this.loaded.set(true);
+    this.api.listFavorites().subscribe({
+      next: (list) => {
+        this.favorites.set(list);
+        this.loaded.set(true);
+      },
+      error: () => {
+        this.loadStarted = false;
+      },
     });
   }
 
@@ -36,18 +43,36 @@ export class FavoritesStoreService {
     return this.byCompany().has(company.toLowerCase());
   }
 
-  /** Adds or removes the favorite for `company`, updating the shared cache on success. */
+  /** Adds or removes the favorite for `company`, optimistically updating the shared cache so
+   * the star flips immediately, then rolling back to the pre-toggle list if the API call fails
+   * so the star is never left showing the wrong state. Rethrows on failure so a caller that
+   * awaits (rather than fire-and-forgets) can react. */
   async toggle(company: string, jobSourceId?: number | null): Promise<void> {
-    const existing = this.byCompany().get(company.toLowerCase());
+    const key = company.toLowerCase();
+    const existing = this.byCompany().get(key);
+    const previous = this.favorites();
     if (existing) {
-      if (existing.id == null) return;
-      await firstValueFrom(this.api.deleteFavorite({ favorite_id: existing.id }));
+      if (existing.id == null) return; // an add for this company is still in flight
       this.favorites.update((list) => list.filter((f) => f.id !== existing.id));
+      try {
+        await firstValueFrom(this.api.deleteFavorite({ favorite_id: existing.id }));
+      } catch (err) {
+        this.favorites.set(previous);
+        throw err;
+      }
     } else {
-      const created = await firstValueFrom(
-        this.api.addFavorite({ body: { company, job_source_id: jobSourceId ?? undefined } }),
-      );
-      this.favorites.update((list) => [...list, created]);
+      this.favorites.update((list) => [...list, { company, job_source_id: jobSourceId ?? null }]);
+      try {
+        const created = await firstValueFrom(
+          this.api.addFavorite({ body: { company, job_source_id: jobSourceId ?? undefined } }),
+        );
+        this.favorites.update((list) =>
+          list.map((f) => (f.id == null && f.company.toLowerCase() === key ? created : f)),
+        );
+      } catch (err) {
+        this.favorites.set(previous);
+        throw err;
+      }
     }
   }
 }

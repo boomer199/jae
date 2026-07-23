@@ -4,6 +4,7 @@ its due/eligible users sequentially."""
 
 import os
 import sys
+import threading
 from datetime import UTC, datetime
 
 import structlog
@@ -29,21 +30,33 @@ _FAVORITES_TICK_JOB_ID = "jae-favorites-watch-tick"
 # create_app() call in the same process, or the Werkzeug reloader's parent process).
 _scheduler: BackgroundScheduler | None = None
 
+# _tick and _favorites_tick are two independent APScheduler jobs -- each one's own
+# max_instances=1 only stops it from overlapping ITSELF, not the other job. Both share one
+# SQLite writer, so both acquire this lock non-blockingly before doing any work and release it
+# in a finally; whichever tick loses the race simply skips this run (APScheduler will call it
+# again next interval; coalesce=True means a missed tick isn't queued up either).
+_tick_lock = threading.Lock()
+
 
 def _tick(app: Flask) -> None:
-    log = structlog.get_logger("jae.scheduler")
-    with app.app_context():
-        now = datetime.now(UTC)
-        due_user_ids = [
-            row.user_id
-            for row in db.session.query(ScheduleSettings).filter_by(enabled=True).all()
-            if is_due(now, row, tick_minutes=_TICK_MINUTES)
-        ]
-    # Sequentially, each in its own app context (run_scheduled_batch pushes one) -- one
-    # SQLite writer at a time, never two scheduled batches racing each other.
-    for user_id in due_user_ids:
-        log.info("scheduled_tick_running_user", user_id=user_id)
-        run_scheduled_batch(app, user_id)
+    if not _tick_lock.acquire(blocking=False):
+        return
+    try:
+        log = structlog.get_logger("jae.scheduler")
+        with app.app_context():
+            now = datetime.now(UTC)
+            due_user_ids = [
+                row.user_id
+                for row in db.session.query(ScheduleSettings).filter_by(enabled=True).all()
+                if is_due(now, row, tick_minutes=_TICK_MINUTES)
+            ]
+        # Sequentially, each in its own app context (run_scheduled_batch pushes one) -- one
+        # SQLite writer at a time, never two scheduled batches racing each other.
+        for user_id in due_user_ids:
+            log.info("scheduled_tick_running_user", user_id=user_id)
+            run_scheduled_batch(app, user_id)
+    finally:
+        _tick_lock.release()
 
 
 def _users_with_active_favorites_watch() -> list[int]:
@@ -70,14 +83,19 @@ def _users_with_active_favorites_watch() -> list[int]:
 
 
 def _favorites_tick(app: Flask) -> None:
-    log = structlog.get_logger("jae.scheduler")
-    with app.app_context():
-        user_ids = _users_with_active_favorites_watch()
-    # Sequentially, same reasoning as _tick: one SQLite writer at a time, never two runs
-    # racing each other (run_favorites_watch also pushes its own app context per user).
-    for user_id in user_ids:
-        log.info("favorites_watch_tick_running_user", user_id=user_id)
-        run_favorites_watch(app, user_id)
+    if not _tick_lock.acquire(blocking=False):
+        return
+    try:
+        log = structlog.get_logger("jae.scheduler")
+        with app.app_context():
+            user_ids = _users_with_active_favorites_watch()
+        # Sequentially, same reasoning as _tick: one SQLite writer at a time, never two runs
+        # racing each other (run_favorites_watch also pushes its own app context per user).
+        for user_id in user_ids:
+            log.info("favorites_watch_tick_running_user", user_id=user_id)
+            run_favorites_watch(app, user_id)
+    finally:
+        _tick_lock.release()
 
 
 def _flask_cli_is_serving() -> bool:

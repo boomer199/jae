@@ -3,7 +3,7 @@ user's active WatchRules, dedups per (channel, job) via NotificationLog, and sen
 per channel per pass -- skipping channels in quiet hours. Best-effort: never raises."""
 
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
@@ -13,6 +13,12 @@ from jae.extensions import db
 from jae.notifications import match, notifier
 
 _log = structlog.get_logger("jae.notifications")
+
+# How far back a pass looks for "new" jobs, beyond run_started_at itself. A job matched but
+# skipped for quiet hours writes no NotificationLog, so without a lookback it is never seen
+# again once a later pass's run_started_at moves past it -- the NotificationLog dedup already
+# prevents re-pinging anything already sent, so widening this window is safe.
+_LOOKBACK_HOURS = 48
 
 
 def _now() -> datetime:
@@ -48,19 +54,24 @@ def _digest_text(jobs: list[Job]) -> str:
     lines = [f"\U0001f3af {len(jobs)} new matches:"]
     for job in jobs:
         score = f" ({job.deterministic_score})" if job.deterministic_score is not None else ""
-        lines.append(f"• {job.company} — {job.title}{score} — {job.apply_url}")
+        link = f" — {job.apply_url}" if job.apply_url else ""
+        lines.append(f"• {job.company} — {job.title}{score}{link}")
     return "\n".join(lines)
 
 
 def notify_after_run(user_id: int, run_started_at: datetime) -> int:
-    """New jobs = the user's active Jobs with discovered_at >= run_started_at. Matches them
-    against active WatchRules (scope-checked against the user's favorites), fans out to each
-    matching rule's active channels, dedups via NotificationLog, and sends one digest per
-    channel (skipped -- no log written, so it retries next pass -- while the channel is in
-    quiet hours). Returns how many channels were actually messaged this pass. Never raises."""
+    """New jobs = the user's active Jobs discovered within _LOOKBACK_HOURS of run_started_at
+    (so a job matched-but-quiet-hours-skipped on an earlier pass, which writes no log, is still
+    picked up here). Matches them against active WatchRules (scope-checked against the user's
+    favorites), fans out to each matching rule's active channels, dedups via NotificationLog,
+    and sends one digest per channel (skipped -- no log written, so it retries next pass --
+    while the channel is in quiet hours). Returns how many channels were actually messaged this
+    pass. Never raises; rolls back the session on any error so a caller's later commit (e.g. a
+    schedule-row stamp) never inherits an invalid transaction."""
     try:
         return _notify_after_run(user_id, run_started_at)
     except Exception:
+        db.session.rollback()
         _log.warning("notify_after_run_error", user_id=user_id, exc_info=True)
         return 0
 
@@ -71,7 +82,7 @@ def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
         .filter(
             Job.user_id == user_id,
             Job.is_active.is_(True),
-            Job.discovered_at >= run_started_at,
+            Job.discovered_at >= run_started_at - timedelta(hours=_LOOKBACK_HOURS),
         )
         .order_by(Job.id)
         .all()

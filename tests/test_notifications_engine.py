@@ -266,6 +266,65 @@ def test_notify_after_run_send_failure_writes_failed_log_and_does_not_raise(
         assert log.job_id == job.id
 
 
+def test_notify_after_run_rolls_back_a_failed_transaction_so_a_later_commit_does_not_raise(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """IMPORTANT: a DB-level failure mid-pass (a flush-time IntegrityError, not just a plain
+    Python exception) must be rolled back in notify_after_run's except handler -- otherwise the
+    Session's transaction stays invalid and a later, unrelated commit() raises
+    PendingRollbackError instead of succeeding (e.g. run_scheduled_batch's own schedule-row
+    stamp, called right after notify_after_run)."""
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all")
+        _make_job(user.id)
+        db.session.commit()
+
+        def boom(ch: NotificationChannel, text: str) -> tuple[bool, str | None]:
+            # A duplicate email is a *DB-level* error (flush-time IntegrityError) -- unlike a
+            # bare `raise RuntimeError(...)`, it actually leaves the Session's transaction
+            # invalid once it surfaces during notify_after_run's own NotificationLog commit().
+            db.session.add(User(email=user.email, password_hash="x", display_name="dup"))
+            return True, None
+
+        monkeypatch.setattr(notifier, "send_to_channel", boom)
+
+        pings = engine.notify_after_run(user.id, _run_started_before_now())  # must not raise
+        assert pings == 0  # the pass errored out before completing
+
+        # A later, unrelated commit must succeed -- proving the session's transaction was
+        # rolled back, not left invalid.
+        db.session.add(FavoriteCompany(user_id=user.id, company="Later Co"))
+        db.session.commit()
+        assert db.session.query(FavoriteCompany).filter_by(company="Later Co").count() == 1
+
+
+def test_notify_after_run_digest_text_omits_link_when_apply_url_is_empty(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id], scope="all")
+        _make_job(user.id, title="No Link Rust Role", company="Acme", apply_url="")
+        db.session.commit()
+
+        captured: dict[str, str] = {}
+
+        def fake_send(ch: NotificationChannel, text: str) -> tuple[bool, str | None]:
+            captured["text"] = text
+            return True, None
+
+        monkeypatch.setattr(notifier, "send_to_channel", fake_send)
+
+        engine.notify_after_run(user.id, _run_started_before_now())
+
+        text = captured["text"]
+        assert "None" not in text
+        assert text.rstrip().endswith("No Link Rust Role")
+
+
 def test_notify_after_run_never_raises_when_notifier_blows_up(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -365,15 +424,18 @@ def test_notify_after_run_inactive_channel_does_not_ping(
         send_spy.assert_not_called()
 
 
-def test_notify_after_run_old_job_before_run_start_does_not_ping(
+def test_notify_after_run_job_older_than_the_lookback_window_does_not_ping(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only jobs discovered at/after run_started_at count as "new" for this pass."""
+    """Jobs discovered further back than _LOOKBACK_HOURS are not "new" for this pass -- the
+    lookback exists only so a quiet-hours-skipped job (no log written) survives to a later
+    pass, not to resurrect arbitrarily old jobs."""
     with app.app_context():
         user = _make_user()
         channel = _make_channel(user.id)
         _make_rule(user.id, [channel.id], scope="all")
-        _make_job(user.id)
+        job = _make_job(user.id)
+        job.discovered_at = datetime.now(UTC) - timedelta(hours=engine._LOOKBACK_HOURS + 1)
         db.session.commit()
 
         send_spy = Mock()
@@ -384,6 +446,42 @@ def test_notify_after_run_old_job_before_run_start_does_not_ping(
 
         assert pings == 0
         send_spy.assert_not_called()
+
+
+def test_notify_after_run_quiet_hours_skipped_job_is_retried_on_a_later_pass_within_lookback(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CRITICAL: a job matched on pass 1 but skipped for quiet hours writes no NotificationLog,
+    so it must still be visible to a later pass even though that pass's run_started_at has
+    moved past the job's discovered_at -- otherwise it is silently dropped forever."""
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id, quiet_start="22:00", quiet_end="23:59")
+        _make_rule(user.id, [channel.id], scope="all")
+        job = _make_job(user.id)
+        db.session.commit()
+
+        send_spy = Mock(return_value=(True, None))
+        monkeypatch.setattr(notifier, "send_to_channel", send_spy)
+
+        # Pass 1: in quiet hours -- matched, but skipped, no log written.
+        monkeypatch.setattr(engine, "_now", lambda: datetime(2026, 7, 22, 22, 30, tzinfo=UTC))
+        pings1 = engine.notify_after_run(user.id, _run_started_before_now())
+        assert pings1 == 0
+        send_spy.assert_not_called()
+        assert db.session.query(NotificationLog).count() == 0
+
+        # Pass 2: outside quiet hours, but run_started_at has moved to *after* the job's
+        # discovered_at -- the old discovered_at >= run_started_at filter would find nothing.
+        monkeypatch.setattr(engine, "_now", lambda: datetime(2026, 7, 22, 9, 0, tzinfo=UTC))
+        pass2_run_started_at = datetime.now(UTC) + timedelta(hours=1)
+        pings2 = engine.notify_after_run(user.id, pass2_run_started_at)
+
+        assert pings2 == 1
+        send_spy.assert_called_once()
+        logs = db.session.query(NotificationLog).filter_by(user_id=user.id).all()
+        assert len(logs) == 1
+        assert logs[0].job_id == job.id
 
 
 # ---------------------------------------------------------------------------

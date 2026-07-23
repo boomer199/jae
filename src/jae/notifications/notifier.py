@@ -9,16 +9,16 @@ from jae.core import crypto
 from jae.core.models import NotificationChannel
 
 _TIMEOUT = 10.0
-_HINT_TAIL = 6
+_HINT_TEXT = "slack webhook ••••"
 _TEST_PING_TEXT = "JAE test ping ✅"
 
 
 def encrypt_slack_config(webhook_url: str) -> tuple[str, str]:
-    """Fernet-encrypt {"webhook_url": ...} and return it alongside a masked hint showing only
-    the last few characters of the URL."""
+    """Fernet-encrypt {"webhook_url": ...} and return it alongside a fixed, non-secret hint --
+    a Slack webhook's path IS the secret, so no portion of it (not even a short suffix) is safe
+    to ever show back to the client."""
     encrypted = crypto.encrypt(json.dumps({"webhook_url": webhook_url}))
-    tail = webhook_url[-_HINT_TAIL:]
-    return encrypted, f"...{tail}"
+    return encrypted, _HINT_TEXT
 
 
 def _post(url: str, payload: dict[str, str]) -> requests.Response:
@@ -32,7 +32,10 @@ class SlackNotifier:
             config = json.loads(crypto.decrypt(channel.config_encrypted))
             response = _post(str(config["webhook_url"]), {"text": text})
         except Exception as exc:  # never raise -- report the failure instead
-            return False, str(exc)
+            # Never str(exc): requests exceptions embed the full request URL, and the webhook
+            # URL's path IS the secret -- that string would otherwise reach the
+            # POST /api/channels/<id>/test response and notification_log.error verbatim.
+            return False, type(exc).__name__
         if response.status_code == 200:
             return True, None
         return False, f"slack webhook returned {response.status_code}"

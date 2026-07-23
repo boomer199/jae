@@ -552,6 +552,43 @@ def test_run_budget_gated_ai_zero_per_job_cost_scores_nothing_not_per_run_cap(
 
 
 # ---------------------------------------------------------------------------
+# jobs._favorite_source_ids_for_watch -- must also resolve UI (name-only) favorites
+# ---------------------------------------------------------------------------
+
+
+def test_favorite_source_ids_for_watch_resolves_name_only_favorites_via_job_company(
+    app: Flask,
+) -> None:
+    """CRITICAL: a favorite created via the jobs UI never carries job_source_id (the jobs API
+    doesn't serialize it) -- job_source_id stays None forever for it. The watch must still
+    resolve a source id for it by matching the favorite's company name (case-insensitively)
+    against the user's own Job rows, or Tier-A silently never scopes/runs for that favorite."""
+    with app.app_context():
+        user = _make_user("name-based-fav@example.com")
+        db.session.flush()
+        source = JobSource(key="acme-gh", source_type="greenhouse", config={})
+        db.session.add(source)
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        db.session.add(FavoriteCompany(user_id=user.id, company="Acme", job_source_id=None))
+        db.session.add(
+            Job(
+                user_id=user.id,
+                dedup_hash="h1",
+                company="Acme",
+                title="Engineer",
+                description="x",
+                source_key="greenhouse",
+                job_source_id=source.id,
+            )
+        )
+        db.session.commit()
+
+        assert jobs_module._favorite_source_ids_for_watch(user.id) == [source.id]
+
+
+# ---------------------------------------------------------------------------
 # jobs.run_favorites_watch -- Tier-A intraday favorites watch
 # ---------------------------------------------------------------------------
 
@@ -938,3 +975,60 @@ def test_favorites_tick_does_nothing_when_no_users_are_eligible(
     scheduler_module._favorites_tick(app)
 
     watch_spy.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# scheduler._tick / _favorites_tick -- shared lock so the two ticks never overlap
+# ---------------------------------------------------------------------------
+
+
+def test_tick_skips_when_the_shared_lock_is_already_held_and_runs_once_released(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """IMPORTANT: _tick and _favorites_tick are two independent APScheduler jobs
+    (max_instances=1 is per-job, not shared), sharing one SQLite writer -- they must serialize
+    via a module-level lock, not just each guard against re-entering themselves. Simulates a
+    Tier-A favorites tick already in flight (holding the shared lock) when the Tier-B tick
+    fires."""
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("tick-lock@example.com")
+        db.session.add(
+            ScheduleSettings(user_id=user.id, enabled=True, run_times=["00:00"], timezone="UTC")
+        )
+        db.session.commit()
+
+    monkeypatch.setattr(scheduler_module, "is_due", lambda *a, **k: True)
+    batch_spy = Mock()
+    monkeypatch.setattr(scheduler_module, "run_scheduled_batch", batch_spy)
+
+    with scheduler_module._tick_lock:
+        scheduler_module._tick(app)
+    batch_spy.assert_not_called()  # the other tick held the lock -- this tick must bail out
+
+    scheduler_module._tick(app)  # lock is free again -- must actually run now
+    batch_spy.assert_called_once()
+
+
+def test_favorites_tick_skips_when_the_shared_lock_is_already_held_and_runs_once_released(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("fav-tick-lock@example.com")
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_favorites_rule(user.id, [channel.id])
+        db.session.commit()
+
+    watch_spy = Mock()
+    monkeypatch.setattr(scheduler_module, "run_favorites_watch", watch_spy)
+
+    with scheduler_module._tick_lock:
+        scheduler_module._favorites_tick(app)
+    watch_spy.assert_not_called()  # the other tick held the lock -- this tick must bail out
+
+    scheduler_module._favorites_tick(app)  # lock is free again -- must actually run now
+    watch_spy.assert_called_once()

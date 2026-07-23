@@ -550,7 +550,9 @@ def test_put_channel_new_webhook_reencrypts(client: FlaskClient, app: Any) -> No
     )
     assert resp.status_code == 200
     body = resp.get_json()
-    assert body["config_hint"] != created["config_hint"]
+    # config_hint is a fixed, non-secret string (never derived from the webhook), so it stays
+    # identical across a rotation -- only the encrypted-at-rest value below actually changes.
+    assert body["config_hint"] == created["config_hint"]
     assert new_webhook not in json.dumps(body)
 
     with app.app_context():

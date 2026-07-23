@@ -4,6 +4,7 @@ No live HTTP: every send-path test patches `notifier._post`."""
 import json
 from unittest.mock import MagicMock, patch
 
+import requests
 from flask import Flask
 
 from jae.core import crypto
@@ -33,7 +34,10 @@ def test_encrypt_slack_config_hint_masks_the_url(app: Flask) -> None:
         assert hint != _WEBHOOK
         assert "T000AAA" not in hint
         assert "B111BBB" not in hint
-        assert hint.endswith("stuvwx")
+        # The webhook's *path* is the secret -- no suffix of it is safe to show, so the hint
+        # carries no part of the URL at all, not even a short tail.
+        assert "stuvwx" not in hint
+        assert hint == "slack webhook ••••"
 
 
 def test_slack_notifier_send_success_posts_text_payload(app: Flask) -> None:
@@ -57,6 +61,7 @@ def test_slack_notifier_send_non_200_returns_false_with_message(app: Flask) -> N
         assert ok is False
         assert err is not None
         assert "500" in err
+        assert _WEBHOOK not in err
 
 
 def test_slack_notifier_send_never_raises_when_post_raises(app: Flask) -> None:
@@ -66,7 +71,30 @@ def test_slack_notifier_send_never_raises_when_post_raises(app: Flask) -> None:
             ok, err = notifier.SlackNotifier().send(channel, "hello world")
 
         assert ok is False
-        assert err == "boom"
+        # Never the raw exception string -- see
+        # test_slack_notifier_send_error_never_leaks_the_webhook_url for why.
+        assert err == "RuntimeError"
+
+
+def test_slack_notifier_send_error_never_leaks_the_webhook_url(app: Flask) -> None:
+    """CRITICAL: requests exceptions embed the full request URL in their message, and the
+    webhook URL's path IS the secret -- str(exc) must never be returned, since it reaches both
+    POST /api/channels/<id>/test's JSON response and the notification_log.error column."""
+    with app.app_context():
+        channel = _channel()
+        secret_path = _WEBHOOK.rsplit("/services/", 1)[-1]  # "T000AAA/B111BBB/abc...uvwx"
+        connection_error = requests.exceptions.ConnectionError(
+            f"HTTPSConnectionPool: Failed to establish a new connection to {_WEBHOOK}"
+        )
+        with patch("jae.notifications.notifier._post", side_effect=connection_error):
+            ok, err = notifier.SlackNotifier().send(channel, "hello world")
+
+        assert ok is False
+        assert err is not None
+        assert _WEBHOOK not in err
+        assert secret_path not in err
+        assert "T000AAA" not in err
+        assert "B111BBB" not in err
 
 
 def test_slack_notifier_send_never_raises_on_bad_ciphertext(app: Flask) -> None:

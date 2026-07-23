@@ -60,4 +60,65 @@ describe('FavoritesStoreService', () => {
 
     expect(service.isFavorited('NVIDIA')).toBe(false);
   });
+
+  it('ensureLoaded resets the loadStarted latch on a failed load so a later call retries', () => {
+    const { service, http } = setup();
+    service.ensureLoaded();
+    http
+      .expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'GET')
+      .flush('boom', { status: 500, statusText: 'Server Error' });
+    expect(service.loaded()).toBe(false);
+
+    service.ensureLoaded(); // must fire a second GET, not be a no-op
+    http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'GET').flush([
+      { id: 1, company: 'NVIDIA', job_source_id: null },
+    ]);
+
+    expect(service.loaded()).toBe(true);
+    expect(service.isFavorited('nvidia')).toBe(true);
+  });
+
+  it('toggle rolls back the optimistic add if addFavorite fails', async () => {
+    const { service, http } = setup();
+    service.ensureLoaded();
+    http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'GET').flush([]);
+
+    const promise = service.toggle('Anthropic', 7);
+    expect(service.isFavorited('anthropic')).toBe(true); // optimistic
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'POST');
+    req.flush('boom', { status: 500, statusText: 'Server Error' });
+
+    let threw = false;
+    try {
+      await promise;
+    } catch {
+      threw = true;
+    }
+    expect(threw).toBe(true);
+    expect(service.isFavorited('anthropic')).toBe(false); // rolled back, star not left wrong
+  });
+
+  it('toggle rolls back the optimistic remove if deleteFavorite fails', async () => {
+    const { service, http } = setup();
+    service.ensureLoaded();
+    http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'GET').flush([
+      { id: 3, company: 'NVIDIA', job_source_id: null },
+    ]);
+
+    const promise = service.toggle('NVIDIA');
+    expect(service.isFavorited('NVIDIA')).toBe(false); // optimistic
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/favorites/3') && r.method === 'DELETE');
+    req.flush('boom', { status: 500, statusText: 'Server Error' });
+
+    let threw = false;
+    try {
+      await promise;
+    } catch {
+      threw = true;
+    }
+    expect(threw).toBe(true);
+    expect(service.isFavorited('NVIDIA')).toBe(true); // rolled back, star not left wrong
+  });
 });

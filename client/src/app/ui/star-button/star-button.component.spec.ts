@@ -53,4 +53,19 @@ describe('StarButtonComponent', () => {
     expect(fixture.componentInstance.toggled).toBe(1);
     expect(fixture.componentInstance.rowClicks).toBe(0);
   });
+
+  it('pressing Enter on a focused button stops the keydown from bubbling to an enclosing row', () => {
+    // A native <button>'s Enter keypress also synthesizes a click (handled, with
+    // stopPropagation, by onClick above) -- but the keydown itself bubbles first and
+    // independently, so without its own stopPropagation the row's (keydown.enter) handler
+    // (e.g. row navigation) would still fire.
+    TestBed.configureTestingModule({ imports: [HostComponent] });
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(fixture.componentInstance.rowClicks).toBe(0);
+  });
 });
