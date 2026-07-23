@@ -805,6 +805,31 @@ def test_init_scheduler_starts_when_enabled_and_not_debug(monkeypatch: pytest.Mo
     assert scheduler_module._scheduler is fake
 
 
+def test_init_scheduler_wires_email_poll_and_favorites_tick_intervals_from_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The email-poll and favorites-watch ticks' IntervalTrigger must actually be built from
+    config EMAIL_POLL_MINUTES / FAVORITES_TICK_MINUTES, not just hardcoded defaults -- use
+    distinct values here so a wiring bug (e.g. swapped or ignored config) can't hide behind
+    both ticks sharing the same default of 5."""
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+    fake = _FakeApscheduler()
+    monkeypatch.setattr(scheduler_module, "BackgroundScheduler", lambda: fake)
+
+    flask_app = Flask(__name__)
+    flask_app.config["ENABLE_SCHEDULER"] = True
+    flask_app.config["EMAIL_POLL_MINUTES"] = 11
+    flask_app.config["FAVORITES_TICK_MINUTES"] = 17
+    flask_app.debug = False
+    scheduler_module.init_scheduler(flask_app)
+
+    jobs_by_id = {job["id"]: job for job in fake.jobs}
+    assert jobs_by_id["jae-email-poll-tick"]["trigger"].interval == timedelta(minutes=11)
+    assert jobs_by_id["jae-favorites-watch-tick"]["trigger"].interval == timedelta(minutes=17)
+
+
 def test_init_scheduler_skips_in_debug_without_reloader_main_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

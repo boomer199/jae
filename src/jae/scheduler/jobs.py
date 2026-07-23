@@ -183,28 +183,49 @@ def run_email_poll(app: Flask, user_id: int) -> int:
     """Phase 5d IMAP poll for one user, in an app context: return 0 unless intake is enabled
     and a mailbox is configured (imap_username + imap_password_encrypted); otherwise fetch new
     mail since the watermark and run each message through pipeline.ingest (full 5c
-    match/budget-gated classify/guardrail). Always writes imap_last_uid/imap_uidvalidity/
-    imap_last_poll_at/imap_last_status/imap_last_error back -- mailbox.fetch_new_messages
-    already preserves the prior watermark on a failed poll, so this write-back is a safe no-op
-    on failure. Wrapped so a broken mailbox (or any other failure) never raises -- a bad
-    mailbox must not kill the scheduler tick."""
+    match/budget-gated classify/guardrail), in ascending UID order. Each message's ingest is
+    individually try/excepted -- a poison message (e.g. a column-length overflow) is logged and
+    skipped, never retried, and the watermark is advanced and committed after EVERY message
+    (success or skip) so a crash mid-batch can never cause reprocessing (there is no per-UID
+    dedup on EmailMessage). Always writes imap_uidvalidity/imap_last_poll_at/imap_last_status/
+    imap_last_error back -- mailbox.fetch_new_messages already preserves the prior watermark on
+    a failed poll, so this write-back is a safe no-op on failure. The ENTIRE body (including
+    settings lookup and the enabled/creds gate) is wrapped so nothing -- not even a transient DB
+    error from get_or_create_intake -- ever raises out of this function; a bad mailbox or a
+    broken message must not kill the scheduler tick."""
     with app.app_context():
-        settings = pipeline.get_or_create_intake(user_id)
-        if not (settings.enabled and settings.imap_username and settings.imap_password_encrypted):
-            return 0
-
         try:
+            settings = pipeline.get_or_create_intake(user_id)
+            if not (
+                settings.enabled and settings.imap_username and settings.imap_password_encrypted
+            ):
+                return 0
+
             fetch = mailbox.fetch_new_messages(settings)
             count = 0
-            for message in fetch.messages:
-                pipeline.ingest(
-                    user_id,
-                    from_field=message.from_field,
-                    subject=message.subject,
-                    body=message.body_text,
-                    received_at=message.received_at,
-                )
-                count += 1
+            high_water = settings.imap_last_uid or 0
+            for message in sorted(fetch.messages, key=lambda m: m.uid):
+                try:
+                    pipeline.ingest(
+                        user_id,
+                        from_field=message.from_field,
+                        subject=message.subject,
+                        body=message.body_text,
+                        received_at=message.received_at,
+                    )
+                    count += 1
+                except Exception:
+                    db.session.rollback()
+                    _log.warning(
+                        "email_poll_ingest_failed",
+                        user_id=user_id,
+                        uid=message.uid,
+                        exc_info=True,
+                    )
+
+                high_water = max(high_water, message.uid)
+                settings.imap_last_uid = high_water
+                db.session.commit()
 
             settings.imap_last_uid = fetch.last_uid
             settings.imap_uidvalidity = fetch.uidvalidity

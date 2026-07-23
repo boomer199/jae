@@ -1,7 +1,6 @@
 """In-process APScheduler wiring: started once from `create_app` (never under pytest/CLI) --
-a 5-minute Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, and a Tier-A
-favorites-watch tick with a live per-user cadence, each running its due/eligible users
-sequentially."""
+a Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, and a Tier-A favorites-watch
+tick, each running its due/eligible users sequentially."""
 
 import os
 import sys
