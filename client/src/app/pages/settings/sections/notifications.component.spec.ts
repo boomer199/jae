@@ -1,11 +1,14 @@
-/** Unit tests for NotificationsSectionComponent — loads channels + watch rules on init, and
- * exercises connect/test-ping/delete for channels and the add/edit/delete/preview flows for
- * watch rules against ChannelsService/WatchRulesService (create/update/delete/test/preview). */
+/** Unit tests for NotificationsSectionComponent — loads channels + watch rules + the favorites
+ * cadence on init, exercises connect/test-ping/delete for channels and the add/edit/delete/preview
+ * flows for watch rules, and the favorites-watch-minutes control (min 5) against
+ * ChannelsService/WatchRulesService/NotificationSettingsService. */
 import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { NotificationsSectionComponent } from './notifications.component';
+
+const NOTIFICATION_SETTINGS = { favorites_watch_minutes: 30 };
 
 const CHANNEL_SLACK = {
   id: 1,
@@ -27,7 +30,11 @@ const RULE_NVIDIA = {
   is_active: true,
 };
 
-function setup(channels: unknown[] = [CHANNEL_SLACK], rules: unknown[] = [RULE_NVIDIA]) {
+function setup(
+  channels: unknown[] = [CHANNEL_SLACK],
+  rules: unknown[] = [RULE_NVIDIA],
+  notificationSettings: Record<string, unknown> = NOTIFICATION_SETTINGS,
+) {
   TestBed.configureTestingModule({
     providers: [provideHttpClient(), provideHttpClientTesting()],
   });
@@ -36,6 +43,7 @@ function setup(channels: unknown[] = [CHANNEL_SLACK], rules: unknown[] = [RULE_N
   fixture.detectChanges();
   http.expectOne((r) => r.url.endsWith('/api/channels') && r.method === 'GET').flush(channels);
   http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'GET').flush(rules);
+  http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'GET').flush(notificationSettings);
   return { fixture, http };
 }
 
@@ -285,5 +293,57 @@ describe('NotificationsSectionComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('loads and renders the favorites-watch cadence', async () => {
+    const { fixture } = setup([CHANNEL_SLACK], [RULE_NVIDIA], { favorites_watch_minutes: 45 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const cadenceInput = el.querySelector('input[aria-label="Favorites watch minutes"]') as HTMLInputElement;
+    expect(cadenceInput).toBeTruthy();
+    expect(cadenceInput.value).toBe('45');
+    expect(cadenceInput.min).toBe('5');
+  });
+
+  it('saving the cadence calls updateNotificationSettings with the entered minutes', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const cadenceInput = el.querySelector('input[aria-label="Favorites watch minutes"]') as HTMLInputElement;
+    cadenceInput.value = '15';
+    cadenceInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    findButton(el, 'Save cadence').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
+    expect(req.request.body).toEqual({ favorites_watch_minutes: 15 });
+    req.flush({ favorites_watch_minutes: 15 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Saved.');
+  });
+
+  it('clamps a below-minimum cadence to 5 before saving', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const cadenceInput = el.querySelector('input[aria-label="Favorites watch minutes"]') as HTMLInputElement;
+    cadenceInput.value = '2';
+    cadenceInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    findButton(el, 'Save cadence').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
+    expect(req.request.body).toEqual({ favorites_watch_minutes: 5 });
+    req.flush({ favorites_watch_minutes: 5 });
   });
 });

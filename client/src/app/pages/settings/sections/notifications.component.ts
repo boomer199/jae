@@ -1,18 +1,21 @@
 /**
- * Settings > Notifications section — connect a Slack channel (webhook, quiet hours, test-ping)
- * and build WORD-1/WORD-2 keyword watch rules (scope, channels, active) with a debounced
- * "≈N current jobs match" preview.
+ * Settings > Notifications section — the live favorites-watch cadence, connect a Slack channel
+ * (webhook, quiet hours, test-ping), and build WORD-1/WORD-2 keyword watch rules (scope,
+ * channels, active) with a debounced "≈N current jobs match" preview.
  */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { ChannelsService } from '../../../api/services/channels.service';
 import { WatchRulesService } from '../../../api/services/watch-rules.service';
+import { NotificationSettingsService } from '../../../api/services/notification-settings.service';
 import { NotificationChannel } from '../../../api/models/notification-channel';
 import { WatchRule } from '../../../api/models/watch-rule';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { TextAreaComponent } from '../../../ui/text-area/text-area.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { TagComponent } from '../../../ui/tag/tag.component';
+
+const MIN_FAVORITES_WATCH_MINUTES = 5;
 
 type Scope = WatchRule['scope'];
 
@@ -52,10 +55,17 @@ interface TestPingState {
 export class NotificationsSectionComponent {
   private readonly channelsApi = inject(ChannelsService);
   private readonly rulesApi = inject(WatchRulesService);
+  private readonly notificationSettingsApi = inject(NotificationSettingsService);
 
   readonly loading = signal(true);
   readonly channels = signal<NotificationChannel[]>([]);
   readonly rules = signal<WatchRule[]>([]);
+
+  // Favorites watch cadence
+  readonly favoritesWatchMinutesText = signal('30');
+  readonly savingCadence = signal(false);
+  readonly savedCadence = signal(false);
+  readonly cadenceError = signal<string | null>(null);
 
   // Connect-Slack form
   readonly newWebhookUrl = signal('');
@@ -95,13 +105,34 @@ export class NotificationsSectionComponent {
   private previewTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
-    forkJoin({ channels: this.channelsApi.listChannels(), rules: this.rulesApi.listWatchRules() }).subscribe(
-      ({ channels, rules }) => {
-        this.channels.set(channels);
-        this.rules.set(rules);
-        this.loading.set(false);
-      },
-    );
+    forkJoin({
+      channels: this.channelsApi.listChannels(),
+      rules: this.rulesApi.listWatchRules(),
+      notificationSettings: this.notificationSettingsApi.getNotificationSettings(),
+    }).subscribe(({ channels, rules, notificationSettings }) => {
+      this.channels.set(channels);
+      this.rules.set(rules);
+      this.favoritesWatchMinutesText.set(String(notificationSettings.favorites_watch_minutes ?? 30));
+      this.loading.set(false);
+    });
+  }
+
+  async saveCadence(): Promise<void> {
+    const minutes = Math.max(MIN_FAVORITES_WATCH_MINUTES, Math.round(Number(this.favoritesWatchMinutesText())) || MIN_FAVORITES_WATCH_MINUTES);
+    this.savingCadence.set(true);
+    this.savedCadence.set(false);
+    this.cadenceError.set(null);
+    try {
+      const updated = await firstValueFrom(
+        this.notificationSettingsApi.updateNotificationSettings({ body: { favorites_watch_minutes: minutes } }),
+      );
+      this.favoritesWatchMinutesText.set(String(updated.favorites_watch_minutes ?? minutes));
+      this.savedCadence.set(true);
+    } catch {
+      this.cadenceError.set('Could not save the favorites-watch cadence.');
+    } finally {
+      this.savingCadence.set(false);
+    }
   }
 
   testResult(channelId: number | undefined): TestPingState | undefined {
