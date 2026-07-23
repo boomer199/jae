@@ -3,15 +3,14 @@
 provider can send a bearer token."""
 
 import hmac
-from datetime import UTC, datetime
 from typing import Any
 
 from flask.views import MethodView
 from flask_smorest import Blueprint, abort
 
 from jae.api.schemas.email import EmailInboundResultSchema, EmailInboundSchema
-from jae.core.models import EmailIntakeSettings, EmailMessage
-from jae.email_intake import parse, pipeline
+from jae.core.models import EmailIntakeSettings
+from jae.email_intake import pipeline
 from jae.extensions import db
 
 blp = Blueprint(
@@ -51,20 +50,11 @@ class EmailInbound(MethodView):
             abort(404, message="Not found.")
         assert user_id is not None
 
-        from_addr, from_domain = parse.parse_address(data["from_"])
-        email = EmailMessage(
-            user_id=user_id,
-            from_addr=from_addr,
-            from_domain=from_domain,
+        email = pipeline.ingest(
+            user_id,
+            from_field=data["from_"],
             subject=data["subject"],
-            body_text=data["body"],
-            received_at=data["received_at"] or datetime.now(UTC),
+            body=data["body"],
+            received_at=data["received_at"],
         )
-        db.session.add(email)
-        db.session.commit()
-
-        pipeline.process(email.id)
-
-        refreshed = db.session.get(EmailMessage, email.id)
-        assert refreshed is not None
-        return {"id": refreshed.id, "status": refreshed.status}
+        return {"id": email.id, "status": email.status}

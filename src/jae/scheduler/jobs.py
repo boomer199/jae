@@ -11,6 +11,7 @@ from sqlalchemy import func
 
 from jae import budget
 from jae.core.models import FavoriteCompany, ImportRun, Job, NotificationChannel, WatchRule
+from jae.email_intake import mailbox, pipeline
 from jae.extensions import db
 from jae.notifications.engine import notify_after_run
 from jae.scoring import background as scoring_background
@@ -176,3 +177,43 @@ def run_favorites_watch(app: Flask, user_id: int) -> None:
             if acquired:
                 with scoring_background._RUNNING_USERS_LOCK:
                     scoring_background._RUNNING_USERS.discard(user_id)
+
+
+def run_email_poll(app: Flask, user_id: int) -> int:
+    """Phase 5d IMAP poll for one user, in an app context: return 0 unless intake is enabled
+    and a mailbox is configured (imap_username + imap_password_encrypted); otherwise fetch new
+    mail since the watermark and run each message through pipeline.ingest (full 5c
+    match/budget-gated classify/guardrail). Always writes imap_last_uid/imap_uidvalidity/
+    imap_last_poll_at/imap_last_status/imap_last_error back -- mailbox.fetch_new_messages
+    already preserves the prior watermark on a failed poll, so this write-back is a safe no-op
+    on failure. Wrapped so a broken mailbox (or any other failure) never raises -- a bad
+    mailbox must not kill the scheduler tick."""
+    with app.app_context():
+        settings = pipeline.get_or_create_intake(user_id)
+        if not (settings.enabled and settings.imap_username and settings.imap_password_encrypted):
+            return 0
+
+        try:
+            fetch = mailbox.fetch_new_messages(settings)
+            count = 0
+            for message in fetch.messages:
+                pipeline.ingest(
+                    user_id,
+                    from_field=message.from_field,
+                    subject=message.subject,
+                    body=message.body_text,
+                    received_at=message.received_at,
+                )
+                count += 1
+
+            settings.imap_last_uid = fetch.last_uid
+            settings.imap_uidvalidity = fetch.uidvalidity
+            settings.imap_last_poll_at = datetime.now(UTC)
+            settings.imap_last_status = fetch.status
+            settings.imap_last_error = fetch.error
+            db.session.commit()
+            return count
+        except Exception:
+            db.session.rollback()
+            _log.warning("email_poll_error", user_id=user_id, exc_info=True)
+            return 0

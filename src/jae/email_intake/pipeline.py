@@ -27,6 +27,38 @@ def get_or_create_intake(user_id: int) -> EmailIntakeSettings:
     return row
 
 
+def ingest(
+    user_id: int,
+    *,
+    from_field: str,
+    subject: str,
+    body: str,
+    received_at: datetime | None = None,
+) -> EmailMessage:
+    """Create + persist one EmailMessage row from a raw inbound message (parsing `from_field`
+    into from_addr/from_domain), then run it through `process` end to end. Shared by the
+    token-authed HTTP endpoint (api.email_inbound) and the Phase 5d IMAP poller
+    (scheduler.jobs.run_email_poll) so both transports funnel through the same ingestion
+    shape."""
+    from_addr, from_domain = parse.parse_address(from_field)
+    email = EmailMessage(
+        user_id=user_id,
+        from_addr=from_addr,
+        from_domain=from_domain,
+        subject=subject,
+        body_text=body,
+        received_at=received_at or datetime.now(UTC),
+    )
+    db.session.add(email)
+    db.session.commit()
+
+    process(email.id)
+
+    refreshed = db.session.get(EmailMessage, email.id)
+    assert refreshed is not None
+    return refreshed
+
+
 def process(email_id: int) -> None:
     """Best-effort entry point for one stored EmailMessage: parse the sender domain, match it
     to applications, classify (budget-gated -- may skip), then apply the guardrail. Any error

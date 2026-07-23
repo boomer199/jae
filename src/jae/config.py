@@ -33,4 +33,9 @@ def load_config() -> dict[str, object]:
         # the unauthenticated POST /api/email/inbound (see also EmailInboundSchema's per-field
         # validate.Length caps, which return a 422 well below this).
         "MAX_CONTENT_LENGTH": int(os.environ.get("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))),
+        # Phase 5d scheduler tick intervals -- the IMAP email-poll tick and the base
+        # granularity of the favorites-watch tick (the actual per-user cadence is
+        # NotificationSettings.favorites_watch_minutes, checked against this tick).
+        "EMAIL_POLL_MINUTES": int(os.environ.get("EMAIL_POLL_MINUTES", "5")),
+        "FAVORITES_TICK_MINUTES": int(os.environ.get("FAVORITES_TICK_MINUTES", "5")),
     }
