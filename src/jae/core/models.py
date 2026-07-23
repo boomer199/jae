@@ -207,6 +207,10 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     ai_concerns: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     ai_flags: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # None = not yet AI-verified for a US-only watch rule; set once by
+    # notifications.location_ai.verify_us_location and cached from then on (see
+    # notifications.engine._notify_after_run and notifications.match.location_ok).
+    location_is_us: Mapped[bool | None] = mapped_column(Boolean, default=None)
 
 
 class ScoringProfile(db.Model):  # type: ignore[name-defined, misc]

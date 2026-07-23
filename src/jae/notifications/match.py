@@ -158,14 +158,20 @@ def is_foreign_location(location: str) -> bool:
 def location_ok(job: Job, rule: WatchRule) -> bool:
     """The lenient US-only policy: no filter always passes; a positive US signal always
     passes (even over a foreign one); a clearly-foreign location with no US signal is
-    dropped; anything ambiguous or blank is kept."""
+    dropped; anything ambiguous or blank honors a cached `job.location_is_us` AI verdict
+    (notifications.engine._notify_after_run is the only writer of that cache) if one is
+    present, else is kept (lenient). This function is pure/free -- it never calls the AI
+    itself, so preview_count() (used by the watch-rule UI) never spends money."""
     if rule.location_filter != "us":
         return True  # no filter
     loc = job.location or ""
     if is_us_location(loc):
         return True  # positive US signal wins
-    # clearly foreign w/ no US signal -> drop; otherwise ambiguous/blank -> keep (lenient)
-    return not is_foreign_location(loc)
+    if is_foreign_location(loc):
+        return False  # clearly foreign w/ no US signal -> drop
+    if job.location_is_us is not None:
+        return job.location_is_us  # ambiguous, but AI-verified previously -- use the cache
+    return True  # ambiguous/blank with no cached verdict -> keep (lenient)
 
 
 def matches(job: Job, rule: WatchRule) -> bool:

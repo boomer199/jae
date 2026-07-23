@@ -1,9 +1,13 @@
 """Tests for the WORD-1/WORD-2 keyword watch matcher: matches(), in_scope(), preview_count()."""
 
+from unittest.mock import Mock
+
+import pytest
 from flask import Flask
 
 from jae.core.models import FavoriteCompany, Job, JobSource, User, WatchRule
 from jae.extensions import db
+from jae.notifications import location_ai
 from jae.notifications.match import (
     in_scope,
     is_foreign_location,
@@ -488,3 +492,68 @@ def test_location_ok_us_filter_keeps_blank_job(app: Flask) -> None:
         rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
         job = _make_job(user.id, location="")
         assert location_ok(job, rule) is True
+
+
+# -- location_ok() honors a cached AI verdict, but never calls the AI itself -------------------
+
+
+def test_location_ok_ambiguous_honors_cached_verdict_true(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="Hybrid")
+        job.location_is_us = True
+        assert location_ok(job, rule) is True
+
+
+def test_location_ok_ambiguous_honors_cached_verdict_false(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="Hybrid")
+        job.location_is_us = False
+        assert location_ok(job, rule) is False
+
+
+def test_location_ok_ambiguous_no_cached_verdict_stays_lenient(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        job = _make_job(user.id, location="3 Locations")
+        assert job.location_is_us is None
+        assert location_ok(job, rule) is True
+
+
+def test_preview_count_honors_cached_location_is_us_false(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], scope="all", location_filter="us")
+        job = _make_job(
+            user.id,
+            title="Rust Engineer",
+            description="distributed systems",
+            location="Hybrid",
+        )
+        job.location_is_us = False
+        assert preview_count(user.id, rule) == 0
+
+
+def test_preview_count_never_calls_ai_for_ambiguous_location(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], scope="all", location_filter="us")
+        _make_job(
+            user.id,
+            title="Rust Engineer",
+            description="distributed systems",
+            location="Hybrid",
+        )
+        verify_spy = Mock()
+        monkeypatch.setattr(location_ai, "verify_us_location", verify_spy)
+
+        count = preview_count(user.id, rule)
+
+        assert count == 1  # ambiguous, no cached verdict -- lenient keep, no AI call
+        verify_spy.assert_not_called()
