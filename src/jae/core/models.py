@@ -5,8 +5,9 @@ writing samples, role types, pipeline stages, tags), the Phase 2 discovery schem
 (application, stage transition, application tag, note), the Phase 4b follow-up schema
 (follow-up rules, follow-ups), the Phase 5a budget/schedule schema (budget settings,
 schedule settings), the Phase 5b favorites/watch/notifications schema (favorite
-company, watch rule, notification channel, notification log), and the Phase 5c email
-intake schema (email message, email intake settings)."""
+company, watch rule, notification channel, notification log), the Phase 5c email
+intake schema (email message, email intake settings), and the Phase 5d IMAP bridge
+schema (imap_* fields on email intake settings, notification settings)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -469,7 +470,11 @@ class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
 class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
     """A user's email-intake configuration: enabled/auto_reject_enabled gate the pipeline's
     ingestion and auto-close guardrail; inbound_token authenticates POST /api/email/inbound
-    (no server default — existing rows are seeded lazily via get_or_create_intake)."""
+    (no server default — existing rows are seeded lazily via get_or_create_intake). The imap_*
+    columns (Phase 5d) configure the read-only mailbox poll: imap_last_uid/imap_uidvalidity are
+    the UID dedup watermark, imap_last_poll_at/imap_last_status/imap_last_error are written by
+    the scheduler tick after every poll. Polling is gated on enabled + imap_username +
+    imap_password_encrypted all being set -- no separate IMAP on/off switch."""
 
     __tablename__ = "email_intake_settings"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -480,4 +485,29 @@ class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
     )
     inbound_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     reject_confidence: Mapped[float] = mapped_column(Float, default=0.9)
+    imap_host: Mapped[str] = mapped_column(
+        String(255), default="imap.gmail.com", server_default="imap.gmail.com"
+    )
+    imap_port: Mapped[int] = mapped_column(Integer, default=993, server_default="993")
+    imap_username: Mapped[str | None] = mapped_column(String(255), default=None)
+    imap_password_encrypted: Mapped[str | None] = mapped_column(Text, default=None)
+    imap_folder: Mapped[str] = mapped_column(String(255), default="INBOX", server_default="INBOX")
+    imap_last_uid: Mapped[int | None] = mapped_column(Integer, default=None)
+    imap_uidvalidity: Mapped[int | None] = mapped_column(Integer, default=None)
+    imap_last_poll_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    imap_last_status: Mapped[str | None] = mapped_column(String(16), default=None)
+    imap_last_error: Mapped[str | None] = mapped_column(Text, default=None)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
+class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
+    """A user's live notification cadence prefs (Phase 5d); favorites_watch_minutes/
+    favorites_watch_last_at drive the scheduler's per-user favorites-watch cadence gate.
+    Lazily seeded via notifications.settings.get_or_create_notification_settings."""
+
+    __tablename__ = "notification_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    favorites_watch_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    favorites_watch_last_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
