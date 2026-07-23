@@ -280,6 +280,56 @@ def test_test_connection_failure(app: Flask) -> None:
         assert "bad credentials" in error
 
 
+def test_bogus_subject_charset_is_decoded_best_effort_and_message_kept(app: Flask) -> None:
+    with app.app_context():
+        settings = _settings(email="mbx-j@example.com", imap_last_uid=0, imap_uidvalidity=100)
+        raw = (
+            b"From: jobs@acme.com\r\n"
+            b"Subject: =?bogus-charset-xyz?B?SGVsbG8=?=\r\n"
+            b"Date: " + _DATE.encode() + b"\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            b"\r\n"
+            b"body\r\n"
+        )
+        fake = FakeIMAP({1: raw}, uidvalidity=100)
+
+        with patch.object(mailbox, "_connect", return_value=fake):
+            result = mailbox.fetch_new_messages(settings)
+
+        assert result.status == "ok"
+        assert result.error is None
+        assert len(result.messages) == 1
+        assert result.messages[0].subject == "Hello"
+
+
+def test_auth_error_preserves_prior_watermark_instead_of_wiping_it(app: Flask) -> None:
+    with app.app_context():
+        settings = _settings(email="mbx-k@example.com", imap_last_uid=42, imap_uidvalidity=100)
+
+        with patch.object(mailbox, "_connect", side_effect=RuntimeError("bad credentials")):
+            result = mailbox.fetch_new_messages(settings)
+
+        assert result.status == "auth_error"
+        assert result.last_uid == 42
+        assert result.uidvalidity == 100
+
+
+def test_fetch_error_preserves_prior_watermark_instead_of_wiping_it(app: Flask) -> None:
+    with app.app_context():
+        settings = _settings(email="mbx-l@example.com", imap_last_uid=42, imap_uidvalidity=100)
+
+        class ExplodingIMAP(FakeIMAP):
+            def select(self, mailbox_name: str, readonly: bool = False) -> tuple[str, list[Any]]:
+                raise RuntimeError("connection reset")
+
+        with patch.object(mailbox, "_connect", return_value=ExplodingIMAP({})):
+            result = mailbox.fetch_new_messages(settings)
+
+        assert result.status == "error"
+        assert result.last_uid == 42
+        assert result.uidvalidity == 100
+
+
 def test_received_at_falls_back_to_now_when_date_header_missing(app: Flask) -> None:
     with app.app_context():
         settings = _settings(email="mbx-i@example.com", imap_last_uid=0, imap_uidvalidity=100)

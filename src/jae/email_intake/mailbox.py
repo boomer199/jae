@@ -52,7 +52,14 @@ def _connect(settings: EmailIntakeSettings) -> imaplib.IMAP4:
         raise imaplib.IMAP4.error("IMAP mailbox not configured: missing username or password")
     password = crypto.decrypt(settings.imap_password_encrypted)
     conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port)
-    conn.login(settings.imap_username, password)
+    try:
+        conn.login(settings.imap_username, password)
+    except Exception:
+        try:
+            conn.logout()
+        except Exception:  # best-effort close; never mask the original login failure
+            _log.warning("mailbox_login_failure_close_failed", exc_info=True)
+        raise
     return conn
 
 
@@ -71,8 +78,15 @@ def fetch_new_messages(settings: EmailIntakeSettings) -> MailboxFetch:
         conn = _connect(settings)
     except Exception as exc:
         _log.warning("mailbox_auth_error", error=str(exc))
+        # Preserve the prior watermark: Task 3 writes last_uid/uidvalidity back to the
+        # settings row unconditionally, so returning None here would wipe it on every
+        # transient failure and silently skip mail that arrived during the outage.
         return MailboxFetch(
-            messages=[], last_uid=None, uidvalidity=None, status="auth_error", error=str(exc)
+            messages=[],
+            last_uid=settings.imap_last_uid,
+            uidvalidity=settings.imap_uidvalidity,
+            status="auth_error",
+            error=str(exc),
         )
 
     try:
@@ -80,7 +94,11 @@ def fetch_new_messages(settings: EmailIntakeSettings) -> MailboxFetch:
     except Exception as exc:
         _log.warning("mailbox_fetch_error", error=str(exc))
         return MailboxFetch(
-            messages=[], last_uid=None, uidvalidity=None, status="error", error=str(exc)
+            messages=[],
+            last_uid=settings.imap_last_uid,
+            uidvalidity=settings.imap_uidvalidity,
+            status="error",
+            error=str(exc),
         )
     finally:
         _safe_logout(conn)
@@ -192,7 +210,10 @@ def _decode_subject(msg: Message) -> str:
     decoded_parts: list[str] = []
     for value, charset in decode_header(raw):
         if isinstance(value, bytes):
-            decoded_parts.append(value.decode(charset or "utf-8", errors="replace"))
+            try:
+                decoded_parts.append(value.decode(charset or "utf-8", errors="replace"))
+            except LookupError:
+                decoded_parts.append(value.decode("utf-8", errors="replace"))
         else:
             decoded_parts.append(value)
     return "".join(decoded_parts)
@@ -201,7 +222,7 @@ def _decode_subject(msg: Message) -> str:
 def _extract_body(msg: Message) -> str:
     plain: str | None = None
     html_body: str | None = None
-    parts: list[Message] | list[Any] = list(msg.walk()) if msg.is_multipart() else [msg]
+    parts: list[Message] = list(msg.walk()) if msg.is_multipart() else [msg]
     for part in parts:
         if part.is_multipart():
             continue
