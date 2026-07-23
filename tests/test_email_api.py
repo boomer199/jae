@@ -774,6 +774,39 @@ def test_put_changing_imap_folder_clears_watermark(client: FlaskClient, app: Any
         assert row.imap_uidvalidity is None
 
 
+def test_put_null_imap_username_clears_it_and_resets_watermark(
+    client: FlaskClient, app: Any
+) -> None:
+    """imap_username is allow_none=True (JSON null, not ""), so explicit null is the clear
+    path -- it must null out the stored username and, like any username change, reset the
+    UID watermark since it points at a different mailbox."""
+    from jae.core.models import EmailIntakeSettings, User
+
+    h = _auth(client, "imap-clear-username@example.com")
+    client.put(
+        "/api/email/settings",
+        headers=h,
+        json={"imap_username": "jobs@example.com", "imap_password": "secret"},
+    )
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="imap-clear-username@example.com").one()
+        user_id = user.id
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        row.imap_last_uid = 42
+        row.imap_uidvalidity = 100
+        db.session.commit()
+
+    resp = client.put("/api/email/settings", headers=h, json={"imap_username": None})
+    assert resp.status_code == 200
+    assert resp.get_json()["imap_username"] is None
+
+    with app.app_context():
+        row = db.session.query(EmailIntakeSettings).filter_by(user_id=user_id).one()
+        assert row.imap_username is None
+        assert row.imap_last_uid is None
+        assert row.imap_uidvalidity is None
+
+
 def test_put_imap_settings_isolated_per_user(client: FlaskClient) -> None:
     ha = _auth(client, "imap-iso-a@example.com")
     hb = _auth(client, "imap-iso-b@example.com")

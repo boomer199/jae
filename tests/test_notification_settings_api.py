@@ -45,6 +45,18 @@ def test_put_at_minimum_ok(client: FlaskClient) -> None:
     assert resp.get_json()["favorites_watch_minutes"] == 5
 
 
+def test_put_omitting_field_leaves_value_unchanged(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.put("/api/notification-settings", headers=h, json={"favorites_watch_minutes": 45})
+
+    resp = client.put("/api/notification-settings", headers=h, json={})
+    assert resp.status_code == 200
+    assert resp.get_json() == {"favorites_watch_minutes": 45}
+
+    after = client.get("/api/notification-settings", headers=h).get_json()
+    assert after == {"favorites_watch_minutes": 45}
+
+
 def test_settings_isolated_per_user(client: FlaskClient) -> None:
     ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")

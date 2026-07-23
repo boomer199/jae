@@ -7,6 +7,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { firstValueFrom } from 'rxjs';
 import { EmailSettingsService } from '../../../api/services/email-settings.service';
 import { EmailIntakeSettings } from '../../../api/models/email-intake-settings';
+import { EmailIntakeSettingsUpdate } from '../../../api/models/email-intake-settings-update';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 
@@ -146,7 +147,7 @@ export class EmailIntakeSectionComponent {
     this.savingMailbox.set(true);
     this.mailboxSaveError.set(null);
     try {
-      const body: Record<string, unknown> = {
+      const body: Partial<EmailIntakeSettingsUpdate> = {
         imap_username: this.imapUsername().trim() || null,
         imap_host: this.imapHost().trim() || 'imap.gmail.com',
         imap_port: Math.max(1, Number(this.imapPortText()) || 993),

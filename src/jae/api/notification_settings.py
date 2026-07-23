@@ -42,6 +42,7 @@ class NotificationSettingsItem(MethodView):
     @jwt_required()
     def put(self, data: dict[str, Any]) -> dict[str, Any]:
         row = get_or_create_notification_settings(current_user_id())
-        row.favorites_watch_minutes = data["favorites_watch_minutes"]
+        if "favorites_watch_minutes" in data:
+            row.favorites_watch_minutes = data["favorites_watch_minutes"]
         db.session.commit()
         return _serialize(row)

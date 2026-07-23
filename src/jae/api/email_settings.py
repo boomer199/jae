@@ -1,7 +1,6 @@
 """Email intake settings API — GET/PUT the user's EmailIntakeSettings (lazily created via
-pipeline.get_or_create_intake); PUT also mints a fresh inbound_token when regenerate_token is
-set and configures the Phase 5d IMAP mailbox (app password write-only, Fernet-encrypted, never
-returned). POST /test and /sync drive a one-off connection check and manual poll."""
+pipeline.get_or_create_intake) and the Phase 5d IMAP mailbox (app password write-only,
+Fernet-encrypted). POST /test and /sync drive a one-off connection check and manual poll."""
 
 import secrets
 from typing import Any

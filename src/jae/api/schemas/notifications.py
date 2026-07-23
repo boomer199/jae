@@ -102,4 +102,4 @@ class NotificationSettingsSchema(Schema):
 
 
 class NotificationSettingsUpdateSchema(Schema):
-    favorites_watch_minutes = fields.Integer(required=True, validate=validate.Range(min=5))
+    favorites_watch_minutes = fields.Integer(validate=validate.Range(min=5))
