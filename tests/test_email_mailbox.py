@@ -4,7 +4,7 @@ UIDVALIDITY reseed, watermarked fetch/parse, HTML fallback, and the never-raise 
 
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from flask import Flask
 
@@ -328,6 +328,35 @@ def test_fetch_error_preserves_prior_watermark_instead_of_wiping_it(app: Flask) 
         assert result.status == "error"
         assert result.last_uid == 42
         assert result.uidvalidity == 100
+
+
+def test_connect_passes_the_configured_imap_timeout_to_imap4_ssl(app: Flask) -> None:
+    """Finding #1: a black-holed host / wrong port must not hang forever -- _connect must pass
+    the configured IMAP_TIMEOUT_SECONDS through to imaplib.IMAP4_SSL as an explicit timeout=,
+    exactly like every other network call in this repo (scraping/http.py, ai/client.py)."""
+    with app.app_context():
+        app.config["IMAP_TIMEOUT_SECONDS"] = 7
+        settings = _settings(email="mbx-timeout-a@example.com")
+
+        with patch.object(mailbox.imaplib, "IMAP4_SSL") as mock_ssl:
+            mock_ssl.return_value = MagicMock()
+            mailbox._connect(settings)
+
+        mock_ssl.assert_called_once_with(settings.imap_host, settings.imap_port, timeout=7)
+
+
+def test_connect_uses_the_default_20s_timeout_when_unconfigured(app: Flask) -> None:
+    """The Flask app config always sets IMAP_TIMEOUT_SECONDS (config.py's load_config default
+    is 20), so this exercises the same default the app.config.get(...) fallback documents."""
+    with app.app_context():
+        assert app.config["IMAP_TIMEOUT_SECONDS"] == 20  # config.py's local-dev default
+        settings = _settings(email="mbx-timeout-b@example.com")
+
+        with patch.object(mailbox.imaplib, "IMAP4_SSL") as mock_ssl:
+            mock_ssl.return_value = MagicMock()
+            mailbox._connect(settings)
+
+        mock_ssl.assert_called_once_with(settings.imap_host, settings.imap_port, timeout=20)
 
 
 def test_received_at_falls_back_to_now_when_date_header_missing(app: Flask) -> None:

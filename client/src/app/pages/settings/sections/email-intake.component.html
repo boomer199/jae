@@ -73,7 +73,7 @@
         <button
           jae-button
           variant="ghost"
-          [disabled]="testingConnection() || !imapUsername().trim()"
+          [disabled]="testingConnection() || !imapPasswordSet()"
           (click)="testConnection()"
         >
           {{ testingConnection() ? 'Testing…' : 'Test connection' }}

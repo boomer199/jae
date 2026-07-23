@@ -440,11 +440,24 @@ class NotificationLog(db.Model):  # type: ignore[name-defined, misc]
 class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
     """An inbound email ingested via the token-authed endpoint; matched_application_id/
     classification/proposed_action are filled in by the email_intake pipeline.
-    applied_transition_id/prev_stage_id back a reversible auto-close undo."""
+    applied_transition_id/prev_stage_id back a reversible auto-close undo. source_uid/
+    source_uidvalidity (Phase 5d, nullable -- only set for IMAP-sourced messages; the
+    token-authed HTTP endpoint always leaves both None) are the durable per-message
+    idempotency key: the unique constraint on (user_id, source_uidvalidity, source_uid) makes
+    re-ingesting the same IMAP message impossible by construction, even across a crash/commit
+    gap that leaves the watermark stale. NULLs are distinct in a multi-column unique
+    constraint in both SQLite and Postgres, so any number of HTTP-sourced rows (source_uid
+    NULL) for the same user remain unconstrained."""
 
     __tablename__ = "email_message"
     __table_args__ = (
         Index("ix_email_message_user_status_created", "user_id", "status", "created_at"),
+        UniqueConstraint(
+            "user_id",
+            "source_uidvalidity",
+            "source_uid",
+            name="uq_email_message_user_source_uid",
+        ),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
@@ -453,6 +466,8 @@ class EmailMessage(db.Model):  # type: ignore[name-defined, misc]
     subject: Mapped[str] = mapped_column(String(998), default="")
     body_text: Mapped[str] = mapped_column(Text, default="")
     received_at: Mapped[datetime] = mapped_column(DateTime)
+    source_uid: Mapped[int | None] = mapped_column(Integer, default=None)
+    source_uidvalidity: Mapped[int | None] = mapped_column(Integer, default=None)
     matched_application_id: Mapped[int | None] = mapped_column(
         ForeignKey("application.id"), default=None
     )

@@ -38,4 +38,9 @@ def load_config() -> dict[str, object]:
         # NotificationSettings.favorites_watch_minutes, checked against this tick).
         "EMAIL_POLL_MINUTES": int(os.environ.get("EMAIL_POLL_MINUTES", "5")),
         "FAVORITES_TICK_MINUTES": int(os.environ.get("FAVORITES_TICK_MINUTES", "5")),
+        # Socket timeout (connect + each read/write) for the IMAP4_SSL client -- without it, a
+        # black-holed host or wrong port blocks forever, and since _email_poll_tick holds the
+        # shared scheduler _tick_lock across mailbox._connect, a single hung mailbox host would
+        # wedge every scheduler tick (Tier A/B batches, favorites watch) indefinitely.
+        "IMAP_TIMEOUT_SECONDS": int(os.environ.get("IMAP_TIMEOUT_SECONDS", "20")),
     }

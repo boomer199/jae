@@ -95,6 +95,79 @@ def test_email_intake_settings_imap_last_error(app: Flask) -> None:
         assert loaded.imap_last_error == "Login failed"
 
 
+def test_email_message_source_uid_unique_per_user_and_uidvalidity(app: Flask) -> None:
+    """Finding #3: the durable per-message idempotency key -- two EmailMessage rows for the
+    same user with the same (source_uidvalidity, source_uid) must be rejected at the DB level,
+    making re-ingestion of an already-seen IMAP UID impossible by construction even across a
+    crash/commit gap that leaves the watermark stale."""
+    from sqlalchemy.exc import IntegrityError
+
+    from jae.core.models import EmailMessage
+
+    with app.app_context():
+        user = _make_user("imap-uid-a@example.com")
+        db.session.commit()
+        received_at = datetime.now(UTC).replace(tzinfo=None)
+
+        db.session.add(
+            EmailMessage(
+                user_id=user.id,
+                from_addr="jobs@acme.com",
+                from_domain="acme.com",
+                received_at=received_at,
+                source_uid=42,
+                source_uidvalidity=100,
+            )
+        )
+        db.session.commit()
+
+        db.session.add(
+            EmailMessage(
+                user_id=user.id,
+                from_addr="jobs@acme.com",
+                from_domain="acme.com",
+                received_at=received_at,
+                source_uid=42,
+                source_uidvalidity=100,
+            )
+        )
+        raised = False
+        try:
+            db.session.commit()
+        except IntegrityError:
+            raised = True
+            db.session.rollback()
+        assert raised
+        assert db.session.query(EmailMessage).filter_by(user_id=user.id).count() == 1
+
+
+def test_email_message_null_source_uid_allowed_multiple_times(app: Flask) -> None:
+    """Manual/HTTP-sourced rows (POST /api/email/inbound) always leave source_uid/
+    source_uidvalidity None -- NULLs are distinct in a multi-column unique constraint in both
+    SQLite and Postgres, so any number of them for the same user must remain unconstrained."""
+    from jae.core.models import EmailMessage
+
+    with app.app_context():
+        user = _make_user("imap-uid-b@example.com")
+        db.session.commit()
+        received_at = datetime.now(UTC).replace(tzinfo=None)
+
+        for _ in range(3):
+            db.session.add(
+                EmailMessage(
+                    user_id=user.id,
+                    from_addr="jobs@acme.com",
+                    from_domain="acme.com",
+                    received_at=received_at,
+                    source_uid=None,
+                    source_uidvalidity=None,
+                )
+            )
+        db.session.commit()  # must not raise
+
+        assert db.session.query(EmailMessage).filter_by(user_id=user.id).count() == 3
+
+
 def test_get_or_create_notification_settings_creates_default(app: Flask) -> None:
     from jae.notifications.settings import get_or_create_notification_settings
 

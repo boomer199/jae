@@ -8,9 +8,17 @@ from datetime import UTC, datetime
 import structlog
 from flask import Flask
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from jae import budget
-from jae.core.models import FavoriteCompany, ImportRun, Job, NotificationChannel, WatchRule
+from jae.core.models import (
+    EmailMessage,
+    FavoriteCompany,
+    ImportRun,
+    Job,
+    NotificationChannel,
+    WatchRule,
+)
 from jae.email_intake import mailbox, pipeline
 from jae.extensions import db
 from jae.notifications.engine import notify_after_run
@@ -182,18 +190,37 @@ def run_favorites_watch(app: Flask, user_id: int) -> None:
 def run_email_poll(app: Flask, user_id: int) -> int:
     """Phase 5d IMAP poll for one user, in an app context: return 0 unless intake is enabled
     and a mailbox is configured (imap_username + imap_password_encrypted); otherwise fetch new
-    mail since the watermark and run each message through pipeline.ingest (full 5c
-    match/budget-gated classify/guardrail), in ascending UID order. Each message's ingest is
-    individually try/excepted -- a poison message (e.g. a column-length overflow) is logged and
-    skipped, never retried, and the watermark is advanced and committed after EVERY message
-    (success or skip) so a crash mid-batch can never cause reprocessing (there is no per-UID
-    dedup on EmailMessage). Always writes imap_uidvalidity/imap_last_poll_at/imap_last_status/
-    imap_last_error back -- mailbox.fetch_new_messages already preserves the prior watermark on
-    a failed poll, so this write-back is a safe no-op on failure. The ENTIRE body (including
-    settings lookup and the enabled/creds gate) is wrapped so nothing -- not even a transient DB
-    error from get_or_create_intake -- ever raises out of this function; a bad mailbox or a
-    broken message must not kill the scheduler tick."""
+    mail since the watermark and run each not-already-ingested message through pipeline.ingest
+    (full 5c match/budget-gated classify/guardrail), in ascending UID order. Guarded by the
+    SAME check-and-add pattern as run_scheduled_batch/run_favorites_watch on
+    scoring_background._RUNNING_USERS: a manual POST /api/email/settings/sync (which calls this
+    directly on a request thread) racing the 5-min tick, or two concurrent syncs, must not
+    double-fetch/double-classify -- returns 0 immediately if the user is already running, and
+    only releases the guard entry this call itself acquired.
+
+    Each fetched message is looked up by its (user_id, source_uidvalidity, source_uid) key
+    BEFORE ingesting: a UID already ingested (e.g. re-fetched after a crash/commit gap left the
+    watermark stale) is skipped entirely -- no ingest, no paid classify, just keep advancing
+    the watermark. A racing IntegrityError on the insert itself (another poll/sync ingesting
+    the same UID concurrently) is caught, rolled back, and skipped rather than raised. Any
+    OTHER per-message failure (e.g. a column-length overflow) is likewise logged and skipped,
+    never retried. The watermark is advanced and committed after EVERY message (ingested,
+    deduped, or skipped) so a crash mid-batch can never lose progress. Always writes
+    imap_uidvalidity/imap_last_poll_at/imap_last_status/imap_last_error back --
+    mailbox.fetch_new_messages already preserves the prior watermark on a failed poll, so this
+    write-back is a safe no-op on failure. The ENTIRE body (including settings lookup and the
+    enabled/creds gate) is wrapped so nothing -- not even a transient DB error from
+    get_or_create_intake -- ever raises out of this function; a bad mailbox or a broken message
+    must not kill the scheduler tick."""
     with app.app_context():
+        acquired = False
+        with scoring_background._RUNNING_USERS_LOCK:
+            if user_id in scoring_background._RUNNING_USERS:
+                _log.info("email_poll_skipped_run_in_progress", user_id=user_id)
+                return 0
+            scoring_background._RUNNING_USERS.add(user_id)
+            acquired = True
+
         try:
             settings = pipeline.get_or_create_intake(user_id)
             if not (
@@ -206,14 +233,34 @@ def run_email_poll(app: Flask, user_id: int) -> int:
             high_water = settings.imap_last_uid or 0
             for message in sorted(fetch.messages, key=lambda m: m.uid):
                 try:
-                    pipeline.ingest(
-                        user_id,
-                        from_field=message.from_field,
-                        subject=message.subject,
-                        body=message.body_text,
-                        received_at=message.received_at,
+                    exists = (
+                        db.session.query(EmailMessage.id)
+                        .filter_by(
+                            user_id=user_id,
+                            source_uidvalidity=fetch.uidvalidity,
+                            source_uid=message.uid,
+                        )
+                        .first()
+                        is not None
                     )
-                    count += 1
+                    if not exists:
+                        pipeline.ingest(
+                            user_id,
+                            from_field=message.from_field,
+                            subject=message.subject,
+                            body=message.body_text,
+                            received_at=message.received_at,
+                            source_uid=message.uid,
+                            source_uidvalidity=fetch.uidvalidity,
+                        )
+                        count += 1
+                except IntegrityError:
+                    db.session.rollback()
+                    _log.info(
+                        "email_poll_ingest_duplicate_skipped",
+                        user_id=user_id,
+                        uid=message.uid,
+                    )
                 except Exception:
                     db.session.rollback()
                     _log.warning(
@@ -238,3 +285,7 @@ def run_email_poll(app: Flask, user_id: int) -> int:
             db.session.rollback()
             _log.warning("email_poll_error", user_id=user_id, exc_info=True)
             return 0
+        finally:
+            if acquired:
+                with scoring_background._RUNNING_USERS_LOCK:
+                    scoring_background._RUNNING_USERS.discard(user_id)

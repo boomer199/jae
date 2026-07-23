@@ -14,6 +14,7 @@ from jae.email_intake import pipeline
 from jae.email_intake.mailbox import MailboxFetch, ParsedInbound
 from jae.extensions import db
 from jae.scheduler import jobs as jobs_module
+from jae.scoring import background as scoring_background
 
 
 @pytest.fixture(autouse=True)
@@ -310,6 +311,72 @@ def test_run_email_poll_mid_batch_ingest_failure_advances_watermark_and_avoids_r
         assert db.session.query(EmailMessage).filter_by(user_id=user_id).count() == 2
 
 
+def test_run_email_poll_skips_entirely_when_a_run_is_already_in_progress(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding #2: run_email_poll must take the SAME check-and-add guard on
+    scoring_background._RUNNING_USERS as run_scheduled_batch/run_favorites_watch -- a manual
+    POST /api/email/settings/sync racing the 5-min tick (or two concurrent syncs) must not
+    double-fetch/double-classify. Pre-add the user to _RUNNING_USERS (simulating an
+    in-progress run) and assert the poll returns 0 immediately, never even calling
+    mailbox.fetch_new_messages, and leaves the pre-existing guard entry it did not add
+    untouched."""
+    with app.app_context():
+        user = _make_user("guard-collision@example.com")
+        db.session.commit()
+        _configured_settings(user.id)
+        user_id = user.id
+
+        called = False
+
+        def _spy(settings: Any) -> MailboxFetch:
+            nonlocal called
+            called = True
+            return _fetch([_message(1)], last_uid=1)
+
+        monkeypatch.setattr(jobs_module.mailbox, "fetch_new_messages", _spy)
+
+        scoring_background._RUNNING_USERS.add(user_id)
+        try:
+            count = jobs_module.run_email_poll(app, user_id)
+
+            assert count == 0
+            assert called is False
+            assert db.session.query(EmailMessage).filter_by(user_id=user_id).count() == 0
+            # The guard entry pre-existed (some other run's) -- run_email_poll must not have
+            # discarded it.
+            assert user_id in scoring_background._RUNNING_USERS
+        finally:
+            scoring_background._RUNNING_USERS.discard(user_id)
+
+
+def test_run_email_poll_acquires_and_releases_its_own_guard_entry_on_a_normal_run(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A normal (uncontended) poll must still run to completion and release the guard entry it
+    added itself, so the next tick/sync for this user is never permanently blocked."""
+    with app.app_context():
+        user = _make_user("guard-normal@example.com")
+        db.session.commit()
+        _configured_settings(user.id)
+        user_id = user.id
+
+        seen: dict[str, bool] = {}
+
+        def _spy(settings: Any) -> MailboxFetch:
+            seen["present_during_fetch"] = user_id in scoring_background._RUNNING_USERS
+            return _fetch([_message(1)], last_uid=1)
+
+        monkeypatch.setattr(jobs_module.mailbox, "fetch_new_messages", _spy)
+
+        assert user_id not in scoring_background._RUNNING_USERS
+        count = jobs_module.run_email_poll(app, user_id)
+
+        assert count == 1
+        assert seen["present_during_fetch"] is True  # guard was held while fetching/ingesting
+        assert user_id not in scoring_background._RUNNING_USERS  # released afterward
+
+
 def test_run_email_poll_second_poll_with_no_new_messages_ingests_nothing(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -337,4 +404,94 @@ def test_run_email_poll_second_poll_with_no_new_messages_ingests_nothing(
         second_count = jobs_module.run_email_poll(app, user_id)
 
         assert second_count == 0
+        assert db.session.query(EmailMessage).filter_by(user_id=user_id).count() == 1
+
+
+def test_run_email_poll_refetched_uid_creates_no_duplicate_and_skips_classify(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding #3: a second poll that re-fetches a UID already ingested (e.g. because a
+    crash/commit-failure left the watermark stale) must not create a duplicate EmailMessage row
+    NOR spend a second paid classify call -- the per-message (user_id, source_uidvalidity,
+    source_uid) existence check must skip the message entirely BEFORE ingest/classify ever
+    runs."""
+    with app.app_context():
+        user = _make_user("dedup-classify@example.com")
+        db.session.commit()
+        _configured_settings(user.id)
+        user_id = user.id
+
+        classify_calls = {"n": 0}
+
+        def _spy_classify(uid: int, email: Any, matched_app: Any) -> Any:
+            classify_calls["n"] += 1
+            return None  # no key/budget wired up; this only counts calls, no real SDK call
+
+        monkeypatch.setattr(pipeline.ai, "classify_email", _spy_classify)
+
+        fetch = _fetch([_message(1)], last_uid=1, uidvalidity=100)
+        monkeypatch.setattr(jobs_module.mailbox, "fetch_new_messages", lambda settings: fetch)
+
+        first_count = jobs_module.run_email_poll(app, user_id)
+        assert first_count == 1
+        assert classify_calls["n"] == 1
+        assert db.session.query(EmailMessage).filter_by(user_id=user_id).count() == 1
+
+        # Second poll: mailbox is mocked to return the SAME uid/uidvalidity again, as a real
+        # re-fetch would after a crash/commit gap left the watermark stale.
+        second_fetch = _fetch([_message(1)], last_uid=1, uidvalidity=100)
+        monkeypatch.setattr(
+            jobs_module.mailbox, "fetch_new_messages", lambda settings: second_fetch
+        )
+
+        second_count = jobs_module.run_email_poll(app, user_id)
+
+        assert second_count == 0  # skipped, not (re-)ingested
+        assert classify_calls["n"] == 1  # classify_email NOT called again
+        assert db.session.query(EmailMessage).filter_by(user_id=user_id).count() == 1  # no dup
+
+
+def test_run_email_poll_racing_integrity_error_on_ingest_is_caught_and_skipped(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A genuine TOCTOU race: another writer commits a row for the same (user_id,
+    source_uidvalidity, source_uid) between run_email_poll's own existence check and its own
+    insert. The resulting IntegrityError must be caught, rolled back, and the message skipped
+    -- never raised out of run_email_poll, and never left as a duplicate row."""
+    with app.app_context():
+        user = _make_user("dedup-race@example.com")
+        db.session.commit()
+        _configured_settings(user.id)
+        user_id = user.id
+
+        fetch = _fetch([_message(1)], last_uid=1, uidvalidity=100)
+        monkeypatch.setattr(jobs_module.mailbox, "fetch_new_messages", lambda settings: fetch)
+
+        real_ingest = pipeline.ingest
+        calls = {"n": 0}
+
+        def _racing_ingest(*args: Any, **kwargs: Any) -> Any:
+            calls["n"] += 1
+            # Simulate a concurrent committer winning the race between run_email_poll's
+            # existence check (already run, found nothing) and its own insert below.
+            db.session.add(
+                EmailMessage(
+                    user_id=user_id,
+                    from_addr="jobs@stripe.com",
+                    from_domain="stripe.com",
+                    received_at=datetime.now(UTC).replace(tzinfo=None),
+                    source_uid=kwargs["source_uid"],
+                    source_uidvalidity=kwargs["source_uidvalidity"],
+                )
+            )
+            db.session.commit()
+            return real_ingest(*args, **kwargs)  # must hit the unique constraint
+
+        monkeypatch.setattr(jobs_module.pipeline, "ingest", _racing_ingest)
+
+        count = jobs_module.run_email_poll(app, user_id)  # must not raise
+
+        assert count == 0  # the real ingest call hit IntegrityError and was skipped
+        assert calls["n"] == 1
+        # Only the racer's row exists -- run_email_poll's own attempt never committed a dup.
         assert db.session.query(EmailMessage).filter_by(user_id=user_id).count() == 1

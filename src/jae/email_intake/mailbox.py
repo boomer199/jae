@@ -14,6 +14,7 @@ from html import unescape
 from typing import Any
 
 import structlog
+from flask import current_app
 
 from jae.core import crypto
 from jae.core.models import EmailIntakeSettings
@@ -24,6 +25,11 @@ _log = structlog.get_logger("jae.email_intake.mailbox")
 _TAG_RE = re.compile(r"<[^>]+>")
 _SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style)\b[^>]*>.*?</\1>")
 _WHITESPACE_RE = re.compile(r"[ \t]+")
+
+# Fallback only -- mailbox always runs inside an app context (the poll tick and the
+# /test|/sync HTTP handlers all push one, same as crypto.decrypt's current_app.config read
+# just below), so config.IMAP_TIMEOUT_SECONDS is normally what's actually used.
+_DEFAULT_IMAP_TIMEOUT_SECONDS = 20
 
 
 @dataclass(frozen=True)
@@ -51,7 +57,8 @@ def _connect(settings: EmailIntakeSettings) -> imaplib.IMAP4:
     if not settings.imap_username or not settings.imap_password_encrypted:
         raise imaplib.IMAP4.error("IMAP mailbox not configured: missing username or password")
     password = crypto.decrypt(settings.imap_password_encrypted)
-    conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port)
+    timeout = current_app.config.get("IMAP_TIMEOUT_SECONDS", _DEFAULT_IMAP_TIMEOUT_SECONDS)
+    conn = imaplib.IMAP4_SSL(settings.imap_host, settings.imap_port, timeout=timeout)
     try:
         conn.login(settings.imap_username, password)
     except Exception:

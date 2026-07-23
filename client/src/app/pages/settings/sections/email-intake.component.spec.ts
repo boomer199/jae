@@ -219,6 +219,33 @@ describe('EmailIntakeSectionComponent', () => {
     req.flush({ ...SETTINGS, imap_username: 'me@gmail.com', imap_password_set: true, imap_folder: 'Jobs' });
   });
 
+  it('Test connection is disabled until a mailbox password is saved (Connect first, then Test)', async () => {
+    const { fixture } = setup({ ...SETTINGS, imap_username: 'me@gmail.com' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(findButton(el, 'Test connection').disabled).toBe(true);
+
+    const passwordField = fieldByLabel(el, 'App password');
+    passwordField.value = 'abcd efgh ijkl mnop';
+    passwordField.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Typing a password locally (not yet saved) must not enable Test -- it posts no body and
+    // tests the STORED row, so it stays gated on imapPasswordSet() until Connect mailbox runs.
+    expect(findButton(el, 'Test connection').disabled).toBe(true);
+  });
+
+  it('Test connection is enabled once a mailbox password is saved', async () => {
+    const { fixture } = setup({ ...SETTINGS, imap_username: 'me@gmail.com', imap_password_set: true });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(findButton(el, 'Test connection').disabled).toBe(false);
+  });
+
   it('Test connection shows an ok result', async () => {
     const { fixture, http } = setup({ ...SETTINGS, imap_username: 'me@gmail.com', imap_password_set: true });
     await fixture.whenStable();
