@@ -12,12 +12,15 @@ from jae.extensions import db
 #
 # Lenient policy: a positive US signal always wins (even over a foreign one, e.g. ", CA" is
 # read as California rather than Canada); a clearly-foreign signal with no US signal drops the
-# job; anything ambiguous or blank is kept. Short/ambiguous tokens ("us", "uk", state codes)
-# are matched as delimited tokens (not preceded/followed by a letter or digit) so they never
-# fire on a raw substring hit inside another word (e.g. "us" inside "Austin"/"Houston").
+# job; anything ambiguous or blank is kept. Short/ambiguous tokens ("us", "usa", "uk", state
+# codes) are matched as delimited tokens (not preceded/followed by a letter or digit) so they
+# never fire on a raw substring hit inside another word (e.g. "us" inside "Austin"/"Houston",
+# "usa" inside "Jerusalem"). 2-letter state abbreviations are further required to be
+# comma-preceded ("Rio de Janeiro" must not read "de" as Delaware; "London or Berlin" must not
+# read "or" as Oregon) -- real US locations in this data always write the state as ", XX".
 
-_US_PHRASES = ("usa", "u.s.a", "united states")
-_US_DELIMITED_TOKENS = ("us", "u.s.")
+_US_PHRASES = ("u.s.a", "united states")
+_US_DELIMITED_TOKENS = ("us", "u.s.", "usa")
 
 _US_STATE_FULL_NAMES = (
     "alabama",
@@ -99,7 +102,7 @@ _FOREIGN_PHRASES = (
     "sweden", "stockholm", "new zealand", "philippines", "south korea", "seoul", "dubai",
     "united arab emirates",
 )  # fmt: skip
-_FOREIGN_DELIMITED_TOKENS = ("uk",)
+_FOREIGN_DELIMITED_TOKENS = ("uk", "uae", "europe", "emea", "apac", "latam")
 
 
 def _normalize(text: str) -> str:
@@ -116,10 +119,18 @@ def _has_delimited_token(text: str, token: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", text) is not None
 
 
+def _has_comma_preceded_token(text: str, token: str) -> bool:
+    """True if `token` appears immediately after a comma (optionally with whitespace) and is
+    not itself followed by a letter/digit -- i.e. ", ca" / ",ca" but not the "de" in "Rio de
+    Janeiro" or the "or" in "London or Berlin". Real US locations in this data always write
+    the state as ", XX", so this is how 2-letter USPS codes are required to appear."""
+    return re.search(rf",\s*{re.escape(token)}(?![a-z0-9])", text) is not None
+
+
 def is_us_location(location: str) -> bool:
     """True if `location` carries a positive US signal: USA/United States, a delimited "us"/
-    "u.s." token, a US state (full name or delimited 2-letter USPS code), or a well-known
-    US city name."""
+    "u.s."/"usa" token, a US state (full name, or a comma-preceded 2-letter USPS code, e.g.
+    ", CA"), or a well-known US city name."""
     loc = _normalize(location or "")
     if not loc:
         return False
@@ -129,7 +140,7 @@ def is_us_location(location: str) -> bool:
         return True
     if any(state in loc for state in _US_STATE_FULL_NAMES):
         return True
-    if any(_has_delimited_token(loc, abbr) for abbr in _US_STATE_ABBRS):
+    if any(_has_comma_preceded_token(loc, abbr) for abbr in _US_STATE_ABBRS):
         return True
     return any(city in loc for city in _US_CITIES)
 

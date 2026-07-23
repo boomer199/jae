@@ -335,6 +335,114 @@ def test_is_foreign_location_ontario_ca_is_false() -> None:
     assert is_foreign_location("Ontario, CA") is False
 
 
+# -- tightened US detector: comma-preceded state abbrs, delimited "usa", region terms --------
+
+
+def test_is_us_location_comma_preceded_state_abbrs_still_us() -> None:
+    assert is_us_location("US, CA, Santa Clara") is True
+    assert is_us_location("Austin, TX") is True
+    assert is_us_location("New York, NY") is True
+    assert is_us_location("San Francisco , CA, USA") is True
+
+
+def test_is_us_location_full_state_names_and_bare_cities_still_us() -> None:
+    assert is_us_location("California") is True
+    assert is_us_location("Washington") is True
+    assert is_us_location("San Francisco") is True
+
+
+def test_is_us_location_remote_usa_delimited_token() -> None:
+    assert is_us_location("Remote - USA") is True
+
+
+def test_is_us_location_state_abbr_requires_comma_not_bare_substring() -> None:
+    # "de" in "Rio de Janeiro" must not read as Delaware; no comma precedes it.
+    assert is_us_location("Rio de Janeiro, Brazil") is False
+    # "la" in "La Paz" must not read as Louisiana; no comma precedes it. Bolivia isn't in the
+    # foreign list either, so this only asserts the false US signal is gone -- not that the
+    # location is classed foreign.
+    assert is_us_location("La Paz, Bolivia") is False
+    # "al" in "Al Ain" must not read as Alabama; no comma precedes it.
+    assert is_us_location("Al Ain, UAE") is False
+    # "in" in "Remote in Europe" must not read as Indiana; no comma precedes it.
+    assert is_us_location("Remote in Europe") is False
+    # "or" in "London or Berlin" must not read as Oregon; no comma precedes it.
+    assert is_us_location("London or Berlin") is False
+
+
+def test_is_us_location_usa_delimited_not_raw_substring() -> None:
+    # "usa" must not fire from inside "Jerusalem" or "Nusa Dua".
+    assert is_us_location("Jerusalem, Israel") is False
+    assert is_us_location("Nusa Dua") is False
+
+
+def test_is_us_location_comma_preceded_abbr_regression_cities_and_states() -> None:
+    assert is_us_location("Milwaukee, WI") is True
+    assert is_us_location("Indianapolis, IN") is True  # via the comma-preceded ", IN"
+    assert is_us_location("Paris, TX") is True
+    assert is_us_location("Ontario, CA") is True
+
+
+def test_is_foreign_location_new_region_terms() -> None:
+    assert is_foreign_location("Remote in Europe") is True
+    assert is_foreign_location("EMEA") is True
+    assert is_foreign_location("APAC") is True
+    assert is_foreign_location("LATAM") is True
+
+
+def test_is_foreign_location_uae() -> None:
+    assert is_foreign_location("Al Ain, UAE") is True
+
+
+def test_is_foreign_location_still_true_for_existing_signals_after_tightening() -> None:
+    assert is_foreign_location("Rio de Janeiro, Brazil") is True
+    assert is_foreign_location("London or Berlin") is True
+    assert is_foreign_location("Jerusalem, Israel") is True
+
+
+def test_location_ok_us_only_rule_drops_now_correctly_classified_foreign_jobs(
+    app: Flask,
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        for i, location in enumerate(
+            (
+                "Rio de Janeiro, Brazil",
+                "Al Ain, UAE",
+                "Remote in Europe",
+                "London or Berlin",
+                "Jerusalem, Israel",
+            )
+        ):
+            job = _make_job(user.id, title=f"Rust Engineer {i}", location=location)
+            assert location_ok(job, rule) is False, location
+
+
+def test_location_ok_us_only_rule_keeps_real_us_locations(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], location_filter="us")
+        for i, location in enumerate(
+            (
+                "US, CA, Santa Clara",
+                "Austin, TX",
+                "New York, NY",
+                "San Francisco , CA, USA",
+                "Remote - USA",
+                "California",
+                "Washington",
+                "San Francisco",
+                "Milwaukee, WI",
+                "Indianapolis, IN",
+                "Paris, TX",
+                "Ontario, CA",
+            )
+        ):
+            job = _make_job(user.id, title=f"Rust Engineer {i}", location=location)
+            assert location_ok(job, rule) is True, location
+
+
 # -- location_ok() -------------------------------------------------------------
 
 
