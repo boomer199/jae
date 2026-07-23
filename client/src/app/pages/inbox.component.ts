@@ -23,6 +23,8 @@ import { ScoreBadgeComponent } from '../ui/score-badge/score-badge.component';
 import { SelectComponent, SelectOption } from '../ui/select/select.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { CostConfirmDialogComponent } from '../ui/cost-confirm-dialog/cost-confirm-dialog.component';
+import { StarButtonComponent } from '../ui/star-button/star-button.component';
+import { FavoritesStoreService } from './favorites-store.service';
 
 type SortValue = NonNullable<ListJobs$Params['sort']>;
 type ReviewStatus = NonNullable<ListJobs$Params['review_status']>;
@@ -68,6 +70,7 @@ const AI_POLL_ERROR = 'Lost connection while checking AI scoring progress.';
     SelectComponent,
     ButtonComponent,
     CostConfirmDialogComponent,
+    StarButtonComponent,
   ],
   templateUrl: './inbox.component.html',
 })
@@ -77,6 +80,7 @@ export class InboxComponent implements OnDestroy {
   private readonly scoringApi = inject(ScoringService);
   private readonly triageApi = inject(TriageService);
   private readonly router = inject(Router);
+  protected readonly favoritesStore = inject(FavoritesStoreService);
 
   readonly items = signal<JobListItem[]>([]);
   readonly total = signal(0);
@@ -129,6 +133,7 @@ export class InboxComponent implements OnDestroy {
 
   constructor() {
     this.fetchPage(1);
+    this.favoritesStore.ensureLoaded();
 
     effect(() => {
       const el = this.sentinel()?.nativeElement;
@@ -227,6 +232,13 @@ export class InboxComponent implements OnDestroy {
     this.triageApi.rejectJob({ job_id: jobId }).subscribe({
       error: () => this.restore(removed.index, removed.item),
     });
+  }
+
+  /** Toggles the favorite/star state for a row's company. The JobListItem API doesn't expose the
+   * job's job_source_id, so the favorite is keyed on company name alone from this surface. */
+  toggleFavorite(company: string | undefined): void {
+    if (!company) return;
+    void this.favoritesStore.toggle(company);
   }
 
   trackSelected(): void {
