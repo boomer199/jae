@@ -108,6 +108,33 @@ def test_match_applications_by_company_in_subject(app: Flask) -> None:
         assert [m.id for m in matches] == [application.id]
 
 
+def test_match_applications_company_in_subject_requires_word_boundary(app: Flask) -> None:
+    """ "Meta" must not match inside "metadata" -- only a whole-word occurrence counts."""
+    with app.app_context():
+        user = _make_user(app)
+        _make_job_and_application(
+            user,
+            company="Meta",
+            apply_url="https://someatsvendor.example/apply/1",
+        )
+
+        no_match = match.match_applications(
+            user.id,
+            from_domain="mail.someunrelateddomain.example",
+            from_addr="noreply@mail.someunrelateddomain.example",
+            subject="Your metadata report is ready",
+        )
+        assert no_match == []
+
+        matches = match.match_applications(
+            user.id,
+            from_domain="mail.someunrelateddomain.example",
+            from_addr="noreply@mail.someunrelateddomain.example",
+            subject="Update from Meta on your application",
+        )
+        assert len(matches) == 1
+
+
 def test_match_applications_no_match_returns_empty(app: Flask) -> None:
     with app.app_context():
         user = _make_user(app)

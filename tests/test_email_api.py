@@ -192,6 +192,119 @@ def test_inbound_absent_token_404(client: FlaskClient) -> None:
     assert resp.status_code == 404
 
 
+def test_inbound_non_ascii_token_404_not_500(client: FlaskClient) -> None:
+    """hmac.compare_digest raises TypeError on non-ASCII str args -- a probing/malformed token
+    must still 404 uniformly, never a 500 that leaks server internals or breaks the
+    indistinguishable-from-unknown-token contract. Needs at least one real EmailIntakeSettings
+    row in the table -- _resolve_user_id's loop only reaches compare_digest once there's
+    something to compare against."""
+    h = _auth(client)
+    _inbound_token(client, h)  # seed a real EmailIntakeSettings row to compare against
+    resp = client.post(
+        "/api/email/inbound",
+        json={"token": "töken", "from": "jobs@stripe.com", "subject": "Hi", "body": "x"},
+    )
+    assert resp.status_code == 404
+
+
+def test_inbound_disabled_settings_stores_row_but_skips_classify_and_actions(
+    client: FlaskClient, app: Any, monkeypatch: Any
+) -> None:
+    """enabled=False (the default) must still land the raw EmailMessage (status="new") but
+    must never call ai.classify_email or run apply_actions -- no spend, no auto-apply."""
+    from jae.core.models import SpendLog
+    from jae.email_intake import pipeline
+
+    h = _auth(client, "disabled-intake@example.com")
+    uid = _user_id(app, "disabled-intake@example.com")
+    stages = _seed_stages(app, uid)
+    application_id = _make_application(app, uid, stages["applied"], company="Stripe")
+    token = _inbound_token(client, h)  # lazily creates settings with enabled=False by default
+
+    calls: list[int] = []
+    monkeypatch.setattr(pipeline.ai, "classify_email", lambda *a, **k: calls.append(1) or None)
+
+    resp = client.post(
+        "/api/email/inbound",
+        json={
+            "token": token,
+            "from": "jobs@stripe.com",
+            "subject": "Your Stripe application",
+            "body": "We regret to inform you the role has been filled.",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["status"] == "new"
+    assert calls == []  # classify_email never called
+
+    with app.app_context():
+        row = db.session.get(EmailMessage, body["id"])
+        assert row is not None
+        assert row.status == "new"
+        assert row.classification is None
+        assert db.session.query(SpendLog).count() == 0
+
+    assert _get_stage_id(app, application_id) == stages["applied"]  # unchanged
+
+
+def test_inbound_over_length_subject_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    token = _inbound_token(client, h)
+    resp = client.post(
+        "/api/email/inbound",
+        json={"token": token, "from": "jobs@stripe.com", "subject": "x" * 999, "body": "Body"},
+    )
+    assert resp.status_code == 422
+
+
+def test_inbound_over_length_body_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    token = _inbound_token(client, h)
+    resp = client.post(
+        "/api/email/inbound",
+        json={"token": token, "from": "jobs@stripe.com", "subject": "Hi", "body": "x" * 256_001},
+    )
+    assert resp.status_code == 422
+
+
+def test_inbound_normal_length_subject_and_body_ok(client: FlaskClient) -> None:
+    h = _auth(client)
+    token = _inbound_token(client, h)
+    resp = client.post(
+        "/api/email/inbound",
+        json={
+            "token": token,
+            "from": "jobs@stripe.com",
+            "subject": "x" * 998,
+            "body": "x" * 256_000,
+        },
+    )
+    assert resp.status_code == 200
+
+
+def test_inbound_enabled_settings_runs_classify(
+    client: FlaskClient, app: Any, monkeypatch: Any
+) -> None:
+    """enabled=True must actually run the pipeline's classify step."""
+    from jae.email_intake import pipeline
+
+    h = _auth(client, "enabled-intake@example.com")
+    put_resp = client.put("/api/email/settings", headers=h, json={"enabled": True})
+    assert put_resp.status_code == 200
+    token = put_resp.get_json()["inbound_token"]
+
+    calls: list[int] = []
+    monkeypatch.setattr(pipeline.ai, "classify_email", lambda *a, **k: calls.append(1) or None)
+
+    resp = client.post(
+        "/api/email/inbound",
+        json={"token": token, "from": "jobs@stripe.com", "subject": "Hi", "body": "Body text"},
+    )
+    assert resp.status_code == 200
+    assert calls == [1]
+
+
 # ---------------------------------------------------------------------------
 # GET /api/emails, GET /api/emails/<id>
 # ---------------------------------------------------------------------------
@@ -319,6 +432,33 @@ def test_patch_apply_move_stage_moves_application(client: FlaskClient, app: Any)
         )
         assert len(transitions) == 1
         assert transitions[0].to_stage_id == stages["interview"]
+
+
+def test_patch_apply_move_stage_rejects_cross_user_matched_application(
+    client: FlaskClient, app: Any
+) -> None:
+    """Defense-in-depth: even if an email's matched_application_id somehow points at another
+    user's Application (never expected from the normal matcher, which only ever matches within
+    the email's own user_id), applying it must 422 rather than move that other user's
+    application."""
+    ha = _auth(client, "a@example.com")
+    _auth(client, "b@example.com")
+    uid_a = _user_id(app, "a@example.com")
+    uid_b = _user_id(app, "b@example.com")
+    stages_a = _seed_stages(app, uid_a)
+    stages_b = _seed_stages(app, uid_b)
+    other_users_application_id = _make_application(app, uid_b, stages_b["applied"])
+    email_id = _make_email(
+        app,
+        uid_a,
+        status="classified",
+        matched_application_id=other_users_application_id,
+        proposed_action={"kind": "move_stage", "target_stage_id": stages_a["interview"]},
+    )
+
+    resp = client.patch(f"/api/emails/{email_id}", headers=ha, json={"action": "apply"})
+    assert resp.status_code == 422
+    assert _get_stage_id(app, other_users_application_id) == stages_b["applied"]  # untouched
 
 
 def test_patch_apply_review_action_just_marks_actioned(client: FlaskClient, app: Any) -> None:

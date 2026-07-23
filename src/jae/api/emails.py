@@ -81,7 +81,10 @@ def _apply_proposed_action(email: EmailMessage) -> None:
             if email.matched_application_id is not None
             else None
         )
-        if application is None or target_stage_id is None:
+        # Defense-in-depth: the matcher only ever matches within the email's own user_id, but
+        # guard against ever moving another user's application even if that invariant were
+        # somehow violated (e.g. by a future bug or direct data manipulation).
+        if application is None or target_stage_id is None or application.user_id != email.user_id:
             abort(422, message="No matched application or target stage to apply.")
         assert application is not None
         stage = db.session.get(Stage, target_stage_id)

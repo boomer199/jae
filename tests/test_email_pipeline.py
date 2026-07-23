@@ -218,6 +218,53 @@ def test_apply_actions_does_not_auto_reject_with_two_open_matches(
         assert email.status == "classified"
 
 
+def test_apply_actions_does_not_auto_reject_into_wrong_closed_stage_when_no_rejected_stage(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """When the user's stages have no "rejected"-keyed / closed_reason=="rejected" stage, the
+    guardrail must NOT fall back to auto-closing into whatever closed stage happens to exist
+    first (e.g. "withdrawn" or "accepted") -- it must fall through to a plain proposal instead,
+    leaving the application's stage untouched."""
+    with app.app_context():
+        user = _make_user()
+        open_stage = Stage(
+            user_id=user.id, key="applied", display_name="Applied", order=0, group_="open"
+        )
+        withdrawn_stage = Stage(
+            user_id=user.id,
+            key="withdrawn",
+            display_name="Withdrawn",
+            order=1,
+            group_="closed",
+            closed_reason="withdrawn",
+        )
+        db.session.add_all([open_stage, withdrawn_stage])
+        db.session.flush()
+        application = _make_application(user, open_stage)
+        settings = _settings(user.id, auto_reject_enabled=True)
+        email = _email(user.id)
+        db.session.add(email)
+        db.session.commit()
+
+        monkeypatch.setattr(notifier, "send_to_channel", lambda channel, text: (True, None))
+
+        actions.apply_actions(email, _rejection(0.95), [application], settings)
+        db.session.commit()
+
+        refreshed_app = db.session.get(Application, application.id)
+        assert refreshed_app is not None
+        assert refreshed_app.stage_id == open_stage.id  # not stomped into "withdrawn"
+
+        assert email.auto_applied is False
+        assert email.status == "classified"
+        assert email.proposed_action is not None  # falls through to a plain proposal
+
+        transitions_count = (
+            db.session.query(StageTransition).filter_by(application_id=application.id).count()
+        )
+        assert transitions_count == 0
+
+
 def test_apply_actions_low_confidence_rejection_is_not_auto_applied(
     app: Flask, monkeypatch: Any
 ) -> None:
@@ -288,6 +335,53 @@ def test_apply_actions_interview_invite_proposes_move_stage_and_does_not_apply(
 # --- pipeline.process -- the full parse -> match -> classify -> act flow -------------------
 
 
+def test_process_disabled_settings_stores_row_but_skips_classify_and_actions(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """enabled=False (the default -- see EmailIntakeSettings.enabled's column default) must
+    still land the matched, raw row (status="new") but must never call ai.classify_email or
+    run the auto-apply guardrail: no spend, no auto-apply, even for an otherwise-matching,
+    otherwise-auto-reject-eligible email."""
+    with app.app_context():
+        user = _make_user()
+        open_stage, _rejected_stage = _seed_stages(user)
+        application = _make_application(
+            user, open_stage, apply_url="https://boards.greenhouse.io/stripe/jobs/1"
+        )
+        db.session.add(
+            EmailIntakeSettings(
+                user_id=user.id, inbound_token="tok-disabled", auto_reject_enabled=True
+            )
+        )  # enabled left at its False default
+        email = _email(
+            user.id,
+            from_addr="jobs@boards.greenhouse.io",
+            from_domain="boards.greenhouse.io",
+            subject="Stripe application update",
+        )
+        db.session.add(email)
+        db.session.commit()
+        email_id = email.id
+
+        calls: list[int] = []
+        monkeypatch.setattr(
+            pipeline.ai, "classify_email", lambda user_id, email, matched_app: calls.append(1)
+        )
+
+        pipeline.process(email_id)
+
+        assert calls == []
+        refreshed_email = db.session.get(EmailMessage, email_id)
+        assert refreshed_email is not None
+        assert refreshed_email.status == "new"
+        assert refreshed_email.classification is None
+        assert refreshed_email.auto_applied is False
+
+        refreshed_app = db.session.get(Application, application.id)
+        assert refreshed_app is not None
+        assert refreshed_app.stage_id == open_stage.id  # unchanged
+
+
 def test_process_auto_rejects_via_full_pipeline(app: Flask, monkeypatch: Any) -> None:
     with app.app_context():
         user = _make_user()
@@ -296,7 +390,9 @@ def test_process_auto_rejects_via_full_pipeline(app: Flask, monkeypatch: Any) ->
             user, open_stage, apply_url="https://boards.greenhouse.io/stripe/jobs/1"
         )
         db.session.add(
-            EmailIntakeSettings(user_id=user.id, inbound_token="tok-1", auto_reject_enabled=True)
+            EmailIntakeSettings(
+                user_id=user.id, inbound_token="tok-1", enabled=True, auto_reject_enabled=True
+            )
         )
         email = _email(
             user.id,
@@ -329,9 +425,12 @@ def test_process_auto_rejects_via_full_pipeline(app: Flask, monkeypatch: Any) ->
 
 def test_process_sets_status_new_when_classification_is_none(app: Flask, monkeypatch: Any) -> None:
     """Budget $0/over or no key -- ai.classify_email returns None -- leaves the email
-    unclassified rather than crashing the pipeline."""
+    unclassified rather than crashing the pipeline. Requires enabled=True, otherwise the
+    enabled-gate itself (tested separately) would short-circuit before ever reaching
+    classify_email."""
     with app.app_context():
         user = _make_user()
+        db.session.add(EmailIntakeSettings(user_id=user.id, inbound_token="tok-none", enabled=True))
         email = _email(user.id, from_domain="nowhere.example", from_addr="jobs@nowhere.example")
         db.session.add(email)
         db.session.commit()
@@ -398,6 +497,57 @@ def test_undo_auto_apply_restores_prev_stage_and_clears_auto_applied(app: Flask)
         assert len(transitions) == 2
         assert transitions[-1].to_stage_id == open_stage.id
         assert transitions[-1].note == "Undo auto-close from email"
+
+
+def test_undo_auto_apply_does_not_stomp_a_later_manual_move(app: Flask) -> None:
+    """If the application has since been moved again (manually, after the auto-close) to some
+    other stage, undo must not silently drag it back to prev_stage_id -- that would stomp the
+    user's later, deliberate action."""
+    with app.app_context():
+        user = _make_user()
+        open_stage, rejected_stage = _seed_stages(user)
+        interview_stage = Stage(
+            user_id=user.id, key="interview", display_name="Interview", order=2, group_="open"
+        )
+        db.session.add(interview_stage)
+        db.session.flush()
+        application = _make_application(user, open_stage)
+
+        transition = StageTransition(
+            application_id=application.id,
+            from_stage_id=open_stage.id,
+            to_stage_id=rejected_stage.id,
+            note="Auto-closed from email: Not moving forward.",
+        )
+        db.session.add(transition)
+        db.session.flush()
+        application.stage_id = rejected_stage.id
+
+        email = _email(
+            user.id,
+            matched_application_id=application.id,
+            auto_applied=True,
+            applied_transition_id=transition.id,
+            prev_stage_id=open_stage.id,
+            status="actioned",
+        )
+        db.session.add(email)
+        db.session.commit()
+
+        # The user manually moves the app on to "interview" after the auto-close, superseding it.
+        application.stage_id = interview_stage.id
+        db.session.commit()
+
+        pipeline.undo_auto_apply(email)
+
+        refreshed_app = db.session.get(Application, application.id)
+        assert refreshed_app is not None
+        assert refreshed_app.stage_id == interview_stage.id  # not stomped back to open_stage
+
+        transitions_count = (
+            db.session.query(StageTransition).filter_by(application_id=application.id).count()
+        )
+        assert transitions_count == 1  # no new "undo" transition was recorded
 
 
 def test_undo_auto_apply_is_noop_when_not_auto_applied(app: Flask) -> None:

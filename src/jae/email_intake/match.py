@@ -2,10 +2,23 @@
 from_domain, or the linked Job's company name appears in the subject; open_apps/best_open_match
 narrow that to the "exactly one open application" the auto-close guardrail requires."""
 
+import re
 from urllib.parse import urlparse
 
 from jae.core.models import Application, Job, Stage
 from jae.extensions import db
+
+# Below this length a company name is too likely to be a common substring of unrelated words
+# (and too short for a word-boundary match to meaningfully disambiguate) to use as a signal.
+_MIN_COMPANY_LEN = 3
+
+
+def _company_in_subject(company: str, subject: str) -> bool:
+    """Whole-word, case-insensitive match of company within subject -- e.g. "Meta" matches
+    "Update from Meta" but not "metadata"."""
+    if len(company) < _MIN_COMPANY_LEN:
+        return False
+    return re.search(r"\b" + re.escape(company) + r"\b", subject, re.IGNORECASE) is not None
 
 
 def _apply_url_host(apply_url: str) -> str:
@@ -24,7 +37,6 @@ def match_applications(
     Job.company appears (case-insensitive) in the subject. from_addr is accepted for a future
     recruiter-address heuristic but isn't used yet. Ordered by Application.id."""
     domain = from_domain.strip().lower()
-    subject_lower = subject.lower()
     rows = (
         db.session.query(Application, Job)
         .join(Job, Application.job_id == Job.id)
@@ -35,7 +47,7 @@ def match_applications(
     matched: list[Application] = []
     for application, job in rows:
         host_hit = bool(domain) and _apply_url_host(job.apply_url) == domain
-        company_hit = bool(job.company) and job.company.lower() in subject_lower
+        company_hit = bool(job.company) and _company_in_subject(job.company, subject)
         if host_hit or company_hit:
             matched.append(application)
     return matched

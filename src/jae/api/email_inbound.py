@@ -23,16 +23,25 @@ def _resolve_user_id(token: str) -> int | None:
     """Constant-time token resolution: compare against every row via hmac.compare_digest rather
     than filtering by token in SQL, so an unknown/absent token is indistinguishable (in both
     response and timing) from a near-miss guess. inbound_token is unique, so at most one row
-    ever matches; the loop still runs to completion rather than breaking early."""
+    ever matches; the loop still runs to completion rather than breaking early.
+
+    Compares raw bytes, not str -- hmac.compare_digest raises TypeError on non-ASCII str
+    arguments, which would otherwise turn a malformed/probing token into an unauthenticated
+    500 instead of the uniform 404 every other unknown token gets. surrogateescape mirrors how
+    Flask/Werkzeug already decoded the request body, so any byte sequence round-trips instead
+    of raising on encode."""
+    token_bytes = token.encode("utf-8", "surrogateescape")
     matched_user_id: int | None = None
     for row in db.session.query(EmailIntakeSettings).all():
-        if hmac.compare_digest(row.inbound_token, token):
+        if hmac.compare_digest(row.inbound_token.encode(), token_bytes):
             matched_user_id = row.user_id
     return matched_user_id
 
 
 @blp.route("/inbound")
 class EmailInbound(MethodView):
+    # TODO: per-token rate limiting before a live transport -- this endpoint is unauthenticated
+    # by design (token-only) and currently has no throttling beyond the body-size cap.
     @blp.doc(operationId="ingestInboundEmail")
     @blp.arguments(EmailInboundSchema)
     @blp.response(200, EmailInboundResultSchema)

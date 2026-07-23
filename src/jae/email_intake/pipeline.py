@@ -55,6 +55,14 @@ def _process(email: EmailMessage) -> None:
     email.matched_application_id = matched_app.id if matched_app is not None else None
     db.session.commit()
 
+    settings = get_or_create_intake(email.user_id)
+    if not settings.enabled:
+        # The user hasn't opted in yet -- store the raw, matched row for later but never spend
+        # on classification or run the auto-apply guardrail while intake is off.
+        email.status = "new"
+        db.session.commit()
+        return
+
     classification = ai.classify_email(email.user_id, email, matched_app)
     if classification is None:
         email.status = "new"
@@ -68,7 +76,6 @@ def _process(email: EmailMessage) -> None:
     email.status = "classified"
     db.session.commit()
 
-    settings = get_or_create_intake(email.user_id)
     try:
         actions.apply_actions(email, classification, matched_apps, settings)
         db.session.commit()
@@ -80,7 +87,11 @@ def _process(email: EmailMessage) -> None:
 def undo_auto_apply(email: EmailMessage) -> None:
     """Reverse a guardrail auto-close: move the matched application back to prev_stage_id via a
     new StageTransition, and clear auto_applied. No-op unless the email was actually
-    auto-applied and both prev_stage_id and the matched application still exist."""
+    auto-applied and both prev_stage_id and the matched application still exist.
+
+    Guarded against stomping a later manual move: if the application is no longer sitting in
+    the stage the auto-close itself moved it to (i.e. someone moved it again since), undo just
+    clears auto_applied without touching the current stage."""
     if (
         not email.auto_applied
         or email.prev_stage_id is None
@@ -90,6 +101,13 @@ def undo_auto_apply(email: EmailMessage) -> None:
     application = db.session.get(Application, email.matched_application_id)
     if application is None:
         return
+
+    if email.applied_transition_id is not None:
+        transition = db.session.get(StageTransition, email.applied_transition_id)
+        if transition is not None and application.stage_id != transition.to_stage_id:
+            email.auto_applied = False
+            db.session.commit()
+            return
 
     old_stage_id = application.stage_id
     application.stage_id = email.prev_stage_id

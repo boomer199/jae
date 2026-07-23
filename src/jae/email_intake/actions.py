@@ -66,6 +66,13 @@ def _auto_reject(
     email: EmailMessage, classification: Classification, application: Application
 ) -> None:
     rejected_stage = _rejected_stage(email.user_id)
+    if rejected_stage is None:
+        # No stage is actually labeled "rejected" for this user -- auto-closing into an
+        # arbitrary closed stage (e.g. "withdrawn"/"accepted") would misrepresent the outcome,
+        # so fall back to a plain proposal instead of applying anything.
+        _propose(email, classification)
+        return
+
     prev_stage_id = application.stage_id
     application.stage_id = rejected_stage.id
     application.stage_entered_at = datetime.now(UTC)
@@ -104,17 +111,21 @@ def _propose(email: EmailMessage, classification: Classification) -> None:
     _notify(email.user_id, f"Flagged ({classification.type}): {classification.summary}")
 
 
-def _rejected_stage(user_id: int) -> Stage:
+def _rejected_stage(user_id: int) -> Stage | None:
+    """The stage to auto-close a rejection into: prefer closed_reason == "rejected" (the
+    semantic signal), then a stage keyed "rejected" (covers a legacy/custom stage set that
+    never set closed_reason). None if neither exists -- get_or_create_default_stages never
+    merges missing keys into a legacy stage set, and picking an arbitrary closed stage (e.g.
+    "withdrawn"/"accepted") as a fallback would misrepresent the outcome, so the caller must
+    fall back to a plain proposal instead of auto-applying anything."""
     stages = get_or_create_default_stages(user_id)
+    for stage in stages:
+        if stage.closed_reason == "rejected":
+            return stage
     for stage in stages:
         if stage.key == "rejected":
             return stage
-    # get_or_create_default_stages never merges missing keys into a legacy stage set -- fall
-    # back to any closed-group stage rather than crashing the guardrail.
-    for stage in stages:
-        if stage.group_ == "closed":
-            return stage
-    raise ValueError(f"user {user_id} has no closed stage to auto-reject into")
+    return None
 
 
 def _company_for(application: Application) -> str:

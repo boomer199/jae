@@ -14,8 +14,10 @@ class EmailInboundSchema(Schema):
 
     token = fields.String(load_default="")
     from_ = fields.String(required=True, data_key="from", validate=validate.Length(min=1))
-    subject = fields.String(load_default="")
-    body = fields.String(load_default="")
+    # 998 mirrors RFC 5322's max header-line length (and EmailMessage.subject's column width);
+    # 256_000 is a generous cap for a plain-text body well under MAX_CONTENT_LENGTH.
+    subject = fields.String(load_default="", validate=validate.Length(max=998))
+    body = fields.String(load_default="", validate=validate.Length(max=256_000))
     received_at = fields.DateTime(load_default=None, allow_none=True)
 
 
