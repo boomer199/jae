@@ -21,6 +21,7 @@ const SECTIONS: SettingsSection[] = [
   { label: 'Follow-up rules', path: 'followup-rules' },
   { label: 'Automation', path: 'automation' },
   { label: 'Notifications', path: 'notifications' },
+  { label: 'Email intake', path: 'email-intake' },
 ];
 
 @Component({
