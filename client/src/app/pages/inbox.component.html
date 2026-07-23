@@ -159,7 +159,7 @@
 } @else {
   <div class="mt-6 rounded-card border border-line bg-surface">
     <div
-      class="grid grid-cols-[2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3 border-b border-line
+      class="grid grid-cols-[2rem_2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3 border-b border-line
              px-4 py-2 text-xs font-semibold text-muted"
     >
       <input
@@ -169,6 +169,7 @@
         [checked]="allSelected()"
         (change)="toggleSelectAll()"
       />
+      <span aria-hidden="true"></span>
       <span>Company</span>
       <span>Title</span>
       <span>Location</span>
@@ -180,7 +181,7 @@
     </div>
     @for (job of items(); track job.id; let i = $index) {
       <div
-        class="grid cursor-pointer grid-cols-[2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3
+        class="grid cursor-pointer grid-cols-[2rem_2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3
                border-b border-line px-4 py-3 last:border-b-0 hover:bg-raised"
         [class.bg-raised]="i === focusedIndex()"
         [attr.aria-selected]="i === focusedIndex() ? true : null"
@@ -197,6 +198,13 @@
           (click)="$event.stopPropagation()"
           (change)="toggleSelect(job.id, $any($event.target).checked)"
         />
+        <button
+          jae-star-button
+          title="Toggle favorite"
+          [filled]="favoritesStore.isFavorited(job.company)"
+          [company]="job.company || ''"
+          (toggled)="toggleFavorite(job.company)"
+        ></button>
         <span class="truncate font-semibold text-ink">{{ job.company }}</span>
         @if (job.apply_url) {
           <a

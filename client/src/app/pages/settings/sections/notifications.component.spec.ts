@@ -1,0 +1,289 @@
+/** Unit tests for NotificationsSectionComponent — loads channels + watch rules on init, and
+ * exercises connect/test-ping/delete for channels and the add/edit/delete/preview flows for
+ * watch rules against ChannelsService/WatchRulesService (create/update/delete/test/preview). */
+import { vi } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { NotificationsSectionComponent } from './notifications.component';
+
+const CHANNEL_SLACK = {
+  id: 1,
+  type: 'slack',
+  config_hint: 'https://hooks.slack.com/…/T0…/B0…/xxx',
+  is_active: true,
+  quiet_start: null,
+  quiet_end: null,
+  timezone: 'UTC',
+};
+
+const RULE_NVIDIA = {
+  id: 5,
+  name: 'NVIDIA systems roles',
+  title_keywords: ['systems', 'kernel'],
+  description_keywords: ['linux', 'driver'],
+  scope: 'favorites' as const,
+  channel_ids: [1],
+  is_active: true,
+};
+
+function setup(channels: unknown[] = [CHANNEL_SLACK], rules: unknown[] = [RULE_NVIDIA]) {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting()],
+  });
+  const fixture = TestBed.createComponent(NotificationsSectionComponent);
+  const http = TestBed.inject(HttpTestingController);
+  fixture.detectChanges();
+  http.expectOne((r) => r.url.endsWith('/api/channels') && r.method === 'GET').flush(channels);
+  http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'GET').flush(rules);
+  return { fixture, http };
+}
+
+function findButton(el: HTMLElement, text: string): HTMLButtonElement {
+  const button = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+  if (!button) throw new Error(`no button found with text "${text}"`);
+  return button as HTMLButtonElement;
+}
+
+/** Finds the smallest ancestor <div> whose text includes `text` and which also contains a
+ * button — scopes a button lookup to one row (e.g. a specific rule card) when the same button
+ * label (Delete, Edit…) appears in both the channels list and the watch-rules list. */
+function rowContaining(el: HTMLElement, text: string): HTMLElement {
+  const divs = Array.from(el.querySelectorAll('div')) as HTMLElement[];
+  const matches = divs.filter((d) => d.textContent?.includes(text) && d.querySelector('button'));
+  if (matches.length === 0) throw new Error(`no row with a button found containing "${text}"`);
+  return matches.reduce((smallest, d) => (d.textContent!.length < smallest.textContent!.length ? d : smallest));
+}
+
+describe('NotificationsSectionComponent', () => {
+  it('loads and renders channels + watch rules', async () => {
+    const { fixture } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('slack');
+    expect(text).toContain('T0…/B0…/xxx');
+    expect(text).toContain('NVIDIA systems roles');
+    expect(text).toContain('systems');
+    expect(text).toContain('linux');
+  });
+
+  it('shows empty states when there are no channels or rules', async () => {
+    const { fixture } = setup([], []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('No Slack channel connected yet.');
+    expect(text).toContain('No watch rules yet');
+  });
+
+  it('connecting Slack fills the form and calls createChannel with the right body', async () => {
+    const { fixture, http } = setup([], []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const inputs = Array.from(el.querySelectorAll('input[type="text"]')) as HTMLInputElement[];
+    const webhookInput = inputs.find((i) => i.closest('label')?.textContent?.includes('Webhook URL'));
+    expect(webhookInput).toBeTruthy();
+    webhookInput!.value = 'https://hooks.slack.com/services/T0/B0/xxx';
+    webhookInput!.dispatchEvent(new Event('input'));
+
+    const timezoneInput = inputs.find((i) => i.closest('label')?.textContent?.includes('Timezone'));
+    timezoneInput!.value = 'America/Los_Angeles';
+    timezoneInput!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    findButton(el, 'Connect Slack').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/channels') && r.method === 'POST');
+    expect(req.request.body).toEqual({
+      type: 'slack',
+      webhook_url: 'https://hooks.slack.com/services/T0/B0/xxx',
+      timezone: 'America/Los_Angeles',
+    });
+    req.flush({ ...CHANNEL_SLACK, id: 9, timezone: 'America/Los_Angeles' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('T0…/B0…/xxx');
+  });
+
+  it('Send test ping calls testChannel and shows the ok/fail result', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Send test ping').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/channels/1/test') && r.method === 'POST');
+    req.flush({ ok: true, error: null });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Test ping sent.');
+  });
+
+  it('shows a failure message when testChannel reports ok: false', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Send test ping').dispatchEvent(new Event('click'));
+
+    http.expectOne((r) => r.url.endsWith('/api/channels/1/test') && r.method === 'POST').flush({
+      ok: false,
+      error: 'Slack returned 404',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Slack returned 404');
+  });
+
+  it('deleting a channel calls deleteChannel and removes it from the list', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(rowContaining(el, 'T0…/B0…/xxx'), 'Delete').dispatchEvent(new Event('click'));
+
+    http.expectOne((r) => r.url.endsWith('/api/channels/1') && r.method === 'DELETE').flush(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('No Slack channel connected yet.');
+  });
+
+  it('adding a watch rule round-trips comma/newline keyword text into string[] and calls createWatchRule', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const nameInput = Array.from(el.querySelectorAll('input[type="text"]')).find((i) =>
+      (i as HTMLInputElement).closest('label')?.textContent?.includes('Name'),
+    ) as HTMLInputElement;
+    nameInput.value = 'Anthropic research';
+    nameInput.dispatchEvent(new Event('input'));
+
+    const textareas = Array.from(el.querySelectorAll('textarea')) as HTMLTextAreaElement[];
+    const titleArea = textareas.find((t) => t.closest('label')?.textContent?.includes('Title keywords'));
+    const descArea = textareas.find((t) => t.closest('label')?.textContent?.includes('Description keywords'));
+    titleArea!.value = 'research, safety\nalignment';
+    titleArea!.dispatchEvent(new Event('input'));
+    descArea!.value = 'python';
+    descArea!.dispatchEvent(new Event('input'));
+
+    const channelCheckbox = el.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    channelCheckbox.checked = true;
+    channelCheckbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    findButton(el, 'Add rule').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'POST');
+    expect(req.request.body).toEqual({
+      name: 'Anthropic research',
+      title_keywords: ['research', 'safety', 'alignment'],
+      description_keywords: ['python'],
+      scope: 'favorites',
+      channel_ids: [1],
+      is_active: true,
+    });
+    req.flush({
+      id: 11,
+      name: 'Anthropic research',
+      title_keywords: ['research', 'safety', 'alignment'],
+      description_keywords: ['python'],
+      scope: 'favorites',
+      channel_ids: [1],
+      is_active: true,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Anthropic research');
+  });
+
+  it('editing a rule calls updateWatchRule with the edited fields', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Edit').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    const nameInput = Array.from(el.querySelectorAll('input[type="text"]')).find((i) =>
+      (i as HTMLInputElement).closest('label')?.textContent?.includes('Name'),
+    ) as HTMLInputElement;
+    nameInput.value = 'NVIDIA systems roles (updated)';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    findButton(el, 'Save').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules/5') && r.method === 'PUT');
+    expect(req.request.body).toEqual({
+      name: 'NVIDIA systems roles (updated)',
+      title_keywords: ['systems', 'kernel'],
+      description_keywords: ['linux', 'driver'],
+      scope: 'favorites',
+      channel_ids: [1],
+      is_active: true,
+    });
+    req.flush({ ...RULE_NVIDIA, name: 'NVIDIA systems roles (updated)' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('NVIDIA systems roles (updated)');
+  });
+
+  it('deleting a rule calls deleteWatchRule and removes it', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(rowContaining(el, 'NVIDIA systems roles'), 'Delete').dispatchEvent(new Event('click'));
+
+    http.expectOne((r) => r.url.endsWith('/api/watch-rules/5') && r.method === 'DELETE').flush(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).not.toContain('NVIDIA systems roles');
+  });
+
+  it('Preview debounces and shows the ≈N current jobs match count from getWatchRulePreview', async () => {
+    // Load with real timers first (whenStable relies on them); switch to fake timers only for
+    // the debounce assertion itself, mirroring the inbox search-debounce test.
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    vi.useFakeTimers();
+    try {
+      const el = fixture.nativeElement as HTMLElement;
+      findButton(el, 'Preview').dispatchEvent(new Event('click'));
+
+      // No request fires before the debounce elapses.
+      http.expectNone((r) => r.url.endsWith('/api/watch-rules/5/preview'));
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules/5/preview') && r.method === 'GET');
+      req.flush({ count: 4 });
+      fixture.detectChanges();
+
+      expect(el.textContent).toContain('≈4 current jobs match');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

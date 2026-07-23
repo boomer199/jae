@@ -1,0 +1,228 @@
+<h2 class="font-serif text-xl font-semibold text-ink">Notifications</h2>
+<p class="mt-1 max-w-prose text-sm text-muted">
+  Star companies and write keyword watch rules — JAE pings a connected Slack channel the moment a
+  matching job is discovered. No AI, free, on a tight cadence.
+</p>
+
+@if (!loading()) {
+  <section class="mt-6 max-w-2xl">
+    <h3 class="text-sm font-semibold text-ink">Slack channels</h3>
+    <div class="mt-3 flex flex-col gap-3">
+      @for (channel of channels(); track channel.id) {
+        <div class="flex items-center justify-between gap-4 rounded-card border border-line bg-surface p-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-ink">{{ channel.type }}</span>
+              @if (!channel.is_active) {
+                <span class="text-xs font-medium text-muted">(inactive)</span>
+              }
+            </div>
+            <p class="mt-1 truncate font-mono text-xs text-muted">{{ channel.config_hint }}</p>
+            @if (channel.quiet_start || channel.quiet_end) {
+              <p class="mt-1 text-xs text-muted">
+                Quiet hours {{ channel.quiet_start || '—' }}–{{ channel.quiet_end || '—' }} ({{ channel.timezone }})
+              </p>
+            }
+            @if (testResult(channel.id); as result) {
+              <p
+                class="mt-1.5 text-xs font-semibold"
+                [class.text-ok]="result.ok"
+                [class.text-danger]="!result.ok"
+              >
+                {{ result.ok ? 'Test ping sent.' : 'Test ping failed: ' + (result.error || 'unknown error') }}
+              </p>
+            }
+          </div>
+          <div class="flex flex-none items-center gap-2">
+            <button
+              jae-button
+              variant="ghost"
+              [disabled]="testingChannelId() === channel.id"
+              (click)="testPing(channel.id!)"
+            >
+              {{ testingChannelId() === channel.id ? 'Pinging…' : 'Send test ping' }}
+            </button>
+            <button jae-button variant="danger" (click)="removeChannel(channel.id!)">Delete</button>
+          </div>
+        </div>
+      } @empty {
+        <p class="text-sm text-muted">No Slack channel connected yet.</p>
+      }
+    </div>
+
+    <div class="mt-4 max-w-xl rounded-card border border-dashed border-line p-4">
+      <h4 class="text-sm font-semibold text-ink">Connect Slack</h4>
+      <div class="mt-3 flex flex-col gap-3">
+        <jae-text-field label="Webhook URL" [(value)]="newWebhookUrl" />
+        <div class="flex flex-wrap gap-3">
+          <jae-text-field label="Quiet hours start (HH:MM)" [(value)]="newQuietStart" class="w-48" />
+          <jae-text-field label="Quiet hours end (HH:MM)" [(value)]="newQuietEnd" class="w-48" />
+          <jae-text-field label="Timezone" [(value)]="newTimezone" class="w-40" />
+        </div>
+        @if (connectError()) {
+          <p class="text-xs font-semibold text-danger">{{ connectError() }}</p>
+        }
+        <button
+          jae-button
+          class="self-start"
+          [disabled]="connecting() || !newWebhookUrl().trim()"
+          (click)="connectSlack()"
+        >
+          {{ connecting() ? 'Connecting…' : 'Connect Slack' }}
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="mt-10 max-w-2xl">
+    <h3 class="text-sm font-semibold text-ink">Watch rules</h3>
+    <div class="mt-3 flex flex-col gap-3">
+      @for (rule of rules(); track rule.id) {
+        <div class="rounded-card border border-line bg-surface p-4">
+          @if (editingRuleId() === rule.id) {
+            <div class="flex flex-col gap-3">
+              <jae-text-field label="Name" [(value)]="editRuleName" />
+              <jae-text-area
+                label="Title keywords (WORD-1, comma or newline separated)"
+                [rows]="2"
+                [(value)]="editTitleKeywords"
+              />
+              <jae-text-area
+                label="Description keywords (WORD-2, comma or newline separated)"
+                [rows]="2"
+                [(value)]="editDescriptionKeywords"
+              />
+              <label class="block max-w-xs">
+                <span class="mb-1.5 block text-xs font-semibold text-muted">Scope</span>
+                <select
+                  aria-label="Scope"
+                  class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                         focus:outline-2 focus:outline-accent"
+                  (change)="editScope.set($any($event.target).value)"
+                >
+                  <option value="favorites" [selected]="editScope() === 'favorites'">Favorites only</option>
+                  <option value="all" [selected]="editScope() === 'all'">All jobs</option>
+                </select>
+              </label>
+              <div>
+                <span class="mb-1.5 block text-xs font-semibold text-muted">Channels</span>
+                <div class="flex flex-col gap-1.5">
+                  @for (channel of channels(); track channel.id) {
+                    <label class="flex items-center gap-2 text-sm text-ink">
+                      <input
+                        type="checkbox"
+                        [checked]="editChannelIds().has(channel.id!)"
+                        (change)="toggleEditChannel(channel.id!, $any($event.target).checked)"
+                      />
+                      {{ channel.type }} — {{ channel.config_hint }}
+                    </label>
+                  }
+                </div>
+              </div>
+              <label class="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  [checked]="editActive()"
+                  (change)="editActive.set($any($event.target).checked)"
+                />
+                Active
+              </label>
+              <div class="flex gap-2">
+                <button jae-button [disabled]="savingRuleEdit()" (click)="saveRuleEdit(rule.id!)">
+                  {{ savingRuleEdit() ? 'Saving…' : 'Save' }}
+                </button>
+                <button jae-button variant="ghost" (click)="cancelEditRule()">Cancel</button>
+              </div>
+            </div>
+          } @else {
+            <div class="flex items-start justify-between gap-4">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-ink">{{ rule.name }}</span>
+                  <jae-tag>{{ rule.scope }}</jae-tag>
+                  @if (!rule.is_active) {
+                    <span class="text-xs font-medium text-muted">(inactive)</span>
+                  }
+                </div>
+                <p class="mt-1.5 text-sm text-muted">Title has any of: {{ (rule.title_keywords || []).join(', ') }}</p>
+                <p class="mt-1 text-sm text-muted">
+                  Description has any of: {{ (rule.description_keywords || []).join(', ') }}
+                </p>
+                @if (rule.id !== undefined && previewPending().has(rule.id)) {
+                  <p class="mt-1.5 text-xs text-muted">Checking matches…</p>
+                } @else if (rule.id !== undefined && previewCounts()[rule.id] !== undefined) {
+                  <p class="mt-1.5 text-xs font-semibold text-accent-text">
+                    ≈{{ previewCounts()[rule.id] }} current jobs match
+                  </p>
+                }
+              </div>
+              <div class="flex flex-none gap-2">
+                <button jae-button variant="ghost" (click)="schedulePreview(rule.id!)">Preview</button>
+                <button jae-button variant="ghost" (click)="startEditRule(rule)">Edit</button>
+                <button jae-button variant="danger" (click)="removeRule(rule.id!)">Delete</button>
+              </div>
+            </div>
+          }
+        </div>
+      } @empty {
+        <p class="text-sm text-muted">No watch rules yet — add one below.</p>
+      }
+    </div>
+
+    <div class="mt-4 max-w-xl rounded-card border border-dashed border-line p-4">
+      <h4 class="text-sm font-semibold text-ink">Add a watch rule</h4>
+      <div class="mt-3 flex flex-col gap-3">
+        <jae-text-field label="Name" [(value)]="newRuleName" />
+        <jae-text-area
+          label="Title keywords (WORD-1, comma or newline separated)"
+          [rows]="2"
+          [(value)]="newTitleKeywords"
+        />
+        <jae-text-area
+          label="Description keywords (WORD-2, comma or newline separated)"
+          [rows]="2"
+          [(value)]="newDescriptionKeywords"
+        />
+        <label class="block max-w-xs">
+          <span class="mb-1.5 block text-xs font-semibold text-muted">Scope</span>
+          <select
+            aria-label="Scope"
+            class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                   focus:outline-2 focus:outline-accent"
+            (change)="newScope.set($any($event.target).value)"
+          >
+            <option value="favorites" [selected]="newScope() === 'favorites'">Favorites only</option>
+            <option value="all" [selected]="newScope() === 'all'">All jobs</option>
+          </select>
+        </label>
+        <div>
+          <span class="mb-1.5 block text-xs font-semibold text-muted">Channels</span>
+          <div class="flex flex-col gap-1.5">
+            @for (channel of channels(); track channel.id) {
+              <label class="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  [checked]="newChannelIds().has(channel.id!)"
+                  (change)="toggleNewChannel(channel.id!, $any($event.target).checked)"
+                />
+                {{ channel.type }} — {{ channel.config_hint }}
+              </label>
+            } @empty {
+              <p class="text-xs text-muted">Connect a Slack channel above to route this rule's pings.</p>
+            }
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" [checked]="newActive()" (change)="newActive.set($any($event.target).checked)" />
+          Active
+        </label>
+        @if (addRuleError()) {
+          <p class="text-xs font-semibold text-danger">{{ addRuleError() }}</p>
+        }
+        <button jae-button class="self-start" [disabled]="addingRule() || !canAddRule()" (click)="addRule()">
+          {{ addingRule() ? 'Adding…' : 'Add rule' }}
+        </button>
+      </div>
+    </div>
+  </section>
+}

@@ -11,6 +11,8 @@ import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component'
 import { TagComponent } from '../../ui/tag/tag.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+import { StarButtonComponent } from '../../ui/star-button/star-button.component';
+import { FavoritesStoreService } from '../favorites-store.service';
 
 const DIMENSION_LABELS: Record<string, string> = {
   role_match: 'Role match',
@@ -39,12 +41,13 @@ interface BreakdownRow {
 @Component({
   selector: 'jae-job-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ScoreBadgeComponent, TagComponent, SkeletonComponent, EmptyStateComponent],
+  imports: [RouterLink, ScoreBadgeComponent, TagComponent, SkeletonComponent, EmptyStateComponent, StarButtonComponent],
   templateUrl: './job-detail.component.html',
 })
 export class JobDetailComponent {
   private readonly api = inject(JobsService);
   private readonly route = inject(ActivatedRoute);
+  protected readonly favoritesStore = inject(FavoritesStoreService);
 
   readonly job = signal<JobDetail | null>(null);
   readonly loading = signal(true);
@@ -74,6 +77,7 @@ export class JobDetailComponent {
   });
 
   constructor() {
+    this.favoritesStore.ensureLoaded();
     const id = Number(this.route.snapshot.paramMap.get('id'));
     if (!id) {
       this.loading.set(false);
@@ -90,5 +94,12 @@ export class JobDetailComponent {
         this.notFound.set(true);
       },
     });
+  }
+
+  /** Toggles the favorite/star state for this job's company. JobDetail doesn't expose
+   * job_source_id, so the favorite is keyed on company name alone from this surface. */
+  toggleFavorite(company: string | undefined): void {
+    if (!company) return;
+    void this.favoritesStore.toggle(company);
   }
 }

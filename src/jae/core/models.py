@@ -3,8 +3,9 @@ writing samples, role types, pipeline stages, tags), the Phase 2 discovery schem
 (job sources, import runs, raw jobs, jobs), the Phase 3 scoring schema
 (scoring profiles, dimensions, spend log), the Phase 4a pipeline schema
 (application, stage transition, application tag, note), the Phase 4b follow-up schema
-(follow-up rules, follow-ups), and the Phase 5a budget/schedule schema (budget settings,
-schedule settings)."""
+(follow-up rules, follow-ups), the Phase 5a budget/schedule schema (budget settings,
+schedule settings), and the Phase 5b favorites/watch/notifications schema (favorite
+company, watch rule, notification channel, notification log)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -366,4 +367,68 @@ class FollowUp(db.Model):  # type: ignore[name-defined, misc]
     draft_body: Mapped[str] = mapped_column(Text, default="")
     drafted_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class FavoriteCompany(db.Model):  # type: ignore[name-defined, misc]
+    """A user-starred company; job_source_id is set when starred from a job so Tier A can
+    scope discovery to it, but stays NULL when starred by name alone."""
+
+    __tablename__ = "favorite_company"
+    __table_args__ = (UniqueConstraint("user_id", "company"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    company: Mapped[str] = mapped_column(String(255))
+    job_source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("job_source.id"), index=True, default=None
+    )
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class WatchRule(db.Model):  # type: ignore[name-defined, misc]
+    """A user's WORD-1 (title) / WORD-2 (description) keyword watch, scoped to favorites or
+    all jobs, fanning out to one or more NotificationChannels via channel_ids."""
+
+    __tablename__ = "watch_rule"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    title_keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    description_keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    scope: Mapped[str] = mapped_column(String(16))
+    channel_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class NotificationChannel(db.Model):  # type: ignore[name-defined, misc]
+    """A user's notification destination (Slack today); config_encrypted is a Fernet-encrypted
+    JSON blob (the webhook), config_hint is the only masked form ever returned to the client."""
+
+    __tablename__ = "notification_channel"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    type: Mapped[str] = mapped_column(String(16))
+    config_encrypted: Mapped[str] = mapped_column(Text)
+    config_hint: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    quiet_start: Mapped[str | None] = mapped_column(String(8), default=None)
+    quiet_end: Mapped[str | None] = mapped_column(String(8), default=None)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class NotificationLog(db.Model):  # type: ignore[name-defined, misc]
+    """The dedup ledger: one row per (channel, job) notification attempt, so a job never pings
+    the same channel twice across passes; rule_id is NULL if the rule was later deleted."""
+
+    __tablename__ = "notification_log"
+    __table_args__ = (UniqueConstraint("channel_id", "job_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("notification_channel.id"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("watch_rule.id"), default=None)
+    status: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)

@@ -34,6 +34,12 @@ function findButton(el: HTMLElement, text: string): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
+function findStar(el: HTMLElement, company: string): HTMLButtonElement {
+  const star = Array.from(el.querySelectorAll('button')).find((b) => b.getAttribute('aria-label')?.includes(company));
+  if (!star) throw new Error(`no star button found for "${company}"`);
+  return star as HTMLButtonElement;
+}
+
 describe('InboxComponent', () => {
   it('lists discovered jobs', async () => {
     TestBed.configureTestingModule({
@@ -511,5 +517,59 @@ describe('InboxComponent', () => {
     expect(trackSpy).toHaveBeenCalledWith({ job_id: 2 });
     expect(trackSpy).toHaveBeenCalledTimes(2);
     expect(fixture.componentInstance.items().length).toBe(0);
+  });
+
+  it("clicking a row's star calls addFavorite with the company and does not navigate", async () => {
+    const { fixture, http } = setup();
+    flushInitialJobs(http, {
+      items: [{ id: 5, company: 'NVIDIA', title: 'SWE Intern', location: 'Santa Clara, CA', source_key: 'workday' }],
+      total: 1,
+    });
+    http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'GET').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const el = fixture.nativeElement as HTMLElement;
+    const star = findStar(el, 'NVIDIA');
+    expect(star.getAttribute('aria-label')).toBe('Favorite NVIDIA');
+
+    star.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(navSpy).not.toHaveBeenCalled();
+    const req = http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'POST');
+    expect(req.request.body).toEqual({ company: 'NVIDIA' });
+    req.flush({ id: 1, company: 'NVIDIA', job_source_id: null });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(findStar(el, 'NVIDIA').getAttribute('aria-label')).toBe('Unfavorite NVIDIA');
+  });
+
+  it('a row for an already-favorited company shows a filled star, and clicking it calls deleteFavorite', async () => {
+    const { fixture, http } = setup();
+    flushInitialJobs(http, {
+      items: [{ id: 5, company: 'NVIDIA', title: 'SWE Intern', location: 'Santa Clara, CA', source_key: 'workday' }],
+      total: 1,
+    });
+    http
+      .expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'GET')
+      .flush([{ id: 9, company: 'NVIDIA', job_source_id: null }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const star = findStar(el, 'NVIDIA');
+    expect(star.getAttribute('aria-label')).toBe('Unfavorite NVIDIA');
+    expect(star.getAttribute('aria-pressed')).toBe('true');
+
+    star.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    http.expectOne((r) => r.url.endsWith('/api/favorites/9') && r.method === 'DELETE').flush(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(findStar(el, 'NVIDIA').getAttribute('aria-label')).toBe('Favorite NVIDIA');
   });
 });

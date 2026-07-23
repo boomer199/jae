@@ -15,7 +15,16 @@
 } @else if (job(); as job) {
   <div class="mt-2 flex items-start justify-between gap-4">
     <div class="min-w-0">
-      <h1 class="font-serif text-3xl font-semibold text-ink">{{ job.title }}</h1>
+      <div class="flex items-center gap-2">
+        <button
+          jae-star-button
+          title="Toggle favorite"
+          [filled]="favoritesStore.isFavorited(job.company)"
+          [company]="job.company || ''"
+          (toggled)="toggleFavorite(job.company)"
+        ></button>
+        <h1 class="font-serif text-3xl font-semibold text-ink">{{ job.title }}</h1>
+      </div>
       <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
         <span>{{ job.company }}</span>
         <span>·</span>

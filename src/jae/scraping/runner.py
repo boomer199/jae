@@ -113,14 +113,15 @@ class _SourceSnapshot:
     config: dict[str, Any]
 
 
-def _collect_sources(user_id: int) -> list[JobSource]:
-    return (
+def _collect_sources(user_id: int, source_ids: list[int] | None = None) -> list[JobSource]:
+    query = (
         db.session.query(JobSource)
         .filter(JobSource.is_active.is_(True))
         .filter((JobSource.user_id.is_(None)) | (JobSource.user_id == user_id))
-        .order_by(JobSource.id)
-        .all()
     )
+    if source_ids is not None:
+        query = query.filter(JobSource.id.in_(source_ids))
+    return query.order_by(JobSource.id).all()
 
 
 def _snapshot_and_opts(source: JobSource) -> tuple[_SourceSnapshot, FetchOptions]:
@@ -152,12 +153,17 @@ def _fetch_source(
         return (snapshot.id, None, str(exc)[:2000])
 
 
-def run_discovery(user_id: int, *, progress: dict[str, Any] | None = None) -> int:
+def run_discovery(
+    user_id: int,
+    *,
+    progress: dict[str, Any] | None = None,
+    source_ids: list[int] | None = None,
+) -> int:
     run = ImportRun(user_id=user_id, status="running")
     db.session.add(run)
     db.session.commit()
 
-    sources = _collect_sources(user_id)
+    sources = _collect_sources(user_id, source_ids)
     sources_by_id = {source.id: source for source in sources}
     total = len(sources)
     if progress is not None:
@@ -204,6 +210,7 @@ def run_discovery(user_id: int, *, progress: dict[str, Any] | None = None) -> in
     run.finished_at = datetime.now(UTC)
     db.session.commit()
     _score_new_jobs(user_id)
+    _notify_new_jobs(user_id, run.started_at)
     if progress is not None:
         progress.update({"done": total, "total": total, "stage": "done"})
     return run.id
@@ -265,6 +272,23 @@ def _score_new_jobs(user_id: int) -> None:
     except Exception:
         structlog.get_logger("jae.scraping").warning(
             "deterministic_scoring_error", user_id=user_id, exc_info=True
+        )
+
+
+def _notify_new_jobs(user_id: int, run_started_at: datetime) -> None:
+    """Best-effort post-run hook: notify_after_run already never raises, but this call site
+    stays wrapped too so a notification bug can never fail an otherwise-successful discovery
+    run (import is local to dodge a scraping<->notifications import cycle, mirroring
+    _score_new_jobs)."""
+    import structlog
+
+    from jae.notifications.engine import notify_after_run
+
+    try:
+        notify_after_run(user_id, run_started_at)
+    except Exception:
+        structlog.get_logger("jae.scraping").warning(
+            "notify_after_run_error", user_id=user_id, exc_info=True
         )
 
 

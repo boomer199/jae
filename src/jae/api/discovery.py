@@ -16,7 +16,7 @@ from jae.core.models import ImportRun, ImportRunSource, JobSource
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.scoring import background as scoring_background
-from jae.scraping.background import progress, start_run
+from jae.scraping.background import AlreadyRunningError, progress, start_run
 
 blp = Blueprint("Discovery", __name__, url_prefix="/api/discovery", description="Discovery runs")
 
@@ -57,11 +57,16 @@ class Run(MethodView):
         user_id = current_user_id()
         # Consult the same per-user run guard the scheduler's scheduled batch holds for its
         # whole duration (discovery + budget-gated AI) -- without this, a manual discovery run
-        # could race a scheduled batch's own discovery phase (two SQLite writers).
+        # could race a scheduled batch's own discovery phase (two SQLite writers). This is just
+        # a fast-path short-circuit; start_run itself also atomically acquires the guard, which
+        # is what actually closes the race between this check and the thread starting.
         with scoring_background._RUNNING_USERS_LOCK:
             if user_id in scoring_background._RUNNING_USERS:
                 abort(409, message="A run is already in progress.")
-        token = start_run(current_app._get_current_object(), user_id)  # type: ignore[attr-defined]
+        try:
+            token = start_run(current_app._get_current_object(), user_id)  # type: ignore[attr-defined]
+        except AlreadyRunningError:
+            abort(409, message="A run is already in progress.")
         return {"token": token}
 
 
