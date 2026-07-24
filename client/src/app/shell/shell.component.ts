@@ -3,10 +3,11 @@
  * indicator, wrapping every authenticated JAE page.
  */
 
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthIndicatorComponent } from './health-indicator.component';
-import { NAV_GROUPS } from './nav';
+import { NAV_GROUPS, NavItem } from './nav';
+import { EmailsUnreadStore } from '../pages/emails-unread.store';
 
 @Component({
   selector: 'jae-shell',
@@ -15,5 +16,17 @@ import { NAV_GROUPS } from './nav';
   templateUrl: './shell.component.html',
 })
 export class ShellComponent {
+  private readonly emailsUnread = inject(EmailsUnreadStore);
+
   protected readonly groups = NAV_GROUPS;
+
+  /** Resolves a nav item's `badge` key to its live count; 0 for items with no badge hook. */
+  protected badgeCount(item: NavItem): number {
+    switch (item.badge) {
+      case 'emails-unread':
+        return this.emailsUnread.count();
+      default:
+        return 0;
+    }
+  }
 }

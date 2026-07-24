@@ -403,6 +403,43 @@ def test_get_email_classification_round_trips(client: FlaskClient, app: Any) -> 
 
 
 # ---------------------------------------------------------------------------
+# GET /api/emails/unread-count
+# ---------------------------------------------------------------------------
+
+
+def test_unread_count_zero_when_none(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.get("/api/emails/unread-count", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == {"count": 0}
+
+
+def test_unread_count_sums_new_and_classified_only(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    _make_email(app, uid, status="new")
+    _make_email(app, uid, status="new")
+    _make_email(app, uid, status="classified")
+    _make_email(app, uid, status="actioned")
+    _make_email(app, uid, status="dismissed")
+
+    resp = client.get("/api/emails/unread-count", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == {"count": 3}
+
+
+def test_unread_count_isolated_per_user(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "a@example.com")
+    hb = _auth(client, "b@example.com")
+    uid_a = _user_id(app, "a@example.com")
+    _make_email(app, uid_a, status="new")
+    _make_email(app, uid_a, status="classified")
+
+    assert client.get("/api/emails/unread-count", headers=ha).get_json() == {"count": 2}
+    assert client.get("/api/emails/unread-count", headers=hb).get_json() == {"count": 0}
+
+
+# ---------------------------------------------------------------------------
 # PATCH /api/emails/<id>
 # ---------------------------------------------------------------------------
 

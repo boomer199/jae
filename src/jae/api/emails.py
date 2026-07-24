@@ -14,6 +14,7 @@ from jae.api.schemas.email import (
     EmailDetailSchema,
     EmailsQuerySchema,
     EmailSummarySchema,
+    EmailUnreadCountSchema,
 )
 from jae.core.models import Application, EmailMessage, Job, Stage, StageTransition
 from jae.core.security import current_user_id
@@ -119,6 +120,26 @@ class Emails(MethodView):
             query = query.filter(EmailMessage.status == query_args["status"])
         rows = query.order_by(EmailMessage.received_at.desc(), EmailMessage.id.desc()).all()
         return [_serialize(row) for row in rows]
+
+
+@blp.route("/unread-count")
+class EmailsUnreadCount(MethodView):
+    """Count of emails still needing the user's action -- status new or classified, i.e. the
+    untriaged rows in the /emails inbox. Backs the nav badge."""
+
+    @blp.doc(operationId="getEmailsUnreadCount")
+    @blp.response(200, EmailUnreadCountSchema)
+    @jwt_required()
+    def get(self) -> dict[str, Any]:
+        count = (
+            db.session.query(EmailMessage)
+            .filter(
+                EmailMessage.user_id == current_user_id(),
+                EmailMessage.status.in_(("new", "classified")),
+            )
+            .count()
+        )
+        return {"count": count}
 
 
 @blp.route("/<int:email_id>")

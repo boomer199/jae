@@ -2,8 +2,11 @@
 
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ShellComponent } from './shell.component';
 import { NAV_GROUPS } from './nav';
+import { EmailsUnreadStore } from '../pages/emails-unread.store';
 
 describe('ShellComponent', () => {
   it('renders every nav group and the status footer', async () => {
@@ -35,5 +38,48 @@ describe('ShellComponent', () => {
 
     // The page itself must not be the scroll container -- only main scrolls.
     expect(el.querySelector(':scope > div')?.classList).not.toContain('min-h-dvh');
+  });
+
+  function emailsLink(el: HTMLElement): HTMLAnchorElement {
+    const link = Array.from(el.querySelectorAll('a')).find((a) => a.textContent?.includes('Emails'));
+    if (!link) throw new Error('no Emails nav link found');
+    return link as HTMLAnchorElement;
+  }
+
+  it('shows the unread count badge on the Emails nav item when count > 0', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    TestBed.inject(EmailsUnreadStore).count.set(3);
+
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = emailsLink(fixture.nativeElement as HTMLElement);
+    expect(link.textContent).toContain('3');
+    expect(link.querySelector('.rounded-control.bg-accent')).toBeTruthy();
+  });
+
+  it('hides the Emails badge when the count is 0', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    TestBed.inject(EmailsUnreadStore).count.set(0);
+
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = emailsLink(fixture.nativeElement as HTMLElement);
+    expect(link.querySelector('.rounded-control.bg-accent')).toBeNull();
   });
 });

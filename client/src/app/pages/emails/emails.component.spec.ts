@@ -10,6 +10,7 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { EmailsComponent } from './emails.component';
 import { EmailsService } from '../../api/services/emails.service';
+import { EmailsUnreadStore } from '../emails-unread.store';
 
 const EMAIL_CLASSIFIED = {
   id: 1,
@@ -144,6 +145,28 @@ describe('EmailsComponent', () => {
 
     flushEmails(http, []);
     await fixture.whenStable();
+  });
+
+  it('triaging an email (Apply) refreshes the nav badge via EmailsUnreadStore.refresh()', async () => {
+    const { fixture, http } = setup();
+    flushEmails(http, [EMAIL_CLASSIFIED]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const refreshSpy = vi
+      .spyOn(TestBed.inject(EmailsUnreadStore), 'refresh')
+      .mockImplementation(() => undefined);
+
+    const el = fixture.nativeElement as HTMLElement;
+    findButton(el, 'Apply').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/emails/1') && r.method === 'PATCH');
+    req.flush({ ...EMAIL_CLASSIFIED, status: 'actioned', proposed_action: null });
+
+    flushEmails(http, []);
+    await fixture.whenStable();
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
 
   it('Dismiss calls updateEmail with action "dismiss"', async () => {

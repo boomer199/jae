@@ -63,6 +63,10 @@ class EmailsQuerySchema(Schema):
     status = fields.String(load_default="all", validate=validate.OneOf([*STATUS_CHOICES, "all"]))
 
 
+class EmailUnreadCountSchema(Schema):
+    count = fields.Integer(dump_only=True)
+
+
 class EmailActionSchema(Schema):
     action = fields.String(required=True, validate=validate.OneOf(ACTION_CHOICES))
 

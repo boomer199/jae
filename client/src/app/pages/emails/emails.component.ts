@@ -15,6 +15,7 @@ import { ButtonComponent } from '../../ui/button/button.component';
 import { TagComponent } from '../../ui/tag/tag.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+import { EmailsUnreadStore } from '../emails-unread.store';
 
 type StatusFilter = NonNullable<ListEmails$Params['status']>;
 
@@ -37,6 +38,7 @@ const ACTION_ERROR_MESSAGE = 'Could not update this email.';
 })
 export class EmailsComponent {
   private readonly api = inject(EmailsService);
+  private readonly unread = inject(EmailsUnreadStore);
 
   readonly statusOptions = STATUS_OPTIONS;
   readonly statusFilter = signal<StatusFilter>('new');
@@ -107,6 +109,7 @@ export class EmailsComponent {
       next: () => {
         this.actingId.set(null);
         this.load();
+        this.unread.refresh();
       },
       error: () => {
         this.actingId.set(null);
