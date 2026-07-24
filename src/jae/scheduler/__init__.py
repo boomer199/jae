@@ -34,11 +34,13 @@ _FAVORITES_TICK_JOB_ID = "jae-favorites-watch-tick"
 # create_app() call in the same process, or the Werkzeug reloader's parent process).
 _scheduler: BackgroundScheduler | None = None
 
-# _tick and _favorites_tick are two independent APScheduler jobs -- each one's own
-# max_instances=1 only stops it from overlapping ITSELF, not the other job. Both share one
-# SQLite writer, so both acquire this lock non-blockingly before doing any work and release it
-# in a finally; whichever tick loses the race simply skips this run (APScheduler will call it
-# again next interval; coalesce=True means a missed tick isn't queued up either).
+# _tick, _email_poll_tick, and _favorites_tick are three independent APScheduler jobs -- each
+# one's own max_instances=1 only stops it from overlapping ITSELF, not the other jobs. All
+# three share one SQLite writer, so all three acquire this lock (blocking) before doing any
+# work: a tick that finds the lock held simply waits its turn rather than skipping the run, so
+# every tick still executes every cycle -- they just serialize instead of running concurrently.
+# max_instances=1 + coalesce=True on each job (see init_scheduler) means a tick can't queue up
+# multiple pending instances of itself while it waits, so the wait can't pile up either.
 _tick_lock = threading.Lock()
 
 
@@ -48,9 +50,7 @@ def _aware(moment: datetime) -> datetime:
 
 
 def _tick(app: Flask) -> None:
-    if not _tick_lock.acquire(blocking=False):
-        return
-    try:
+    with _tick_lock:
         log = structlog.get_logger("jae.scheduler")
         with app.app_context():
             now = datetime.now(UTC)
@@ -64,8 +64,6 @@ def _tick(app: Flask) -> None:
         for user_id in due_user_ids:
             log.info("scheduled_tick_running_user", user_id=user_id)
             run_scheduled_batch(app, user_id)
-    finally:
-        _tick_lock.release()
 
 
 def _users_with_active_favorites_watch() -> list[int]:
@@ -92,9 +90,7 @@ def _users_with_active_favorites_watch() -> list[int]:
 
 
 def _favorites_tick(app: Flask) -> None:
-    if not _tick_lock.acquire(blocking=False):
-        return
-    try:
+    with _tick_lock:
         log = structlog.get_logger("jae.scheduler")
         with app.app_context():
             now = datetime.now(UTC)
@@ -114,14 +110,10 @@ def _favorites_tick(app: Flask) -> None:
                 ns = get_or_create_notification_settings(user_id)
                 ns.favorites_watch_last_at = datetime.now(UTC)
                 db.session.commit()
-    finally:
-        _tick_lock.release()
 
 
 def _email_poll_tick(app: Flask) -> None:
-    if not _tick_lock.acquire(blocking=False):
-        return
-    try:
+    with _tick_lock:
         log = structlog.get_logger("jae.scheduler")
         with app.app_context():
             user_ids = [
@@ -134,8 +126,6 @@ def _email_poll_tick(app: Flask) -> None:
         for user_id in user_ids:
             log.info("email_poll_tick_running_user", user_id=user_id)
             run_email_poll(app, user_id)
-    finally:
-        _tick_lock.release()
 
 
 def _flask_cli_is_serving() -> bool:

@@ -7,6 +7,7 @@ deterministic scoring pass over any of the user's unscored jobs.
 """
 
 import sys
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import Mock
@@ -17,6 +18,7 @@ from flask import Flask
 from jae import budget
 from jae.core import crypto
 from jae.core.models import (
+    EmailIntakeSettings,
     FavoriteCompany,
     Job,
     JobSource,
@@ -1090,18 +1092,21 @@ def test_favorites_tick_runs_a_user_with_no_prior_favorites_watch_last_at(
 
 
 # ---------------------------------------------------------------------------
-# scheduler._tick / _favorites_tick -- shared lock so the two ticks never overlap
+# scheduler._tick / _favorites_tick / _email_poll_tick -- shared lock so the ticks never
+# overlap, but a tick that finds it held BLOCKS and waits its turn rather than skipping the
+# run (a non-blocking skip starved the losers of the race -- see the module-level comment
+# above _tick_lock).
 # ---------------------------------------------------------------------------
 
 
-def test_tick_skips_when_the_shared_lock_is_already_held_and_runs_once_released(
+def test_tick_waits_for_the_shared_lock_then_runs_instead_of_skipping(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """IMPORTANT: _tick and _favorites_tick are two independent APScheduler jobs
-    (max_instances=1 is per-job, not shared), sharing one SQLite writer -- they must serialize
-    via a module-level lock, not just each guard against re-entering themselves. Simulates a
-    Tier-A favorites tick already in flight (holding the shared lock) when the Tier-B tick
-    fires."""
+    """IMPORTANT: _tick, _favorites_tick, and _email_poll_tick are three independent
+    APScheduler jobs (max_instances=1 is per-job, not shared), sharing one SQLite writer --
+    they must serialize via a module-level lock, not just each guard against re-entering
+    themselves. Simulates a Tier-A favorites tick already in flight (holding the shared lock)
+    when the Tier-B tick fires: the Tier-B tick must wait, not skip its run entirely."""
     from jae import scheduler as scheduler_module
 
     with app.app_context():
@@ -1112,18 +1117,26 @@ def test_tick_skips_when_the_shared_lock_is_already_held_and_runs_once_released(
         db.session.commit()
 
     monkeypatch.setattr(scheduler_module, "is_due", lambda *a, **k: True)
-    batch_spy = Mock()
+    called = threading.Event()
+    batch_spy = Mock(side_effect=lambda *a, **k: called.set())
     monkeypatch.setattr(scheduler_module, "run_scheduled_batch", batch_spy)
 
-    with scheduler_module._tick_lock:
-        scheduler_module._tick(app)
-    batch_spy.assert_not_called()  # the other tick held the lock -- this tick must bail out
+    scheduler_module._tick_lock.acquire()
+    try:
+        thread = threading.Thread(target=scheduler_module._tick, args=(app,))
+        thread.start()
+        # The lock is held by this (main) thread -- the tick must block, not skip.
+        assert called.wait(timeout=0.2) is False
+        batch_spy.assert_not_called()
+    finally:
+        scheduler_module._tick_lock.release()
 
-    scheduler_module._tick(app)  # lock is free again -- must actually run now
+    thread.join(timeout=5)
+    assert not thread.is_alive()
     batch_spy.assert_called_once()
 
 
-def test_favorites_tick_skips_when_the_shared_lock_is_already_held_and_runs_once_released(
+def test_favorites_tick_waits_for_the_shared_lock_then_runs_instead_of_skipping(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from jae import scheduler as scheduler_module
@@ -1135,12 +1148,60 @@ def test_favorites_tick_skips_when_the_shared_lock_is_already_held_and_runs_once
         _make_favorites_rule(user.id, [channel.id])
         db.session.commit()
 
-    watch_spy = Mock()
+    called = threading.Event()
+    watch_spy = Mock(side_effect=lambda *a, **k: called.set())
     monkeypatch.setattr(scheduler_module, "run_favorites_watch", watch_spy)
 
-    with scheduler_module._tick_lock:
-        scheduler_module._favorites_tick(app)
-    watch_spy.assert_not_called()  # the other tick held the lock -- this tick must bail out
+    scheduler_module._tick_lock.acquire()
+    try:
+        thread = threading.Thread(target=scheduler_module._favorites_tick, args=(app,))
+        thread.start()
+        assert called.wait(timeout=0.2) is False
+        watch_spy.assert_not_called()
+    finally:
+        scheduler_module._tick_lock.release()
 
-    scheduler_module._favorites_tick(app)  # lock is free again -- must actually run now
+    thread.join(timeout=5)
+    assert not thread.is_alive()
     watch_spy.assert_called_once()
+
+
+def test_email_poll_tick_waits_for_the_shared_lock_then_runs_instead_of_skipping(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The email-poll tick is the one that was actually starved in production: discovery
+    tended to win the race against it and _favorites_tick every cycle, so imap_last_poll_at
+    froze while the process stayed healthy. Proves it now waits for the lock instead of
+    bailing out."""
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("email-poll-tick-lock@example.com")
+        db.session.add(
+            EmailIntakeSettings(
+                user_id=user.id,
+                inbound_token="tok-email-poll-tick-lock",
+                enabled=True,
+                imap_username="u@example.com",
+                imap_password_encrypted=crypto.encrypt("secret"),
+            )
+        )
+        db.session.commit()
+
+    called = threading.Event()
+    poll_spy = Mock(side_effect=lambda *a, **k: called.set())
+    monkeypatch.setattr(scheduler_module, "run_email_poll", poll_spy)
+
+    scheduler_module._tick_lock.acquire()
+    try:
+        thread = threading.Thread(target=scheduler_module._email_poll_tick, args=(app,))
+        thread.start()
+        # The lock is held by this (main) thread -- the tick must block, not skip its run.
+        assert called.wait(timeout=0.2) is False
+        poll_spy.assert_not_called()
+    finally:
+        scheduler_module._tick_lock.release()
+
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    poll_spy.assert_called_once()
