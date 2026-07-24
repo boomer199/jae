@@ -3,6 +3,9 @@
 export interface NavItem {
   label: string;
   path: string;
+  /** Optional key identifying a live count-badge source for this item, bound by ShellComponent
+   * to the matching store's count() signal. General hook; only Emails uses one today. */
+  badge?: 'emails-unread';
 }
 
 export interface NavGroup {
@@ -25,7 +28,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Pipeline', path: '/pipeline' },
       { label: 'Follow-ups', path: '/follow-ups' },
-      { label: 'Emails', path: '/emails' },
+      { label: 'Emails', path: '/emails', badge: 'emails-unread' },
     ],
   },
   {

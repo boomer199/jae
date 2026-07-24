@@ -19,9 +19,18 @@
         <a
           [routerLink]="item.path"
           routerLinkActive="bg-accent-soft text-accent-text font-semibold"
-          class="rounded-control px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-raised"
+          class="flex items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-sm
+                 font-medium text-muted hover:bg-raised"
         >
-          {{ item.label }}
+          <span>{{ item.label }}</span>
+          @if (item.badge && badgeCount(item) > 0) {
+            <span
+              class="rounded-control bg-accent px-1.5 py-0.5 text-[10.5px] font-semibold
+                     leading-none text-on-accent tabular-nums"
+            >
+              {{ badgeCount(item) }}
+            </span>
+          }
         </a>
       }
     }
