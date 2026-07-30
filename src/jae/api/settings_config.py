@@ -20,7 +20,15 @@ from jae.api.schemas.settings import (
     TagSchema,
     WritingSampleSchema,
 )
-from jae.core.models import RoleType, Stage, Tag, WritingSample
+from jae.core.models import (
+    Application,
+    ApplicationTag,
+    FollowUpRule,
+    RoleType,
+    Stage,
+    Tag,
+    WritingSample,
+)
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.pipeline.stages import get_or_create_default_stages
@@ -191,7 +199,13 @@ class StageItem(MethodView):
     @blp.response(204)
     @jwt_required()
     def delete(self, item_id: int) -> None:
-        db.session.delete(_owned_or_404(Stage, item_id))
+        stage = _owned_or_404(Stage, item_id)
+        in_use = db.session.query(Application).filter_by(stage_id=item_id).count()
+        if in_use:
+            abort(409, message=f"Stage in use by {in_use} application(s); move them first.")
+        if db.session.query(FollowUpRule).filter_by(trigger_stage_id=item_id).count():
+            abort(409, message="Stage in use by a follow-up rule; update or delete it first.")
+        db.session.delete(stage)
         _commit_or_409()
 
 
@@ -233,5 +247,11 @@ class TagItem(MethodView):
     @blp.response(204)
     @jwt_required()
     def delete(self, item_id: int) -> None:
-        db.session.delete(_owned_or_404(Tag, item_id))
+        tag = _owned_or_404(Tag, item_id)
+        in_use = db.session.query(ApplicationTag).filter_by(tag_id=item_id).count()
+        if in_use:
+            abort(
+                409, message=f"Tag applied to {in_use} application(s); remove it from them first."
+            )
+        db.session.delete(tag)
         _commit_or_409()

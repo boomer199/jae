@@ -1,5 +1,7 @@
 """Tests for settings config API — writing samples, role types, stages, tags with isolation."""
 
+from typing import Any
+
 from flask.testing import FlaskClient
 
 
@@ -9,6 +11,24 @@ def _auth(client: FlaskClient, email: str = "a@example.com") -> dict:
         json={"email": email, "password": "hunter2length", "display_name": "A"},
     ).get_json()
     return {"Authorization": f"Bearer {reg['access']}"}
+
+
+def _make_job(app: Any, email: str, dedup_hash: str = "h1") -> int:
+    from jae.core.models import Job, User
+    from jae.extensions import db
+
+    with app.app_context():
+        user = db.session.query(User).filter_by(email=email).one()
+        job = Job(
+            user_id=user.id,
+            dedup_hash=dedup_hash,
+            company="Acme",
+            title="Engineer",
+            source_key="greenhouse",
+        )
+        db.session.add(job)
+        db.session.commit()
+        return job.id
 
 
 def test_writing_sample_crud(client: FlaskClient) -> None:
@@ -144,3 +164,82 @@ def test_cross_user_isolation_all_families(client: FlaskClient) -> None:
     # A's rows are intact
     assert client.get("/api/settings/writing-samples", headers=ha).get_json()[0]["id"] == ws
     assert client.get("/api/settings/role-types", headers=ha).get_json()[0]["is_active"] is True
+
+
+def test_delete_stage_in_use_by_application_is_409(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    stage_id = client.get("/api/settings/stages", headers=h).get_json()[0]["id"]
+    client.post(f"/api/jobs/{job_id}/track", headers=h)
+
+    resp = client.delete(f"/api/settings/stages/{stage_id}", headers=h)
+    assert resp.status_code == 409
+    assert "application" in resp.get_json()["message"].lower()
+
+    stages = client.get("/api/settings/stages", headers=h).get_json()
+    assert stage_id in [s["id"] for s in stages]
+
+
+def test_delete_unused_stage_is_204(client: FlaskClient) -> None:
+    h = _auth(client)
+    stages = client.get("/api/settings/stages", headers=h).get_json()
+    stage_id = stages[-1]["id"]  # "accepted" — unused, no application in it
+
+    resp = client.delete(f"/api/settings/stages/{stage_id}", headers=h)
+    assert resp.status_code == 204
+
+    remaining = client.get("/api/settings/stages", headers=h).get_json()
+    assert stage_id not in [s["id"] for s in remaining]
+
+
+def test_delete_stage_referenced_by_followup_rule_is_409(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    stages = {s["key"]: s for s in client.get("/api/settings/stages", headers=h).get_json()}
+    stage_id = stages["interview"]["id"]
+
+    with app.app_context():
+        from jae.core.models import FollowUpRule, User
+        from jae.extensions import db
+
+        user = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add(
+            FollowUpRule(
+                user_id=user.id,
+                name="Interview follow-up",
+                trigger_stage_id=stage_id,
+                kind="email",
+            )
+        )
+        db.session.commit()
+
+    resp = client.delete(f"/api/settings/stages/{stage_id}", headers=h)
+    assert resp.status_code == 409
+    assert "rule" in resp.get_json()["message"].lower()
+
+
+def test_delete_tag_in_use_by_application_is_409(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = client.post(f"/api/jobs/{job_id}/track", headers=h).get_json()["id"]
+    tag_id = client.post(
+        "/api/settings/tags", headers=h, json={"name": "onsite", "color": "#6E5DE7"}
+    ).get_json()["id"]
+    client.post(f"/api/applications/{application_id}/tags", headers=h, json={"tag_id": tag_id})
+
+    resp = client.delete(f"/api/settings/tags/{tag_id}", headers=h)
+    assert resp.status_code == 409
+    assert "application" in resp.get_json()["message"].lower()
+
+    tags = client.get("/api/settings/tags", headers=h).get_json()
+    assert tag_id in [t["id"] for t in tags]
+
+
+def test_delete_unused_tag_is_204(client: FlaskClient) -> None:
+    h = _auth(client)
+    tag_id = client.post(
+        "/api/settings/tags", headers=h, json={"name": "onsite", "color": "#6E5DE7"}
+    ).get_json()["id"]
+
+    resp = client.delete(f"/api/settings/tags/{tag_id}", headers=h)
+    assert resp.status_code == 204
+    assert client.get("/api/settings/tags", headers=h).get_json() == []
