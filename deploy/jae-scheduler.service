@@ -1,0 +1,23 @@
+# systemd unit for the JAE scheduler process — the single process running the in-process
+# APScheduler (discovery batches, IMAP email poll, favorites watch). ENABLE_SCHEDULER=1.
+[Unit]
+Description=JAE scheduler (single-process background jobs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jae
+Group=jae
+WorkingDirectory=/opt/jae
+EnvironmentFile=/etc/jae/jae.env
+Environment=ENABLE_SCHEDULER=1
+ExecStart=/opt/jae/.venv/bin/flask --app jae:create_app run-scheduler
+Restart=always
+RestartSec=5
+# Generous: SIGTERM -> shutdown_scheduler() waits for any in-flight tick (a batch scoring run,
+# an IMAP poll) to finish cleanly before the process exits.
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
