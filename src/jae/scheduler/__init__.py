@@ -1,6 +1,6 @@
-"""In-process APScheduler wiring: started once from `create_app` (never under pytest/CLI) --
-a Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, and a Tier-A favorites-watch
-tick, each running its due/eligible users sequentially."""
+"""In-process APScheduler wiring: `start_scheduler` builds+starts the BackgroundScheduler (no
+guards) with a Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, and a Tier-A
+favorites-watch tick; `init_scheduler` (dev) and `flask run-scheduler` (prod) are its callers."""
 
 import os
 import sys
@@ -141,20 +141,12 @@ def _flask_cli_is_serving() -> bool:
     return "run" in sys.argv
 
 
-def init_scheduler(app: Flask) -> None:
-    """Start the module-level BackgroundScheduler, but only when
-    `app.config["ENABLE_SCHEDULER"]` is true (false in the test config), we're not inside a
-    one-off Flask CLI command other than `run` (see `_flask_cli_is_serving`), and, under the
-    Werkzeug debug reloader, only in the reloader's main process (`WERKZEUG_RUN_MAIN`) so the
-    parent+child reloader processes don't each start their own scheduler. Guards against a
-    double start if called more than once."""
+def start_scheduler(app: Flask) -> None:
+    """Build the BackgroundScheduler, register the three ticks, and start it -- no web/CLI/debug
+    guards; callers (`init_scheduler` for dev, the `flask run-scheduler` CLI command for the
+    single dedicated prod process) decide when that's appropriate. Only guards against a double
+    start (e.g. a repeated `create_app()` call, or `init_scheduler` racing `run-scheduler`)."""
     global _scheduler
-    if not app.config.get("ENABLE_SCHEDULER"):
-        return
-    if not _flask_cli_is_serving():
-        return
-    if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-        return
     if _scheduler is not None:
         return
 
@@ -185,3 +177,30 @@ def init_scheduler(app: Flask) -> None:
     )
     scheduler.start()
     _scheduler = scheduler
+
+
+def shutdown_scheduler() -> None:
+    """Cleanly stop the module-level scheduler if one is running, and clear it so a later
+    `start_scheduler` can start a fresh one. Used by the `run-scheduler` CLI's SIGTERM/SIGINT
+    handler for a graceful systemd stop."""
+    global _scheduler
+    if _scheduler is not None:
+        _scheduler.shutdown()
+        _scheduler = None
+
+
+def init_scheduler(app: Flask) -> None:
+    """Auto-start the scheduler for dev (`make dev` / `flask run`), but only when
+    `app.config["ENABLE_SCHEDULER"]` is true (false in the test config and in prod web workers,
+    which run gunicorn with `ENABLE_SCHEDULER=0`), we're not inside a one-off Flask CLI command
+    other than `run` (see `_flask_cli_is_serving`), and, under the Werkzeug debug reloader, only
+    in the reloader's main process (`WERKZEUG_RUN_MAIN`) so the parent+child reloader processes
+    don't each start their own scheduler. Delegates the actual construction to
+    `start_scheduler`, which also guards against a double start."""
+    if not app.config.get("ENABLE_SCHEDULER"):
+        return
+    if not _flask_cli_is_serving():
+        return
+    if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        return
+    start_scheduler(app)
