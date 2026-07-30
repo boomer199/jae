@@ -1,0 +1,21 @@
+# systemd unit for the JAE web process (gunicorn). ENABLE_SCHEDULER=0 — web workers must never
+# start the in-process scheduler; that's jae-scheduler.service's job alone.
+[Unit]
+Description=JAE web (gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jae
+Group=jae
+WorkingDirectory=/opt/jae
+EnvironmentFile=/etc/jae/jae.env
+Environment=ENABLE_SCHEDULER=0
+ExecStart=/opt/jae/.venv/bin/gunicorn -c /opt/jae/deploy/gunicorn.conf.py "jae:create_app()"
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

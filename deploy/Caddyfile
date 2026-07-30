@@ -1,0 +1,13 @@
+# JAE reverse proxy + SPA host. {$JAE_DOMAIN} is read from Caddy's process environment
+# (see deploy/bootstrap.sh's caddy.service.d override, which points it at /etc/jae/jae.env).
+{$JAE_DOMAIN} {
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		root * /opt/jae/client/dist/client/browser
+		try_files {path} /index.html
+		file_server
+	}
+}

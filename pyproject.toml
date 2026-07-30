@@ -18,6 +18,8 @@ dependencies = [
     "requests>=2.34.2",
     "python-dateutil>=2.9.0.post0",
     "apscheduler>=3.11.3",
+    "gunicorn>=26.0.0",
+    "psycopg[binary]>=3.3.4",
 ]
 
 [dependency-groups]

@@ -764,6 +764,105 @@ class _FakeApscheduler:
         self.started = True
 
 
+# ---------------------------------------------------------------------------
+# scheduler.start_scheduler -- the actual BackgroundScheduler construction, factored out of
+# init_scheduler so the dedicated `run-scheduler` CLI process can start it with none of
+# init_scheduler's dev-only guards -- the problem the split addresses: under gunicorn, every
+# worker calling `init_scheduler` alone would each start its own scheduler.
+# ---------------------------------------------------------------------------
+
+
+def test_start_scheduler_starts_regardless_of_the_dev_cli_debug_guards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """start_scheduler must ignore ENABLE_SCHEDULER, _flask_cli_is_serving, and app.debug --
+    those are init_scheduler's dev-auto-start guards, not start_scheduler's concern. Simulates
+    the least-favorable dev-guard state (disabled, a one-off `db upgrade` CLI subcommand, debug
+    on without the reloader main-process marker) -- init_scheduler would bail on every one of
+    these, but start_scheduler must still build + start the three jobs."""
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+    fake = _FakeApscheduler()
+    monkeypatch.setattr(scheduler_module, "BackgroundScheduler", lambda: fake)
+    monkeypatch.setenv("FLASK_RUN_FROM_CLI", "true")
+    monkeypatch.setattr(sys, "argv", ["flask", "--app", "jae:create_app", "db", "upgrade"])
+    monkeypatch.delenv("WERKZEUG_RUN_MAIN", raising=False)
+
+    flask_app = Flask(__name__)
+    flask_app.config["ENABLE_SCHEDULER"] = False
+    flask_app.debug = True
+
+    scheduler_module.start_scheduler(flask_app)
+
+    assert fake.started is True
+    assert len(fake.jobs) == 3
+    jobs_by_id = {job["id"]: job for job in fake.jobs}
+    assert set(jobs_by_id) == {
+        "jae-scheduler-tick",
+        "jae-email-poll-tick",
+        "jae-favorites-watch-tick",
+    }
+    for job in fake.jobs:
+        assert job["max_instances"] == 1
+        assert job["coalesce"] is True
+    assert scheduler_module._scheduler is fake
+
+
+def test_start_scheduler_called_twice_is_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+    created: list[_FakeApscheduler] = []
+
+    def _factory() -> _FakeApscheduler:
+        fake = _FakeApscheduler()
+        created.append(fake)
+        return fake
+
+    monkeypatch.setattr(scheduler_module, "BackgroundScheduler", _factory)
+
+    flask_app = Flask(__name__)
+    scheduler_module.start_scheduler(flask_app)
+    scheduler_module.start_scheduler(flask_app)
+
+    assert len(created) == 1
+    assert created[0].started is True
+
+
+def test_shutdown_scheduler_stops_and_clears_the_module_scheduler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    class _FakeShutdown:
+        def __init__(self) -> None:
+            self.shut_down = False
+
+        def shutdown(self) -> None:
+            self.shut_down = True
+
+    fake = _FakeShutdown()
+    monkeypatch.setattr(scheduler_module, "_scheduler", fake)
+
+    scheduler_module.shutdown_scheduler()
+
+    assert fake.shut_down is True
+    assert scheduler_module._scheduler is None
+
+
+def test_shutdown_scheduler_is_a_noop_when_nothing_is_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    monkeypatch.setattr(scheduler_module, "_scheduler", None)
+
+    scheduler_module.shutdown_scheduler()  # must not raise
+
+    assert scheduler_module._scheduler is None
+
+
 def test_init_scheduler_noop_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     from jae import scheduler as scheduler_module
 
