@@ -101,3 +101,7 @@ def register_blueprints(api: Api) -> None:
     from jae.api.notification_settings import blp as notification_settings_blp
 
     api.register_blueprint(notification_settings_blp)
+
+    from jae.api.dashboard import blp as dashboard_blp
+
+    api.register_blueprint(dashboard_blp)
