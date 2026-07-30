@@ -223,6 +223,27 @@ def test_dashboard_top_matches_ordering_and_limit(client: FlaskClient, app: Any)
     assert top[0]["apply_url"] == "https://example.com/apply"
 
 
+def test_dashboard_excludes_delisted_jobs(client: FlaskClient, app: Any) -> None:
+    # A delisted (is_active=False) new job must not be counted or surfaced, matching the Inbox
+    # (/api/jobs excludes is_active=False by default). Give it a top score so a missing filter
+    # would visibly break both new_jobs and top_matches.
+    ctx = _seed_full_scenario(client, app)
+    _make_job(
+        app,
+        ctx["uid"],
+        "jdelisted",
+        company="Delisted Co",
+        title="Delisted",
+        ai_score=100,
+        deterministic_score=100,
+        is_active=False,
+    )
+    body = client.get("/api/dashboard", headers=ctx["headers"]).get_json()
+    assert body["counts"]["new_jobs"] == 8  # delisted new job excluded
+    assert all(m["company"] != "Delisted Co" for m in body["top_matches"])
+    assert body["top_matches"][0]["company"] == "J1"  # score-100 delisted did not jump to #1
+
+
 def test_dashboard_followups_due_only_due_ordered_limited(client: FlaskClient, app: Any) -> None:
     ctx = _seed_full_scenario(client, app)
     body = client.get("/api/dashboard", headers=ctx["headers"]).get_json()

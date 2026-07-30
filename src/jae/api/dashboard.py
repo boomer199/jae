@@ -54,7 +54,7 @@ def _pipeline_stats(user_id: int) -> list[dict[str, Any]]:
 def _top_matches(user_id: int) -> list[dict[str, Any]]:
     jobs = (
         db.session.query(Job)
-        .filter(Job.user_id == user_id, Job.review_status == "new")
+        .filter(Job.user_id == user_id, Job.review_status == "new", Job.is_active.is_(True))
         .order_by(
             Job.ai_score.is_(None),
             Job.ai_score.desc(),
@@ -103,7 +103,11 @@ class Dashboard(MethodView):
     def get(self) -> dict[str, Any]:
         uid = current_user_id()
         due_rows = _due_follow_up_rows(uid)
-        new_jobs = db.session.query(Job).filter_by(user_id=uid, review_status="new").count()
+        new_jobs = (
+            db.session.query(Job)
+            .filter_by(user_id=uid, review_status="new", is_active=True)
+            .count()
+        )
         active_applications = (
             db.session.query(Application)
             .join(Stage, Application.stage_id == Stage.id)
