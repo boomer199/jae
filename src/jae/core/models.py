@@ -176,7 +176,28 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     owning source stops returning it, without ever touching tracked/rejected rows."""
 
     __tablename__ = "job"
-    __table_args__ = (UniqueConstraint("user_id", "dedup_hash"),)
+    # Composite indexes for the inbox/dashboard hot path: equality-filter (user_id, review_status,
+    # is_active) then order by recency or a score. Turns the full 103MB heap seq-scan (count +
+    # sort over ~72k rows) into an index scan — critical on the 1GB RDS. Plain columns suffice:
+    # Postgres scans backward for the DESC orders and reads the sort key straight from the index.
+    __table_args__ = (
+        UniqueConstraint("user_id", "dedup_hash"),
+        Index(
+            "ix_job_user_status_active_recent",
+            "user_id",
+            "review_status",
+            "is_active",
+            "discovered_at",
+        ),
+        Index("ix_job_user_status_active_ai", "user_id", "review_status", "is_active", "ai_score"),
+        Index(
+            "ix_job_user_status_active_det",
+            "user_id",
+            "review_status",
+            "is_active",
+            "deterministic_score",
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
     dedup_hash: Mapped[str] = mapped_column(String(64), index=True)
