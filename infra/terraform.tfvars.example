@@ -1,0 +1,30 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored (see .gitignore) —
+# github_token especially must never be committed.
+
+# Required.
+domain = "jae.example.com"
+
+# Defaults shown; uncomment/edit to override.
+
+# region            = "us-east-1"
+# instance_type     = "t4g.small"   # ARM64 (Graviton) -- must stay ARM64 to match the Ubuntu
+#                                    # arm64 AMI this stack pins.
+# db_instance_class = "db.t4g.micro"
+
+# Route 53 hosted zone id for `domain`. Leave "" (default) to skip managing DNS in Terraform --
+# point `domain` at the `public_ip` output via your registrar/DNS provider instead.
+# route53_zone_id = ""
+
+# CIDR allowed to reach port 22 (e.g. "203.0.113.4/32"). Leave "" (default) for no SSH port at
+# all -- access is via SSM Session Manager (`terraform output ssm_connect`).
+# allow_ssh_cidr = ""
+
+# HTTPS URL of the JAE repo, cloned into /opt/jae by user_data when github_token is set.
+# github_repo = "https://github.com/boomer199/jae.git"
+
+# Optional: a GitHub token (fine-grained PAT, "Contents: Read-only" on this repo is enough) that
+# lets user_data auto-clone the private repo and run deploy/bootstrap.sh on first boot, fully
+# automating the deploy. Leave "" (default) to skip this -- the box comes up with base packages
+# installed and stops there; deploy/README.md covers connecting via SSM, cloning by hand, and
+# running bootstrap.sh yourself.
+# github_token = ""

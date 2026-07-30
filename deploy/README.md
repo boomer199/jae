@@ -9,9 +9,23 @@ pieces were built.
 
 - Repo on the box: `/opt/jae`. Runtime user: `jae`. Secrets file: `/etc/jae/jae.env` (mode 600,
   owned by `jae:jae`), loaded by `jae-web.service`, `jae-scheduler.service`, and Caddy.
-- SSM SecureString params: `/jae/ENCRYPTION_KEY`, `/jae/JWT_SECRET`, `/jae/SECRET_KEY`,
-  `/jae/DATABASE_URL`. (`/jae/JWT_SECRET` maps to the app's `JWT_SECRET_KEY` env var —
-  `fetch-secrets.sh` handles that rename.)
+- SSM params `fetch-secrets.sh` reads: SecureStrings `/jae/ENCRYPTION_KEY`, `/jae/JWT_SECRET`,
+  `/jae/SECRET_KEY`, `/jae/DATABASE_URL`. (`/jae/JWT_SECRET` maps to the app's `JWT_SECRET_KEY`
+  env var — `fetch-secrets.sh` handles that rename.) The **domain** is not read from SSM —
+  `fetch-secrets.sh` takes it as a CLI arg / the `JAE_DOMAIN` env var, which `bootstrap.sh` and
+  Terraform's `user_data` pass through directly.
+- **Terraform (`infra/`) only manages `/jae/DATABASE_URL`** (composed from the real RDS endpoint
+  + a generated password) **and `/jae/DOMAIN`** (informational only — not read by any script).
+  It does **not** create `/jae/ENCRYPTION_KEY`, `/jae/JWT_SECRET`, or `/jae/SECRET_KEY` — no
+  placeholders, nothing. Those three must exist in SSM **before bootstrap.sh runs**, because
+  bootstrap.sh calls `fetch-secrets.sh`, which fails on a missing parameter. So step 2 below
+  (creating them) comes **before** step 3 (running bootstrap), not after.
+- By default (`github_token` unset in `infra/terraform.tfvars`), `user_data` stops after
+  installing base packages — it does **not** auto-clone or auto-bootstrap. You do that by hand
+  in step 3. If `terraform.tfvars` sets `github_token`, `user_data` clones the repo and runs
+  `bootstrap.sh` automatically on first boot instead — make sure the three secrets (step 2) exist
+  in SSM *before* `terraform apply` in that case, or the automatic bootstrap will fail the same
+  way.
 - No SSH port open — access is via SSM Session Manager.
 
 ## 1. Provision the infra
@@ -21,24 +35,17 @@ pieces were built.
     terraform apply
 
 This stands up EC2 (Ubuntu 24.04 ARM, `t4g.small`) + EIP + RDS Postgres + security groups + the
-IAM instance role + the four SSM SecureString params (the three app secrets start as
-Terraform-generated **placeholders** — real values come from step 3) + (optionally) a Route 53
-A record. `user_data` clones the repo to `/opt/jae` and runs `deploy/bootstrap.sh`, which
-installs everything, fetches secrets (the placeholders, for now), builds the app, runs
-`flask db upgrade` against the real RDS instance, and starts `jae-web` / `jae-scheduler` / `caddy`.
+IAM instance role + the `/jae/DATABASE_URL` and `/jae/DOMAIN` SSM params + (optionally) a
+Route 53 A record. `user_data` installs base packages (git, uv, Node 24, Caddy, the AWS CLI),
+creates the `jae` user and `/opt/jae`, and then — with the default `github_token = ""` — stops.
+The box is up but not yet running JAE.
 
 Note the outputs: the instance id, the Elastic IP, the RDS endpoint, and the SSM connect command.
 
-## 2. Connect to the box
+## 2. Generate the real app secrets and push them to SSM
 
-    aws ssm start-session --target <instance-id>
-
-(No SSH key, no open port 22 — IAM/SSM handles auth.)
-
-## 3. Generate the real app secrets and push them to SSM
-
-Placeholders were fine to get the box booted; now replace them with real values. Run these
-**locally** (they need your AWS credentials, not the box's):
+Do this **before** bootstrapping the box, since `bootstrap.sh` needs all four SSM params to
+exist. Run these **locally** (they need your AWS credentials, not the box's):
 
     ENCRYPTION_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
     JWT_SECRET=$(openssl rand -hex 32)
@@ -52,20 +59,28 @@ Placeholders were fine to get the box booted; now replace them with real values.
 a generated password. No need to touch it.)
 
 **Save `$ENCRYPTION_KEY` somewhere safe** — it's the prod key everything gets re-encrypted under
-in step 6, and losing it after data is migrated means losing access to the three encrypted
+in step 5, and losing it after data is migrated means losing access to the three encrypted
 secrets (Anthropic key, IMAP password, Slack webhook).
 
-## 4. Re-fetch secrets on the box and restart
+## 3. Connect to the box, clone the repo, and bootstrap
 
-Back in the SSM session from step 2:
+    aws ssm start-session --target <instance-id>
 
-    sudo /opt/jae/deploy/fetch-secrets.sh "$JAE_DOMAIN"   # or whatever domain you used
-    sudo systemctl restart jae-web jae-scheduler
+(No SSH key, no open port 22 — IAM/SSM handles auth.) Then, in the SSM session, as root:
 
-(`flask db upgrade` already ran during bootstrap — schema changes aren't affected by rotating
-these three secrets, so it doesn't need to run again here.)
+    git clone --branch main https://github.com/boomer199/jae.git /opt/jae
+    chown -R jae:jae /opt/jae
+    JAE_DOMAIN=<your-domain> /opt/jae/deploy/bootstrap.sh
 
-## 5. Upload the dev SQLite DB
+(Private repo: use an authenticated URL, e.g. `https://x-access-token:<token>@github.com/...`.)
+`bootstrap.sh` fetches the four secrets into `/etc/jae/jae.env`, runs `uv sync` + `pnpm install`
++ `make build`, runs `flask db upgrade` against the real RDS instance, and installs + starts
+`jae-web` / `jae-scheduler` / `caddy`.
+
+If `infra/terraform.tfvars` set `github_token`, `user_data` already did this automatically during
+`terraform apply` (step 1) — skip straight to step 4.
+
+## 4. Upload the dev SQLite DB
 
 No SSH port is open, so `scp` needs to tunnel through SSM. Add to `~/.ssh/config` locally:
 
@@ -78,9 +93,9 @@ Then, from the repo root on your laptop:
 
     scp instance/jae.sqlite3 jae-box:/tmp/jae.sqlite3
 
-## 6. Run the data migration
+## 5. Run the data migration
 
-Back in the SSM session (step 2), as the `jae` user, with the prod env loaded:
+Back in the SSM session (step 3), as the `jae` user, with the prod env loaded:
 
     sudo -u jae bash -c '
       set -a; source /etc/jae/jae.env; set +a
@@ -93,11 +108,11 @@ Back in the SSM session (step 2), as the `jae` user, with the prod env loaded:
 into `config.py` (`_DEV_ONLY_ENCRYPTION_KEY`) — the key your local `instance/jae.sqlite3` data
 is actually encrypted under, unless you overrode `ENCRYPTION_KEY` locally. This copies every
 table (FK order, batched, primary keys preserved), re-encrypts the three Fernet secret columns
-from that dev key to the box's real `ENCRYPTION_KEY` (from step 3), and resets every Postgres
+from that dev key to the box's real `ENCRYPTION_KEY` (from step 2), and resets every Postgres
 sequence past `max(id)`. It's one-shot — rerunning against a non-empty DB needs `--force` and
 isn't the intended path. Clean up the upload afterwards: `rm /tmp/jae.sqlite3`.
 
-## 7. Verify
+## 6. Verify
 
     curl https://<domain>/api/health
     # -> {"version": "...", "db_ok": true, "migration_head": "<a real revision id>"}

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# EC2 boot script (Terraform user_data) for the JAE box. Installs base packages, creates the
+# `jae` system user + /opt/jae, and — if a github_token was supplied — clones github_repo into
+# /opt/jae and runs deploy/bootstrap.sh (which does the rest: fetch secrets, build, `flask db
+# upgrade`, install + start the three systemd units). With no token, stops after base setup and
+# leaves the clone + bootstrap to the operator (see deploy/README.md). Idempotent-ish: safe to
+# re-run by hand over SSM. Logs to /var/log/jae-userdata.log.
+set -euo pipefail
+exec > >(tee -a /var/log/jae-userdata.log) 2>&1
+
+echo "[user_data] starting $(date -u +%FT%TZ)"
+
+JAE_HOME=/opt/jae
+JAE_USER=jae
+JAE_DOMAIN="${domain}"
+GITHUB_REPO="${github_repo}"
+GITHUB_TOKEN="${github_token}"
+
+# --- base packages -------------------------------------------------------------------------
+apt-get update
+apt-get install -y curl unzip ca-certificates gnupg git
+
+# uv
+if ! command -v uv &>/dev/null; then
+  echo "[user_data] installing uv"
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
+fi
+
+# Node 24 + corepack (pnpm is pinned by client/package.json's packageManager field)
+if ! command -v node &>/dev/null || [[ "$(node -v)" != v24.* ]]; then
+  echo "[user_data] installing Node 24"
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+  apt-get install -y nodejs
+fi
+corepack enable
+
+# Caddy
+if ! command -v caddy &>/dev/null; then
+  echo "[user_data] installing Caddy"
+  apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+    | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+    | tee /etc/apt/sources.list.d/caddy-stable.list
+  apt-get update
+  apt-get install -y caddy
+fi
+
+# AWS CLI v2 (Ubuntu 24.04 arm64 -> aarch64 build); the instance role supplies credentials, so
+# fetch-secrets.sh needs no `aws configure`.
+if ! command -v aws &>/dev/null; then
+  echo "[user_data] installing AWS CLI v2"
+  tmp=$(mktemp -d)
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o "$tmp/awscliv2.zip"
+  unzip -q "$tmp/awscliv2.zip" -d "$tmp"
+  "$tmp/aws/install"
+  rm -rf "$tmp"
+fi
+
+# --- jae system user + /opt/jae ---------------------------------------------------------------
+if ! id -u "$JAE_USER" &>/dev/null; then
+  echo "[user_data] creating system user $JAE_USER"
+  useradd --system --home-dir "$JAE_HOME" --no-create-home --shell /usr/sbin/nologin "$JAE_USER"
+fi
+mkdir -p "$JAE_HOME"
+chown "$JAE_USER:$JAE_USER" "$JAE_HOME"
+
+echo "[user_data] base setup complete $(date -u +%FT%TZ)"
+
+# --- optional auto-clone + bootstrap -----------------------------------------------------------
+if [[ -n "$GITHUB_TOKEN" ]]; then
+  echo "[user_data] github_token set -- cloning $GITHUB_REPO and running bootstrap.sh"
+
+  if [[ ! -d "$JAE_HOME/.git" ]]; then
+    authed_url="https://x-access-token:$${GITHUB_TOKEN}@$${GITHUB_REPO#https://}"
+    git clone --branch main "$authed_url" "$JAE_HOME"
+    chown -R "$JAE_USER:$JAE_USER" "$JAE_HOME"
+  fi
+
+  # bootstrap.sh needs root (apt-get, useradd, systemctl, installing units) -- it drops to
+  # $JAE_USER itself via `sudo -u` for the app-level steps (uv sync, ng build, db upgrade).
+  export JAE_REPO_URL="$GITHUB_REPO"
+  export JAE_BRANCH="main"
+  export JAE_DOMAIN="$JAE_DOMAIN"
+  bash "$JAE_HOME/deploy/bootstrap.sh"
+
+  echo "[user_data] bootstrap.sh complete $(date -u +%FT%TZ)"
+else
+  echo "[user_data] no github_token -- stopping after base setup."
+  echo "[user_data] connect via SSM, clone the repo into $JAE_HOME, and run deploy/bootstrap.sh by hand (see deploy/README.md)."
+fi
+
+echo "[user_data] done $(date -u +%FT%TZ)"
