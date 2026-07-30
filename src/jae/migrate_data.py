@@ -61,20 +61,30 @@ def migrate_sqlite(
             for table in db.metadata.sorted_tables:
                 if table.name == "alembic_version":
                     continue
-                rows: list[dict[str, Any]] = [
-                    dict(row) for row in source_conn.execute(select(table)).mappings()
-                ]
-                for row in rows:
+                # Stream the source table with a buffered/server-side cursor (yield_per) instead
+                # of materializing every row up front -- for ~83k `job` rows with Text/JSON
+                # columns, loading the whole table would blow past the box's 2GB. Peak memory is
+                # one batch, not the whole table; each batch is re-encrypted and inserted as it
+                # fills.
+                result = source_conn.execute(select(table).execution_options(yield_per=batch_size))
+                count = 0
+                chunk: list[dict[str, Any]] = []
+                for row in result.mappings():
+                    record = dict(row)
                     for col_table, col_name in _ENCRYPTED_COLUMNS:
-                        if table.name == col_table and row.get(col_name):
-                            row[col_name] = reencrypt_secret(
-                                row[col_name], source_encryption_key, dest_key
+                        if table.name == col_table and record.get(col_name):
+                            record[col_name] = reencrypt_secret(
+                                record[col_name], source_encryption_key, dest_key
                             )
-                for start in range(0, len(rows), batch_size):
-                    chunk = rows[start : start + batch_size]
-                    if chunk:
+                    chunk.append(record)
+                    if len(chunk) >= batch_size:
                         dest_conn.execute(table.insert(), chunk)
-                counts[table.name] = len(rows)
+                        count += len(chunk)
+                        chunk = []
+                if chunk:
+                    dest_conn.execute(table.insert(), chunk)
+                    count += len(chunk)
+                counts[table.name] = count
 
             # Postgres AUTOINCREMENT is a sequence that only advances on INSERT ... DEFAULT --
             # the batched inserts above set `id` explicitly, so it never moved. Reset it to

@@ -1,10 +1,6 @@
 # IAM instance role for the JAE box: read access to /jae/* SSM params (+ decrypt via the
 # account's default SSM KMS key) and AmazonSSMManagedInstanceCore for keyless Session Manager
 # access (no open SSH port needed).
-data "aws_kms_alias" "ssm" {
-  name = "alias/aws/ssm"
-}
-
 data "aws_iam_policy_document" "jae_ec2_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -31,10 +27,20 @@ data "aws_iam_policy_document" "jae_ssm_read" {
     resources = ["arn:aws:ssm:*:*:parameter/jae/*"]
   }
 
+  # `data.aws_kms_alias.ssm` (alias/aws/ssm) would resolve at plan time and fail `apply` on a
+  # pristine account/region where the AWS-managed SSM key hasn't been lazily created yet. Grant
+  # decrypt on any key, gated to only the calls SSM itself makes on this role's behalf -- the
+  # standard no-plan-time-key-ARN pattern, still least-privilege via ViaService.
   statement {
     sid       = "DecryptSsmSecureStrings"
     actions   = ["kms:Decrypt"]
-    resources = [data.aws_kms_alias.ssm.target_key_arn]
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.region}.amazonaws.com"]
+    }
   }
 }
 

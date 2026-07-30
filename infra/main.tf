@@ -114,6 +114,12 @@ resource "aws_instance" "jae" {
   # user_data changes (e.g. a new github_token) don't force a rebuild by default; that's
   # intentional — re-running it by hand over SSM is cheaper than replacing the box.
 
+  # The auto-bootstrap path (github_token set) runs bootstrap.sh -> fetch-secrets.sh, which
+  # requires /jae/DATABASE_URL (and thus RDS) to already exist. Without this, the instance can
+  # boot and run user_data before the param is created, and bootstrap fails. No cycle: neither
+  # aws_ssm_parameter.database_url nor aws_db_instance.jae reference aws_instance.jae.
+  depends_on = [aws_ssm_parameter.database_url]
+
   tags = { Name = "jae" }
 }
 
