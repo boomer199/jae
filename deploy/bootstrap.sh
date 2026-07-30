@@ -14,7 +14,7 @@ log() { echo "[bootstrap] $*"; }
 
 # --- prerequisites -------------------------------------------------------------------------
 apt-get update
-apt-get install -y curl unzip ca-certificates gnupg git
+apt-get install -y curl unzip ca-certificates gnupg git make
 
 # --- jae system user (home=/opt/jae so uv/pnpm/corepack caches land somewhere writable) ----
 if ! id -u "$JAE_USER" &>/dev/null; then
