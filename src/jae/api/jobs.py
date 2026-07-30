@@ -9,7 +9,8 @@ from typing import Any, Protocol
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
-from sqlalchemy import or_
+from sqlalchemy import nulls_last, or_
+from sqlalchemy.orm import load_only
 
 from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuerySchema
 from jae.core.models import Job
@@ -45,7 +46,26 @@ class Jobs(MethodView):
         posted_after = query_args["posted_after"]
         review_status = query_args["review_status"]
         include_inactive = query_args["include_inactive"]
-        query = db.session.query(Job).filter_by(user_id=current_user_id())
+        # Load only the columns the list response uses — never the fat description/JSON blobs
+        # (descriptions total ~108MB); pulling them per page thrashes the RDS cache.
+        query = (
+            db.session.query(Job)
+            .filter_by(user_id=current_user_id())
+            .options(
+                load_only(
+                    Job.id,
+                    Job.company,
+                    Job.title,
+                    Job.location,
+                    Job.source_key,
+                    Job.date_posted,
+                    Job.review_status,
+                    Job.apply_url,
+                    Job.deterministic_score,
+                    Job.ai_score,
+                )
+            )
+        )
         if not include_inactive:
             query = query.filter(Job.is_active.is_(True))
         if q:
@@ -56,14 +76,11 @@ class Jobs(MethodView):
             query = query.filter(Job.review_status == review_status)
         if sort == "deterministic_score":
             query = query.order_by(
-                Job.deterministic_score.is_(None),
-                Job.deterministic_score.desc(),
+                nulls_last(Job.deterministic_score.desc()),
                 Job.discovered_at.desc(),
             )
         elif sort == "ai_score":
-            query = query.order_by(
-                Job.ai_score.is_(None), Job.ai_score.desc(), Job.discovered_at.desc()
-            )
+            query = query.order_by(nulls_last(Job.ai_score.desc()), Job.discovered_at.desc())
         else:
             query = query.order_by(Job.discovered_at.desc())
         total = query.count()

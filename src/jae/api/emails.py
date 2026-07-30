@@ -36,6 +36,16 @@ def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
     return row
 
 
+def unread_email_count(user_id: int) -> int:
+    """Count of emails still needing the user's action -- status new or classified.
+    Shared by GET /api/emails/unread-count and GET /api/dashboard so the two never drift."""
+    return (
+        db.session.query(EmailMessage)
+        .filter(EmailMessage.user_id == user_id, EmailMessage.status.in_(("new", "classified")))
+        .count()
+    )
+
+
 def _matched_application_summary(email: EmailMessage) -> dict[str, str] | None:
     if email.matched_application_id is None:
         return None
@@ -131,15 +141,7 @@ class EmailsUnreadCount(MethodView):
     @blp.response(200, EmailUnreadCountSchema)
     @jwt_required()
     def get(self) -> dict[str, Any]:
-        count = (
-            db.session.query(EmailMessage)
-            .filter(
-                EmailMessage.user_id == current_user_id(),
-                EmailMessage.status.in_(("new", "classified")),
-            )
-            .count()
-        )
-        return {"count": count}
+        return {"count": unread_email_count(current_user_id())}
 
 
 @blp.route("/<int:email_id>")

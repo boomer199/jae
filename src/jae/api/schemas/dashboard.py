@@ -1,0 +1,66 @@
+"""Marshmallow schemas for GET /api/dashboard: the aggregate morning-briefing payload -- counts,
+pipeline stage stats, top matches, due follow-ups, and the reused spend-status budget summary."""
+
+from marshmallow import Schema, fields
+
+from jae.api.schemas.fields import UTCDateTime
+
+
+class DashboardCountsSchema(Schema):
+    new_jobs = fields.Integer()
+    active_applications = fields.Integer()
+    followups_due = fields.Integer()
+    emails_unread = fields.Integer()
+    favorites = fields.Integer()
+
+
+class PipelineStageStatSchema(Schema):
+    stage_key = fields.String()
+    stage_name = fields.String()
+    group = fields.String()
+    order = fields.Integer()
+    count = fields.Integer()
+
+
+class TopMatchSchema(Schema):
+    job_id = fields.Integer()
+    company = fields.String()
+    title = fields.String()
+    ai_score = fields.Integer(allow_none=True)
+    deterministic_score = fields.Integer(allow_none=True)
+    location = fields.String()
+    apply_url = fields.String(allow_none=True)
+
+
+class FollowUpDueSchema(Schema):
+    followup_id = fields.Integer()
+    application_id = fields.Integer()
+    company = fields.String()
+    title = fields.String()
+    due_at = UTCDateTime()
+    kind = fields.String()
+
+
+class DashboardBudgetSchema(Schema):
+    """Mirrors SpendStatusSchema field-for-field -- both are dumped from the same
+    spend_status_payload() dict, so GET /api/dashboard's budget always equals
+    GET /api/spend/status."""
+
+    month_to_date_usd = fields.Float()
+    budget_usd = fields.Float()
+    remaining_usd = fields.Float()
+    hard_stop = fields.Boolean()
+    alert_threshold_pct = fields.Integer()
+    over_threshold = fields.Boolean()
+    scheduling_enabled = fields.Boolean()
+    last_run_at = UTCDateTime(allow_none=True)
+    last_status = fields.String(allow_none=True)
+
+
+class DashboardSchema(Schema):
+    generated_at = UTCDateTime()
+    counts = fields.Nested(DashboardCountsSchema)
+    pipeline = fields.List(fields.Nested(PipelineStageStatSchema))
+    top_matches = fields.List(fields.Nested(TopMatchSchema))
+    followups_due = fields.List(fields.Nested(FollowUpDueSchema))
+    budget = fields.Nested(DashboardBudgetSchema)

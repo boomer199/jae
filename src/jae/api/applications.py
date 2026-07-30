@@ -1,6 +1,7 @@
 """Applications API blueprint — board list, detail (notes/transitions/full job), stage moves,
 tag add/remove, and notes; all ownership-checked (`_owned_or_404`) like sources.py/jobs.py."""
 
+from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -70,13 +71,21 @@ def _application_tags(application_id: int) -> list[Tag]:
     )
 
 
-def _list_item(application: Application) -> dict[str, Any]:
+def _list_item(
+    application: Application,
+    stage: Stage | None = None,
+    job: Job | None = None,
+    tags: list[Tag] | None = None,
+) -> dict[str, Any]:
+    """Builds one board-row shape. Pass prefetched stage/job/tags (from a batched lookup) to
+    avoid per-row queries on the list endpoint; omit them for the single-row detail path,
+    which falls back to its own lookups."""
     return {
         "id": application.id,
-        "stage": db.session.get(Stage, application.stage_id),
+        "stage": stage if stage is not None else db.session.get(Stage, application.stage_id),
         "days_in_stage": _days_since(application.stage_entered_at),
-        "tags": _application_tags(application.id),
-        "job": db.session.get(Job, application.job_id),
+        "tags": tags if tags is not None else _application_tags(application.id),
+        "job": job if job is not None else db.session.get(Job, application.job_id),
     }
 
 
@@ -111,7 +120,38 @@ class Applications(MethodView):
             .order_by(Application.id)
             .all()
         )
-        return [_list_item(row) for row in rows]
+        if not rows:
+            return []
+
+        stage_ids = {row.stage_id for row in rows}
+        job_ids = {row.job_id for row in rows}
+        application_ids = [row.id for row in rows]
+
+        stages_by_id = {
+            s.id: s for s in db.session.query(Stage).filter(Stage.id.in_(stage_ids)).all()
+        }
+        jobs_by_id = {j.id: j for j in db.session.query(Job).filter(Job.id.in_(job_ids)).all()}
+
+        tags_by_application: dict[int, list[Tag]] = defaultdict(list)
+        tag_rows = (
+            db.session.query(ApplicationTag.application_id, Tag)
+            .join(Tag, ApplicationTag.tag_id == Tag.id)
+            .filter(ApplicationTag.application_id.in_(application_ids))
+            .order_by(Tag.id)
+            .all()
+        )
+        for application_id, tag in tag_rows:
+            tags_by_application[application_id].append(tag)
+
+        return [
+            _list_item(
+                row,
+                stage=stages_by_id.get(row.stage_id),
+                job=jobs_by_id.get(row.job_id),
+                tags=tags_by_application.get(row.id, []),
+            )
+            for row in rows
+        ]
 
 
 @blp.route("/<int:application_id>")

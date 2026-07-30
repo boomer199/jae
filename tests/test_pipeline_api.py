@@ -389,6 +389,91 @@ def test_application_add_note(client: FlaskClient, app: Any) -> None:
     assert resp.get_json()["body"] == "Called recruiter."
 
 
+def _count_queries(app: Any, action: Any) -> int:
+    """Counts SQL statements executed against the app's engine while `action()` runs, to
+    assert the board list stays O(1) in query count regardless of application count."""
+    from sqlalchemy import event
+
+    with app.app_context():
+        from jae.extensions import db
+
+        engine = db.engine
+        count = 0
+
+        def _before_cursor_execute(*_args: Any, **_kwargs: Any) -> None:
+            nonlocal count
+            count += 1
+
+        event.listen(engine, "before_cursor_execute", _before_cursor_execute)
+    try:
+        action()
+    finally:
+        with app.app_context():
+            event.remove(engine, "before_cursor_execute", _before_cursor_execute)
+    return count
+
+
+def test_applications_list_matches_stage_tags_job_across_multiple_applications(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    stages = {s["key"]: s for s in client.get("/api/stages", headers=h).get_json()}
+    tag_remote = client.post("/api/tags", headers=h, json={"name": "remote"}).get_json()["id"]
+    tag_urgent = client.post("/api/tags", headers=h, json={"name": "urgent"}).get_json()["id"]
+
+    job1 = _make_job(app, "a@example.com", "j1")
+    application1 = _track(client, h, job1)
+    client.post(f"/api/applications/{application1}/tags", headers=h, json={"tag_id": tag_remote})
+
+    job2 = _make_job(app, "a@example.com", "j2")
+    application2 = _track(client, h, job2)
+    client.patch(
+        f"/api/applications/{application2}/stage",
+        headers=h,
+        json={"stage_id": stages["phone_screen"]["id"]},
+    )
+    client.post(f"/api/applications/{application2}/tags", headers=h, json={"tag_id": tag_remote})
+    client.post(f"/api/applications/{application2}/tags", headers=h, json={"tag_id": tag_urgent})
+
+    job3 = _make_job(app, "a@example.com", "j3")
+    application3 = _track(client, h, job3)
+
+    items = {item["id"]: item for item in client.get("/api/applications", headers=h).get_json()}
+    assert set(items) == {application1, application2, application3}
+
+    assert items[application1]["stage"]["key"] == "applied"
+    assert [t["name"] for t in items[application1]["tags"]] == ["remote"]
+    assert items[application1]["job"]["company"] == "Acme"
+
+    assert items[application2]["stage"]["key"] == "phone_screen"
+    assert sorted(t["name"] for t in items[application2]["tags"]) == ["remote", "urgent"]
+
+    assert items[application3]["tags"] == []
+    assert items[application3]["job"]["id"] == job3
+
+
+def test_applications_list_query_count_is_bounded(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    tag_id = client.post("/api/tags", headers=h, json={"name": "remote"}).get_json()["id"]
+
+    def _seed(n: int, prefix: str) -> None:
+        for i in range(n):
+            job_id = _make_job(app, "a@example.com", f"{prefix}{i}")
+            application_id = _track(client, h, job_id)
+            client.post(
+                f"/api/applications/{application_id}/tags", headers=h, json={"tag_id": tag_id}
+            )
+
+    _seed(2, "q2-")
+    small_count = _count_queries(app, lambda: client.get("/api/applications", headers=h))
+
+    _seed(5, "q5-")
+    large_count = _count_queries(app, lambda: client.get("/api/applications", headers=h))
+
+    assert small_count == large_count
+    assert small_count > 0
+
+
 def test_application_endpoints_cross_user_404(client: FlaskClient, app: Any) -> None:
     ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")
