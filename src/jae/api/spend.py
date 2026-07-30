@@ -18,6 +18,29 @@ from jae.extensions import db
 blp = Blueprint("Spend", __name__, url_prefix="/api/spend", description="Spend log")
 
 
+def spend_status_payload(user_id: int) -> dict[str, Any]:
+    """The budget/spend-status summary for user_id -- shared by GET /api/spend/status and
+    GET /api/dashboard so the two figures can never drift."""
+    budget_row = budget.get_or_create_budget(user_id)
+    schedule_row = budget.get_or_create_schedule(user_id)
+    month_to_date = budget.month_to_date_spend(user_id)
+    over_threshold = bool(
+        budget_row.monthly_budget_usd > 0
+        and (month_to_date / budget_row.monthly_budget_usd) * 100 >= budget_row.alert_threshold_pct
+    )
+    return {
+        "month_to_date_usd": month_to_date,
+        "budget_usd": budget_row.monthly_budget_usd,
+        "remaining_usd": budget.remaining(user_id),
+        "hard_stop": budget_row.hard_stop,
+        "alert_threshold_pct": budget_row.alert_threshold_pct,
+        "over_threshold": over_threshold,
+        "scheduling_enabled": schedule_row.enabled,
+        "last_run_at": schedule_row.last_run_at,
+        "last_status": schedule_row.last_status,
+    }
+
+
 @blp.route("")
 class Spend(MethodView):
     @blp.doc(operationId="listSpend")
@@ -39,23 +62,4 @@ class SpendStatus(MethodView):
     @blp.response(200, SpendStatusSchema)
     @jwt_required()
     def get(self) -> dict[str, Any]:
-        uid = current_user_id()
-        budget_row = budget.get_or_create_budget(uid)
-        schedule_row = budget.get_or_create_schedule(uid)
-        month_to_date = budget.month_to_date_spend(uid)
-        over_threshold = bool(
-            budget_row.monthly_budget_usd > 0
-            and (month_to_date / budget_row.monthly_budget_usd) * 100
-            >= budget_row.alert_threshold_pct
-        )
-        return {
-            "month_to_date_usd": month_to_date,
-            "budget_usd": budget_row.monthly_budget_usd,
-            "remaining_usd": budget.remaining(uid),
-            "hard_stop": budget_row.hard_stop,
-            "alert_threshold_pct": budget_row.alert_threshold_pct,
-            "over_threshold": over_threshold,
-            "scheduling_enabled": schedule_row.enabled,
-            "last_run_at": schedule_row.last_run_at,
-            "last_status": schedule_row.last_status,
-        }
+        return spend_status_payload(current_user_id())
