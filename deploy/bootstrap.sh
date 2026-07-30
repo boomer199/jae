@@ -103,6 +103,11 @@ EnvironmentFile=/etc/jae/jae.env
 EOF
 
 systemctl daemon-reload
-systemctl enable --now jae-web jae-scheduler caddy
+# `enable --now` starts a stopped unit but will NOT restart one already running (e.g. caddy,
+# which the apt package auto-starts on install) — so a re-run wouldn't pick up a new Caddyfile
+# or the jae.env override that supplies {$JAE_DOMAIN}, leaving caddy on HTTP-only/no-TLS.
+# Enable for boot, then restart all three unconditionally so they run the current code + env.
+systemctl enable jae-web jae-scheduler caddy
+systemctl restart jae-web jae-scheduler caddy
 
 log "bootstrap complete"

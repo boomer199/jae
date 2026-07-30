@@ -32,7 +32,11 @@ resource "aws_db_instance" "jae" {
   multi_az               = false
 
   backup_retention_period = 7
-  skip_final_snapshot     = true # lean: no final snapshot on destroy (§ RDS is not the system of record backup strategy yet)
+  # Real data lives here now: keep a final snapshot on destroy and block accidental deletion.
+  # (deletion_protection=true makes `terraform destroy` error until you flip it back to false.)
+  skip_final_snapshot       = false
+  final_snapshot_identifier = "jae-final-snapshot"
+  deletion_protection       = true
 
   auto_minor_version_upgrade = true
 
