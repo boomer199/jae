@@ -1,7 +1,10 @@
 """Tests for the Phase 7 materials schema — ResumeDocument, CoverLetterTemplate,
-PreparedMaterial: round-trip the docx bytes and the content JSON blob."""
+PreparedMaterial: round-trip the docx bytes and the content JSON blob, plus the unique
+constraint and the user_edited server_default."""
 
+import pytest
 from flask import Flask
+from sqlalchemy.exc import IntegrityError
 
 from jae.core.models import (
     Application,
@@ -88,3 +91,34 @@ def test_prepared_material_roundtrips_content_json_and_docx(app: Flask) -> None:
         assert loaded.user_edited is False
         assert loaded.status == "ok"
         assert loaded.generated_at is not None
+
+
+def test_resume_document_second_upload_for_same_user_raises_integrity_error(app: Flask) -> None:
+    with app.app_context():
+        user, _ = _make_user_application()
+        db.session.add(ResumeDocument(user_id=user.id, filename="r1.docx", docx=b"one"))
+        db.session.commit()
+
+        db.session.add(ResumeDocument(user_id=user.id, filename="r2.docx", docx=b"two"))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+
+
+def test_prepared_material_user_edited_defaults_false_when_omitted(app: Flask) -> None:
+    with app.app_context():
+        user, application = _make_user_application()
+        db.session.add(
+            PreparedMaterial(
+                user_id=user.id,
+                application_id=application.id,
+                kind="qa",
+                content={"text": "What draws you to this role?"},
+                model="claude-sonnet-5",
+                prompt_version="v1",
+                status="ok",
+            )
+        )
+        db.session.commit()
+
+        loaded = db.session.query(PreparedMaterial).filter_by(application_id=application.id).one()
+        assert loaded.user_edited is False

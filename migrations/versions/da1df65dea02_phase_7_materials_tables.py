@@ -53,7 +53,7 @@ def upgrade():
     sa.Column('model', sa.String(length=64), nullable=False),
     sa.Column('prompt_version', sa.String(length=16), nullable=False),
     sa.Column('status', sa.String(length=16), nullable=False),
-    sa.Column('user_edited', sa.Boolean(), server_default=sa.text('false'), nullable=False),
+    sa.Column('user_edited', sa.Boolean(), server_default=sa.false(), nullable=False),
     sa.Column('generated_at', sa.DateTime(), nullable=False),
     sa.ForeignKeyConstraint(['application_id'], ['application.id'], name=op.f('fk_prepared_material_application_id_application')),
     sa.ForeignKeyConstraint(['user_id'], ['user.id'], name=op.f('fk_prepared_material_user_id_user')),
