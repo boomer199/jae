@@ -31,8 +31,9 @@ def load_config() -> dict[str, object]:
         "ENABLE_SCHEDULER": os.environ.get("ENABLE_SCHEDULER", "1") == "1",
         # Caps the whole request body Werkzeug will read before raising 413 -- mainly guards
         # the unauthenticated POST /api/email/inbound (see also EmailInboundSchema's per-field
-        # validate.Length caps, which return a 422 well below this).
-        "MAX_CONTENT_LENGTH": int(os.environ.get("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))),
+        # validate.Length caps, which return a 422 well below this) and Phase 7's résumé/cover
+        # letter DOCX uploads, which need headroom above the email cap.
+        "MAX_CONTENT_LENGTH": int(os.environ.get("MAX_CONTENT_LENGTH", str(10 * 1024 * 1024))),
         # Phase 5d scheduler tick intervals -- the IMAP email-poll tick and the base
         # granularity of the favorites-watch tick (the actual per-user cadence is
         # NotificationSettings.favorites_watch_minutes, checked against this tick).
