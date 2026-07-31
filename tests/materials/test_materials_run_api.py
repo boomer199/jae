@@ -324,6 +324,72 @@ def test_run_cover_letter_kind_does_not_require_base_resume(client: FlaskClient,
         sr.assert_called_once()
 
 
+def test_run_qa_kind_without_question_returns_422(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "noquestion@example.com")
+    uid = _user_id(app, "noquestion@example.com")
+    _add_api_key(client, h)
+    application_id = _add_application(app, uid, "noquestion")
+
+    with patch("jae.api.materials.materials_background.start_run") as sr:
+        resp = client.post(
+            f"/api/applications/{application_id}/materials/run",
+            headers=h,
+            json={"kind": "qa"},
+        )
+        assert resp.status_code == 422
+        sr.assert_not_called()
+
+
+def test_run_qa_kind_blank_question_returns_422(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "blankquestion@example.com")
+    uid = _user_id(app, "blankquestion@example.com")
+    _add_api_key(client, h)
+    application_id = _add_application(app, uid, "blankquestion")
+
+    with patch("jae.api.materials.materials_background.start_run") as sr:
+        resp = client.post(
+            f"/api/applications/{application_id}/materials/run",
+            headers=h,
+            json={"kind": "qa", "question": "   "},
+        )
+        assert resp.status_code == 422
+        sr.assert_not_called()
+
+
+def test_run_qa_kind_overlong_question_returns_422(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "longquestion@example.com")
+    uid = _user_id(app, "longquestion@example.com")
+    _add_api_key(client, h)
+    application_id = _add_application(app, uid, "longquestion")
+
+    with patch("jae.api.materials.materials_background.start_run") as sr:
+        resp = client.post(
+            f"/api/applications/{application_id}/materials/run",
+            headers=h,
+            json={"kind": "qa", "question": "x" * 4001},
+        )
+        assert resp.status_code == 422
+        sr.assert_not_called()
+
+
+def test_run_qa_kind_with_valid_question_returns_202(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "validquestion@example.com")
+    uid = _user_id(app, "validquestion@example.com")
+    _add_api_key(client, h)
+    application_id = _add_application(app, uid, "validquestion")
+
+    with patch(
+        "jae.api.materials.materials_background.start_run", return_value="tok-qa-valid"
+    ) as sr:
+        resp = client.post(
+            f"/api/applications/{application_id}/materials/run",
+            headers=h,
+            json={"kind": "qa", "question": "Why do you want this role?"},
+        )
+        assert resp.status_code == 202
+        sr.assert_called_once()
+
+
 def test_run_returns_409_when_already_running(client: FlaskClient, app: Any) -> None:
     h = _auth(client, "busy@example.com")
     uid = _user_id(app, "busy@example.com")
@@ -541,6 +607,8 @@ def test_run_materials_folds_resume_text_into_profile_and_builds_samples(
         assert material.docx == b"letter-docx"
         assert material.pdf == b"%PDF-letter"
         assert material.content["text"] == "Hello."
+        assert material.content["kept"] == 1
+        assert material.content["dropped"] == 0
 
         logs = db.session.query(SpendLog).filter_by(user_id=uid, source="materials").all()
         assert len(logs) == 1
@@ -594,8 +662,76 @@ def test_run_materials_qa_kind_persists_question_and_text_no_docx_pdf(
         assert material.kind == "qa"
         assert material.question == "Why us?"
         assert material.content["text"] == "Because."
+        assert material.content["kept"] == 1
+        assert material.content["dropped"] == 1
         assert material.docx is None
         assert material.pdf is None
+
+
+def test_run_materials_second_run_same_kind_replaces_not_duplicates(
+    app: Any, monkeypatch: Any
+) -> None:
+    """The spec says re-generate REPLACES the stored material (version history is out of
+    scope) -- a second run of the same kind must leave exactly one PreparedMaterial row, not
+    two, and it must be the newer content."""
+    uid = _make_user(app, "replace@example.com")
+    _settings_with_key(app, uid)
+    application_id = _add_application(app, uid, "replace-app")
+
+    call_n = {"n": 0}
+
+    def fake_generate_grounded(
+        client: Any,
+        *,
+        kind: str,
+        job: Any,
+        profile: dict[str, Any],
+        samples: list[dict[str, str]],
+        question: str | None = None,
+        model: str,
+    ) -> letter.GroundedResult:
+        call_n["n"] += 1
+        return letter.GroundedResult(
+            sentences=[
+                letter.GroundedSentence(
+                    text=f"Draft number {call_n['n']}.", source_title="", score=0.9
+                )
+            ],
+            dropped=0,
+            usage=(10, 5),
+        )
+
+    def fake_render_cover_letter(
+        sentences: list[letter.GroundedSentence],
+        template_docx: bytes | None,
+        profile: dict[str, Any],
+        job: Any,
+    ) -> tuple[bytes, bytes]:
+        return b"letter-docx", b"%PDF-letter"
+
+    monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
+    monkeypatch.setattr(materials_background.letter, "generate_grounded", fake_generate_grounded)
+    monkeypatch.setattr(
+        materials_background.letter, "render_cover_letter", fake_render_cover_letter
+    )
+
+    with app.app_context():
+        from jae.core.models import PreparedMaterial
+        from jae.extensions import db
+
+        materials_background.run_materials(uid, application_id, "cover_letter")
+        second_id = materials_background.run_materials(uid, application_id, "cover_letter")
+
+        # SQLite may or may not reuse the deleted row's id -- the invariant that matters is
+        # "exactly one row, holding the latest content", not id stability.
+        rows = (
+            db.session.query(PreparedMaterial)
+            .filter_by(user_id=uid, application_id=application_id, kind="cover_letter")
+            .all()
+        )
+        assert len(rows) == 1
+        assert rows[0].id == second_id
+        assert rows[0].content["text"] == "Draft number 2."
 
 
 def test_run_materials_unpriced_model_raises_before_any_call(app: Any, monkeypatch: Any) -> None:

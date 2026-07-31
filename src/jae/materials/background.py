@@ -139,6 +139,7 @@ def run_materials(
         status = "ok"
         content = {
             "text": " ".join(s.text for s in grounded.sentences),
+            "kept": len(grounded.sentences),
             "dropped": grounded.dropped,
         }
         usage = grounded.usage
@@ -156,11 +157,19 @@ def run_materials(
         status = "ok"
         content = {
             "text": " ".join(s.text for s in grounded.sentences),
+            "kept": len(grounded.sentences),
             "dropped": grounded.dropped,
         }
         usage = grounded.usage
     else:
         raise ValueError(f"Unknown material kind: {kind!r}")
+
+    # Re-generate replaces the stored material (version history is out of scope) -- drop any
+    # prior PreparedMaterial for this exact (user, application, kind) before inserting the new
+    # one, so a second run of the same kind never leaves more than one row behind.
+    db.session.query(PreparedMaterial).filter_by(
+        user_id=user_id, application_id=application_id, kind=kind
+    ).delete(synchronize_session=False)
 
     material = PreparedMaterial(
         user_id=user_id,

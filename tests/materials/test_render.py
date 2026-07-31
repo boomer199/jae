@@ -3,6 +3,8 @@ against a committed fixture PDF; the real soffice conversion is skipped when Lib
 isn't installed on the machine."""
 
 import subprocess
+import threading
+import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -75,6 +77,41 @@ def _fake_popen_factory(
         )
 
     return _popen
+
+
+def test_docx_to_pdf_caps_concurrent_soffice_processes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """5 renders fired at once must never have more than `_MAX_CONCURRENT_RENDERS` soffice
+    subprocesses live at the same time -- the module-level semaphore serializes the rest."""
+    lock = threading.Lock()
+    counters = {"active": 0, "max_active": 0}
+
+    class _SlowFakePopen(_FakePopen):
+        def communicate(self, timeout: float | None = None) -> tuple[bytes, bytes]:
+            time.sleep(0.05)
+            with lock:
+                counters["active"] -= 1
+            return super().communicate(timeout)
+
+    def _popen(cmd: list[str], **real_kwargs: Any) -> _SlowFakePopen:
+        with lock:
+            counters["active"] += 1
+            counters["max_active"] = max(counters["max_active"], counters["active"])
+        return _SlowFakePopen(cmd)
+
+    monkeypatch.setattr(render.subprocess, "Popen", _popen)
+
+    threads = [
+        threading.Thread(target=lambda: render.docx_to_pdf(_one_page_docx_bytes()))
+        for _ in range(5)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert counters["max_active"] <= render._MAX_CONCURRENT_RENDERS
 
 
 def test_page_count_on_committed_fixture() -> None:

@@ -2,12 +2,18 @@
 uploaded_at; the DOCX bytes themselves are raw multipart/binary, never modeled by marshmallow)
 plus the estimate/run/progress/list schemas for the gated AI generation endpoints (Task 7)."""
 
-from marshmallow import Schema, fields, validate
+from typing import Any
+
+from marshmallow import Schema, ValidationError, fields, validate, validates_schema
 
 from jae.api.schemas.fields import UTCDateTime
 
 KIND_CHOICES = ["tailored_resume", "cover_letter", "qa"]
 FORMAT_CHOICES = ["pdf", "docx"]
+
+# Mirrors materials/letter.py's _QUESTION_EXCERPT_CHARS -- reject an absurdly long question at
+# the API boundary rather than silently truncating it deep in the prompt builder.
+_QUESTION_MAX_CHARS = 4000
 
 
 class ResumeDocumentMetaSchema(Schema):
@@ -31,7 +37,16 @@ class MaterialsEstimateSchema(Schema):
 
 class MaterialsRunRequestSchema(Schema):
     kind = fields.String(required=True, validate=validate.OneOf(KIND_CHOICES))
-    question = fields.String(load_default=None, allow_none=True)
+    question = fields.String(
+        load_default=None, allow_none=True, validate=validate.Length(max=_QUESTION_MAX_CHARS)
+    )
+
+    @validates_schema
+    def _qa_requires_question(self, data: dict[str, Any], **kwargs: Any) -> None:
+        """kind="qa" with a missing/blank question would otherwise fire two paid AI calls to
+        draft and grade an answer to nothing -- reject it before any run starts."""
+        if data.get("kind") == "qa" and not (data.get("question") or "").strip():
+            raise ValidationError("A question is required for kind=qa.", field_name="question")
 
 
 class MaterialsRunTokenSchema(Schema):

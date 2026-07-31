@@ -32,7 +32,14 @@
 }
 
 @if (runError()) {
-  <p class="mt-3 text-xs font-semibold text-danger">{{ runError() }}</p>
+  @if (noBaseResumeError()) {
+    <p class="mt-3 text-xs font-semibold text-danger">
+      Upload a base résumé first —
+      <a routerLink="/settings/materials" class="underline">Settings → Application materials</a>.
+    </p>
+  } @else {
+    <p class="mt-3 text-xs font-semibold text-danger">{{ runError() }}</p>
+  }
 }
 
 <jae-cost-confirm-dialog
@@ -76,15 +83,23 @@
         @if (material.status === 'needs_review') {
           <p class="mt-1 text-xs font-semibold text-warn">Needs review — check length and formatting before sending.</p>
         }
+        @if (sentenceMatchNote(material); as note) {
+          <p class="mt-1 text-xs text-muted">{{ note }}</p>
+        }
         @if (material.kind === 'qa') {
           <p class="mt-2 whitespace-pre-wrap text-sm text-ink">{{ answerText(material) }}</p>
           <button jae-button variant="ghost" class="mt-2" (click)="copyAnswer(material)">
             {{ copiedId() === material.id ? 'Copied' : 'Copy' }}
           </button>
         } @else {
-          <button jae-button variant="ghost" class="mt-2" (click)="downloadPdf(material)">
-            Download PDF
-          </button>
+          <div class="mt-2 flex items-center gap-2">
+            <button jae-button variant="ghost" (click)="downloadPdf(material)">
+              Download PDF
+            </button>
+            <button jae-button variant="ghost" (click)="downloadDocx(material)">
+              Download DOCX
+            </button>
+          </div>
         }
       </jae-card>
     } @empty {

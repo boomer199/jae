@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 from io import BytesIO
 from pathlib import Path
 
@@ -15,6 +16,12 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 _CONVERT_TIMEOUT_SECONDS = 60
+
+# Global cap on concurrent soffice subprocesses -- many simultaneous materials generations
+# (résumé + cover letter runs across users) must never spawn unbounded LibreOffice processes
+# and OOM the 2GB box. Module-level so it's shared across every caller/thread in this process.
+_MAX_CONCURRENT_RENDERS = 2
+_render_semaphore = threading.Semaphore(_MAX_CONCURRENT_RENDERS)
 
 
 class RenderError(Exception):
@@ -35,8 +42,15 @@ def docx_to_pdf(docx_bytes: bytes) -> bytes:
     own process group (start_new_session=True) so a timeout can kill the whole group -- not
     just the direct child -- avoiding orphaned soffice.bin workers. Raises RenderError on a
     non-zero exit, a timeout, a missing/empty output file, or any OSError along the way
-    (missing soffice binary, disk-full temp-file I/O).
+    (missing soffice binary, disk-full temp-file I/O). Blocks on `_render_semaphore` first so
+    at most `_MAX_CONCURRENT_RENDERS` soffice processes ever run at once across this process.
     """
+    with _render_semaphore:
+        return _convert(docx_bytes)
+
+
+def _convert(docx_bytes: bytes) -> bytes:
+    """The actual soffice invocation, run while `docx_to_pdf` holds `_render_semaphore`."""
     with tempfile.TemporaryDirectory(prefix="jae-render-") as tmp_dir:
         tmp_path = Path(tmp_dir)
         docx_path = tmp_path / "input.docx"

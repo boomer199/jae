@@ -280,6 +280,42 @@ def test_tailor_resume_overflow_resolved_by_retry_yields_ok_and_sums_usage(
     assert result.usage == (200, 80)  # summed across both AI calls
 
 
+def test_tailor_resume_caps_bullets_sent_to_model_at_max_bullets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = Document()
+    bullet_count = resume._MAX_BULLETS + 10
+    for i in range(bullet_count):
+        document.add_paragraph(f"Bullet number {i}", style="List Bullet")
+    buf = BytesIO()
+    document.save(buf)
+    base_docx = buf.getvalue()
+
+    # A (unrealistically) cooperative model that tries to rephrase every bullet, including ones
+    # past the cap it was never told about -- defense in depth on top of the prompt-side cap.
+    canned = resume.RephraseOutput(
+        rephrasings=[
+            resume.Rephrasing(index=i, text=f"New bullet {i}") for i in range(bullet_count)
+        ]
+    )
+    client = _stub_client(canned)
+
+    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
+    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
+
+    result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
+
+    _, kwargs = client.messages.stream.call_args
+    system_prompt = kwargs["system"]
+    assert f"[{resume._MAX_BULLETS - 1}]" in system_prompt
+    assert f"[{resume._MAX_BULLETS}]" not in system_prompt
+
+    # Even though the model returned rephrasings for every index, only capped-bullet indices
+    # are ever applied.
+    assert len(result.bullet_map) == resume._MAX_BULLETS
+    assert all(change["index"] < resume._MAX_BULLETS for change in result.bullet_map)
+
+
 def test_tailor_resume_no_bullets_returns_original_without_ai_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

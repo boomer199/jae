@@ -3,6 +3,7 @@
  * history with PDF download/Copy, and an optional deferred `applicationId` resolver for auto-track. */
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { Subscription, switchMap, timer } from 'rxjs';
 import { MaterialsService } from '../../api/services/materials.service';
 import { ApplicationMaterialsService } from '../../api/services/application-materials.service';
@@ -18,8 +19,12 @@ import { CostConfirmDialogComponent } from '../../ui/cost-confirm-dialog/cost-co
 type MaterialKind = MaterialsRunRequest['kind'];
 
 const NO_KEY_MESSAGE = 'Add your Anthropic key in Settings';
+// Must match the literal message the backend's `abort(422, ...)` sends for kind="tailored_resume"
+// with no uploaded ResumeDocument (jae/api/materials.py) -- used to swap in a Settings CTA link.
+const NO_RESUME_MESSAGE = 'Upload a base résumé first.';
 const ESTIMATE_ERROR_MESSAGE = 'Could not load the generation cost estimate.';
 const RUN_ERROR_MESSAGE = 'Could not start generating.';
+const GENERATION_FAILED_MESSAGE = 'Generation failed — please try again.';
 const POLL_ERROR_MESSAGE = 'Lost connection while checking generation progress.';
 const LOAD_ERROR_MESSAGE = 'Could not load materials.';
 const DOWNLOAD_ERROR_MESSAGE = 'Could not download that file.';
@@ -30,7 +35,7 @@ const COPY_RESET_MS = 2000;
 @Component({
   selector: 'jae-materials-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, SkeletonComponent, CostConfirmDialogComponent],
+  imports: [ButtonComponent, CardComponent, SkeletonComponent, CostConfirmDialogComponent, RouterLink],
   templateUrl: './materials-panel.component.html',
 })
 export class MaterialsPanelComponent implements OnDestroy {
@@ -56,6 +61,7 @@ export class MaterialsPanelComponent implements OnDestroy {
   readonly starting = signal(false);
   readonly progress = signal<MaterialsRunProgress | null>(null);
   readonly runError = signal<string | null>(null);
+  readonly noBaseResumeError = computed(() => this.runError() === NO_RESUME_MESSAGE);
   readonly running = computed(() => this.progress()?.status === 'running');
   readonly actionsDisabled = computed(() => this.loadingEstimate() || this.starting() || this.running());
 
@@ -105,6 +111,19 @@ export class MaterialsPanelComponent implements OnDestroy {
   answerText(material: PreparedMaterial): string {
     const content = material.content as { text?: string } | null | undefined;
     return content?.text ?? '';
+  }
+
+  /** "N of M sentences matched your writing" note for cover_letter/qa results -- content.kept
+   * and content.dropped come from letter.py's map-or-cut grounding pass (background.py). Null
+   * when the kind doesn't carry a sentence match (tailored_resume) or the counts are missing. */
+  sentenceMatchNote(material: PreparedMaterial): string | null {
+    if (material.kind !== 'cover_letter' && material.kind !== 'qa') return null;
+    const content = material.content as { kept?: number; dropped?: number } | null | undefined;
+    const kept = content?.kept;
+    const dropped = content?.dropped;
+    if (typeof kept !== 'number' || typeof dropped !== 'number') return null;
+    const total = kept + dropped;
+    return `${kept} of ${total} sentences matched your writing — add more samples for longer letters.`;
   }
 
   toggleQuestionBox(): void {
@@ -162,6 +181,30 @@ export class MaterialsPanelComponent implements OnDestroy {
       },
       error: () => this.runError.set(DOWNLOAD_ERROR_MESSAGE),
     });
+  }
+
+  /** The DOCX is the editable artifact the spec calls out alongside the PDF -- same
+   * blob→object-URL→click→revoke pattern as downloadPdf(), different format param. */
+  downloadDocx(material: PreparedMaterial): void {
+    if (material.id == null) return;
+    this.materialsApi
+      .downloadMaterial$VndOpenxmlformatsOfficedocumentWordprocessingmlDocument({
+        material_id: material.id,
+        format: 'docx',
+      })
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = `${material.kind ?? 'material'}-${material.id}.docx`;
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          URL.revokeObjectURL(url);
+        },
+        error: () => this.runError.set(DOWNLOAD_ERROR_MESSAGE),
+      });
   }
 
   copyAnswer(material: PreparedMaterial): void {
@@ -227,6 +270,8 @@ export class MaterialsPanelComponent implements OnDestroy {
             if (progress.status === 'done') {
               this.question.set('');
               this.showQuestionBox.set(false);
+            } else {
+              this.runError.set(GENERATION_FAILED_MESSAGE);
             }
             this.loadMaterials(applicationId);
           }

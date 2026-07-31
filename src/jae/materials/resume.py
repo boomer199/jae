@@ -21,6 +21,11 @@ _JOB_EXCERPT_CHARS = 1500
 # returning status="needs_review" instead of silently shipping an overflowing résumé.
 _MAX_RETRIES = 2
 
+# At most this many bullets are ever sent to the model -- a pathological many-paragraph DOCX
+# (e.g. a mis-parsed table dump) must not inflate the prompt/cost unbounded. Bullets past the
+# cap are left untouched in the rendered résumé, same as any other non-bulletish paragraph.
+_MAX_BULLETS = 60
+
 
 @dataclass
 class JobInfo:
@@ -192,7 +197,7 @@ def tailor_resume(
     baseline_pages = render.page_count(baseline_pdf)
 
     paragraphs = docx_edit.parse_paragraphs(base_docx)
-    bullets = [p for p in paragraphs if p["is_bulletish"]]
+    bullets = [p for p in paragraphs if p["is_bulletish"]][:_MAX_BULLETS]
     before_text = {b["index"]: b["text"] for b in bullets}
     budgets = {b["index"]: len(b["text"]) for b in bullets}
 

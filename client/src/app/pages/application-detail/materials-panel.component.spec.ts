@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { MaterialsPanelComponent } from './materials-panel.component';
 import { MaterialsService } from '../../api/services/materials.service';
 import { ApplicationMaterialsService } from '../../api/services/application-materials.service';
@@ -13,7 +14,7 @@ import { PreparedMaterial } from '../../api/models/prepared-material';
 
 function setup(applicationId: number | null = 5, materials: PreparedMaterial[] = []) {
   TestBed.configureTestingModule({
-    providers: [provideHttpClient(), provideHttpClientTesting()],
+    providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
   });
   const materialsApi = TestBed.inject(MaterialsService);
   const appMaterialsApi = TestBed.inject(ApplicationMaterialsService);
@@ -22,10 +23,14 @@ function setup(applicationId: number | null = 5, materials: PreparedMaterial[] =
   const runSpy = vi.spyOn(appMaterialsApi, 'runMaterials');
   const progressSpy = vi.spyOn(materialsApi, 'getMaterialsRunProgress');
   const downloadSpy = vi.spyOn(materialsApi, 'downloadMaterial$Pdf');
+  const downloadDocxSpy = vi.spyOn(
+    materialsApi,
+    'downloadMaterial$VndOpenxmlformatsOfficedocumentWordprocessingmlDocument',
+  );
   const fixture = TestBed.createComponent(MaterialsPanelComponent);
   fixture.componentRef.setInput('applicationId', applicationId);
   fixture.detectChanges();
-  return { fixture, listSpy, estimateSpy, runSpy, progressSpy, downloadSpy };
+  return { fixture, listSpy, estimateSpy, runSpy, progressSpy, downloadSpy, downloadDocxSpy };
 }
 
 function buttons(el: HTMLElement): HTMLButtonElement[] {
@@ -77,7 +82,7 @@ describe('MaterialsPanelComponent', () => {
     expect(rows[1].textContent).toContain('Cover letter');
   });
 
-  it('shows a needs_review note and a Download PDF link for a résumé row', async () => {
+  it('shows a needs_review note and Download PDF/DOCX links for a résumé row', async () => {
     const material: PreparedMaterial = {
       id: 3,
       application_id: 5,
@@ -86,8 +91,9 @@ describe('MaterialsPanelComponent', () => {
       status: 'needs_review',
       generated_at: '2026-07-15T00:00:00Z',
     };
-    const { fixture, downloadSpy } = setup(5, [material]);
+    const { fixture, downloadSpy, downloadDocxSpy } = setup(5, [material]);
     downloadSpy.mockReturnValue(of(new Blob(['pdf bytes'], { type: 'application/pdf' })));
+    downloadDocxSpy.mockReturnValue(of(new Blob(['docx bytes'], { type: 'application/vnd.docx' })));
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-url');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
     await fixture.whenStable();
@@ -95,10 +101,45 @@ describe('MaterialsPanelComponent', () => {
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Needs review');
-    const downloadButton = findButton(el, 'Download PDF');
-    downloadButton.dispatchEvent(new Event('click'));
-
+    findButton(el, 'Download PDF').dispatchEvent(new Event('click'));
     expect(downloadSpy).toHaveBeenCalledWith({ material_id: 3, format: 'pdf' });
+
+    findButton(el, 'Download DOCX').dispatchEvent(new Event('click'));
+    expect(downloadDocxSpy).toHaveBeenCalledWith({ material_id: 3, format: 'docx' });
+  });
+
+  it('shows the "N of M sentences matched" note for cover_letter/qa results', async () => {
+    const letterMaterial: PreparedMaterial = {
+      id: 4,
+      application_id: 5,
+      kind: 'cover_letter',
+      content: { text: 'Body text.', kept: 3, dropped: 2 },
+      status: 'ok',
+      generated_at: '2026-07-15T00:00:00Z',
+    };
+    const { fixture } = setup(5, [letterMaterial]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('3 of 5 sentences matched your writing');
+  });
+
+  it('omits the sentence-match note for a tailored_resume result', async () => {
+    const resumeMaterial: PreparedMaterial = {
+      id: 5,
+      application_id: 5,
+      kind: 'tailored_resume',
+      content: { bullet_map: [] },
+      status: 'ok',
+      generated_at: '2026-07-15T00:00:00Z',
+    };
+    const { fixture } = setup(5, [resumeMaterial]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain('sentences matched');
   });
 
   it('Generate résumé requests the estimate, opens cost-confirm, and confirm starts + polls the run', async () => {
@@ -206,6 +247,50 @@ describe('MaterialsPanelComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('surfaces a generic error when the run progress reports status: error', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, estimateSpy, runSpy, progressSpy } = setup();
+      estimateSpy.mockReturnValue(of({ kind: 'cover_letter', model: 'claude-sonnet-5', est_cost_usd: 0.05 }));
+      runSpy.mockReturnValue(of({ token: 'tok-fail' }));
+      progressSpy.mockReturnValue(of({ status: 'error', stage: 'generating', material_id: null }));
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      findButton(el(), 'Generate cover letter').dispatchEvent(new Event('click'));
+      fixture.detectChanges();
+      findButton(el(), 'Confirm').dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(el().textContent).toContain('Generation failed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a Settings → Application materials link when the run 422s with the no-résumé message', async () => {
+    const { fixture, estimateSpy, runSpy } = setup();
+    estimateSpy.mockReturnValue(of({ kind: 'tailored_resume', model: 'claude-sonnet-5', est_cost_usd: 0.08 }));
+    runSpy.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 422, error: { message: 'Upload a base résumé first.' } }),
+      ),
+    );
+    fixture.detectChanges();
+
+    const el = () => fixture.nativeElement as HTMLElement;
+    findButton(el(), 'Generate résumé').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    findButton(el(), 'Confirm').dispatchEvent(new Event('click'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = el().querySelector('a[href="/settings/materials"]');
+    expect(link).toBeTruthy();
+    expect(el().textContent).toContain('Settings → Application materials');
   });
 
   it('shows an error and never calls run when applicationId cannot be resolved', async () => {

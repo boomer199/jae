@@ -91,6 +91,14 @@ def test_build_draft_user_content_qa_kind_includes_question() -> None:
     assert "Why do you want to work here?" in content
 
 
+def test_build_draft_user_content_qa_kind_truncates_long_question() -> None:
+    question = "x" * 6000
+    content = letter.build_draft_user_content("qa", _job(), question)
+    assert "x" * letter._QUESTION_EXCERPT_CHARS in content
+    assert "x" * (letter._QUESTION_EXCERPT_CHARS + 1) not in content
+    assert len(content) < 6000 + 300
+
+
 def test_build_draft_user_content_never_contains_voice_sample_text() -> None:
     content = letter.build_draft_user_content("cover_letter", _job(), None)
     assert "I write cover letters" not in content
