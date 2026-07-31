@@ -1,11 +1,18 @@
 /** Unit tests for JobDetailComponent — verifies the posting, per-dimension breakdown, AI output,
- * the empty states rendered when a job is unscored or deterministically-but-not-AI-scored, and
- * the favorite/star toggle (addFavorite/deleteFavorite via FavoritesStoreService). */
+ * the empty states rendered when a job is unscored or deterministically-but-not-AI-scored, the
+ * favorite/star toggle (addFavorite/deleteFavorite via FavoritesStoreService), and the materials
+ * panel's auto-track-then-generate flow for an untracked job vs. running directly when tracked. */
+import { vi } from 'vitest';
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { JobDetailComponent } from './job-detail.component';
+import { TriageService } from '../../api/services/triage.service';
+import { ApplicationsService } from '../../api/services/applications.service';
+import { MaterialsService } from '../../api/services/materials.service';
+import { ApplicationMaterialsService } from '../../api/services/application-materials.service';
 
 function setup(id: string) {
   TestBed.configureTestingModule({
@@ -16,10 +23,29 @@ function setup(id: string) {
       { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id }) } } },
     ],
   });
+  const triageApi = TestBed.inject(TriageService);
+  const applicationsApi = TestBed.inject(ApplicationsService);
+  const materialsApi = TestBed.inject(MaterialsService);
+  const appMaterialsApi = TestBed.inject(ApplicationMaterialsService);
+  const trackJobSpy = vi.spyOn(triageApi, 'trackJob');
+  const listApplicationsSpy = vi.spyOn(applicationsApi, 'listApplications').mockReturnValue(of([]));
+  const listMaterialsSpy = vi.spyOn(appMaterialsApi, 'listApplicationMaterials').mockReturnValue(of([]));
+  const estimateSpy = vi.spyOn(materialsApi, 'getMaterialsEstimate');
+  const runMaterialsSpy = vi.spyOn(appMaterialsApi, 'runMaterials');
+  const progressSpy = vi.spyOn(materialsApi, 'getMaterialsRunProgress');
   const fixture = TestBed.createComponent(JobDetailComponent);
   const http = TestBed.inject(HttpTestingController);
   fixture.detectChanges();
-  return { fixture, http };
+  return {
+    fixture,
+    http,
+    trackJobSpy,
+    listApplicationsSpy,
+    listMaterialsSpy,
+    estimateSpy,
+    runMaterialsSpy,
+    progressSpy,
+  };
 }
 
 function flushFavorites(http: HttpTestingController, favorites: unknown[] = []) {
@@ -152,5 +178,95 @@ describe('JobDetailComponent', () => {
     fixture.detectChanges();
 
     expect(findStar(el).getAttribute('aria-label')).toBe('Favorite NVIDIA');
+  });
+
+  it('on an untracked job, Generate calls trackJob then runs materials with the returned application id', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http, trackJobSpy, listApplicationsSpy, estimateSpy, runMaterialsSpy, progressSpy } =
+        setup('42');
+      http.expectOne((r) => r.url.endsWith('/api/jobs/42')).flush({
+        id: 42,
+        company: 'NVIDIA',
+        title: 'SWE Intern — Systems',
+        location: 'Santa Clara, CA',
+        source_key: 'workday',
+        description: 'Build low-level systems software.',
+        review_status: 'new',
+      });
+      flushFavorites(http, []);
+      trackJobSpy.mockReturnValue(of({ id: 900, job_id: 42, stage_id: 1 }));
+      estimateSpy.mockReturnValue(of({ kind: 'tailored_resume', model: 'claude-sonnet-5', est_cost_usd: 0.08 }));
+      runMaterialsSpy.mockReturnValue(of({ token: 'tok1' }));
+      progressSpy.mockReturnValue(of({ status: 'done', stage: 'done', material_id: 5 }));
+      fixture.detectChanges();
+
+      // Not already tracked: no eager applications lookup.
+      expect(listApplicationsSpy).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.textContent).not.toContain('Tracked ✓');
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const genButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Generate résumé');
+      genButton?.dispatchEvent(new Event('click'));
+      fixture.detectChanges();
+
+      const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+      confirmButton?.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(trackJobSpy).toHaveBeenCalledWith({ job_id: 42 });
+      expect(runMaterialsSpy).toHaveBeenCalledWith({ application_id: 900, body: { kind: 'tailored_resume' } });
+      expect(el().textContent).toContain('Tracked ✓');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('on an already-tracked job, Generate runs directly without calling trackJob', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http, trackJobSpy, listApplicationsSpy, estimateSpy, runMaterialsSpy, progressSpy } =
+        setup('42');
+      // Configure the applications lookup BEFORE flushing the job GET: the job's next handler
+      // synchronously fires this lookup (review_status: 'tracked'), so the mock must be in place first.
+      listApplicationsSpy.mockReturnValue(
+        of([{ id: 900, job: { id: 42, company: 'NVIDIA', title: 'SWE Intern — Systems' }, stage: { id: 1, display_name: 'Applied' } }]),
+      );
+      http.expectOne((r) => r.url.endsWith('/api/jobs/42')).flush({
+        id: 42,
+        company: 'NVIDIA',
+        title: 'SWE Intern — Systems',
+        location: 'Santa Clara, CA',
+        source_key: 'workday',
+        description: 'Build low-level systems software.',
+        review_status: 'tracked',
+      });
+      flushFavorites(http, []);
+      estimateSpy.mockReturnValue(of({ kind: 'tailored_resume', model: 'claude-sonnet-5', est_cost_usd: 0.08 }));
+      runMaterialsSpy.mockReturnValue(of({ token: 'tok1' }));
+      progressSpy.mockReturnValue(of({ status: 'done', stage: 'done', material_id: 5 }));
+      fixture.detectChanges();
+
+      expect(listApplicationsSpy).toHaveBeenCalled();
+      expect(fixture.nativeElement.textContent).not.toContain('Tracked ✓');
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const genButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Generate résumé');
+      genButton?.dispatchEvent(new Event('click'));
+      fixture.detectChanges();
+
+      const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+      confirmButton?.dispatchEvent(new Event('click'));
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      expect(trackJobSpy).not.toHaveBeenCalled();
+      expect(runMaterialsSpy).toHaveBeenCalledWith({ application_id: 900, body: { kind: 'tailored_resume' } });
+      // This page never auto-tracked it -- it was already tracked -- so no "Tracked ✓" note.
+      expect(el().textContent).not.toContain('Tracked ✓');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
