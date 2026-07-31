@@ -21,6 +21,7 @@ import { TextAreaComponent } from '../../ui/text-area/text-area.component';
 import { TextFieldComponent } from '../../ui/text-field/text-field.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+import { MaterialsPanelComponent } from './materials-panel.component';
 
 type Kind = Exclude<FollowUpCreate['kind'], undefined>;
 
@@ -38,6 +39,7 @@ const KIND_OPTIONS: Kind[] = ['nudge', 'thank_you', 'check_in', 'custom'];
     TextFieldComponent,
     SkeletonComponent,
     EmptyStateComponent,
+    MaterialsPanelComponent,
   ],
   templateUrl: './application-detail.component.html',
 })

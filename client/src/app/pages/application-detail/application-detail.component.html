@@ -53,6 +53,13 @@
   </section>
 
   <section class="mt-8">
+    <h2 class="font-serif text-lg font-semibold text-ink">Materials</h2>
+    <div class="mt-3">
+      <jae-materials-panel [applicationId]="app.id ?? null" />
+    </div>
+  </section>
+
+  <section class="mt-8">
     <h2 class="font-serif text-lg font-semibold text-ink">Tags</h2>
     <div class="mt-3 flex flex-wrap gap-2" aria-label="Current tags">
       @for (tag of app.tags ?? []; track tag.id) {
