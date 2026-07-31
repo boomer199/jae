@@ -45,7 +45,7 @@
     <div class="flex flex-col gap-4 lg:col-span-7">
       <jae-card class="block">
         <div class="border-b border-line px-4 py-3">
-          <h2 class="font-serif text-lg font-semibold text-ink">Top matches to review</h2>
+          <h2 class="font-serif text-lg font-semibold text-ink">New matches today</h2>
         </div>
         @if (topMatches().length) {
           <ul>
@@ -63,7 +63,7 @@
           </ul>
         } @else {
           <div class="p-4">
-            <jae-empty-state title="Nothing new to review" message="Discovery will surface fresh matches on its next run." />
+            <jae-empty-state title="Nothing new today" message="Discovery will surface fresh matches through the day." />
           </div>
         }
       </jae-card>

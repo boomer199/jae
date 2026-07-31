@@ -170,7 +170,7 @@ describe('DashboardComponent', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Nothing new to review');
+    expect(el.textContent).toContain('Nothing new today');
     expect(el.textContent).toContain("You're caught up");
     expect(el.textContent).toContain('No applications yet');
   });

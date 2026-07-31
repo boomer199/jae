@@ -2,8 +2,9 @@
 GET /api/dashboard: counts, per-stage pipeline stats, top matches, due follow-ups, and the
 reused spend-status budget summary. Every sub-aggregate is one bounded, user-scoped query."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
@@ -13,7 +14,7 @@ from sqlalchemy import func
 from jae.api.emails import unread_email_count
 from jae.api.schemas.dashboard import DashboardSchema
 from jae.api.spend import spend_status_payload
-from jae.core.models import Application, FavoriteCompany, FollowUp, Job, Stage
+from jae.core.models import Application, FavoriteCompany, FollowUp, Job, Stage, UserSettings
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.pipeline.stages import get_or_create_default_stages
@@ -51,10 +52,29 @@ def _pipeline_stats(user_id: int) -> list[dict[str, Any]]:
     ]
 
 
+def _start_of_today_utc(tz_name: str) -> datetime:
+    """Midnight today in the user's timezone, as a naive-UTC datetime to compare against the
+    naive-UTC Job.discovered_at (falls back to UTC on an unknown tz string)."""
+    try:
+        tz: tzinfo = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
+        tz = UTC
+    local_midnight = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    return local_midnight.astimezone(UTC).replace(tzinfo=None)
+
+
 def _top_matches(user_id: int) -> list[dict[str, Any]]:
+    # Only jobs discovered *today* in the user's timezone — the dashboard is a daily briefing.
+    settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
+    since = _start_of_today_utc(settings.timezone if settings else "UTC")
     jobs = (
         db.session.query(Job)
-        .filter(Job.user_id == user_id, Job.review_status == "new", Job.is_active.is_(True))
+        .filter(
+            Job.user_id == user_id,
+            Job.review_status == "new",
+            Job.is_active.is_(True),
+            Job.discovered_at >= since,
+        )
         .order_by(
             Job.ai_score.is_(None),
             Job.ai_score.desc(),
