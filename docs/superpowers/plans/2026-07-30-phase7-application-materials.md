@@ -240,6 +240,25 @@ estimate→cost-confirm→run→poll flow in `pages/followups/followups.componen
   `applicationId`; no pills). Run whole client suite incl. `design-rules.spec.ts` → pass.
   `pnpm exec ng lint`. Commit.
 
+### Task 10: Mount Materials on job detail (auto-track on generate)
+
+**Files:** Modify `client/src/app/pages/job-detail/job-detail.component.{ts,html}` + its spec.
+
+**Interfaces — Consumes:** the reusable `materials-panel.component` (Task 9); `ApplicationsService`
+(the existing track/create-application call used by inbox triage) to resolve a job's application.
+
+**Behavior:** Show the Materials panel on job-detail. If the job is already tracked, pass its
+`applicationId`. If not, the Generate action first calls the existing **track** endpoint to create the
+application for this job, then runs generation against the returned `applicationId` — a transparent
+one-time auto-track with a subtle "Tracked ✓" confirmation. (This honors the "generate from the inbox
+job" flow; materials still attach to the resulting application.)
+
+**Steps (TDD):**
+- [ ] Spec (mock services): on an untracked job, clicking Generate calls track → then run with the
+  returned application id; on an already-tracked job it runs directly. Run → fails.
+- [ ] Implement (reuse the panel; resolve/track step in front of the run). Run client suite → pass.
+  `pnpm exec ng lint`. Commit.
+
 ---
 
 ## Self-review
@@ -258,8 +277,7 @@ estimate→cost-confirm→run→poll flow in `pages/followups/followups.componen
   guarded).
 
 ## Open scoping notes (surface to the human before/at execution)
-- **Generating from an untracked inbox job:** materials attach to an `application`. v1 puts the panel
-  on **application detail** (job must be tracked first). If you want the buttons directly on the
-  inbox job-detail, that's a fast-follow that auto-tracks then generates — call it out if wanted now.
+- **Generating from an untracked inbox job:** RESOLVED — panel on **application detail** (Task 9) AND
+  **inbox job-detail with auto-track** (Task 10). Materials attach to the application either way.
 - **CI + LibreOffice:** if the CI image lacks LibreOffice, the render assertions stay `skipif`-guarded
   and real render fidelity is verified locally + on the box. Decide whether to add it to CI.
