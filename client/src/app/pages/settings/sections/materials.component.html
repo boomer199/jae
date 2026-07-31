@@ -1,0 +1,61 @@
+<h2 class="font-serif text-xl font-semibold text-ink">Application materials</h2>
+<p class="mt-1 max-w-prose text-sm text-muted">
+  Upload your base résumé and an optional cover-letter template as .docx files. JAE tailors these
+  in place, keeping your original formatting, when generating materials for a tracked application.
+</p>
+
+<section class="mt-6 max-w-xl">
+  <h3 class="text-sm font-semibold text-ink">Base résumé</h3>
+  @if (resumeLoading()) {
+    <p class="mt-2 text-sm text-muted">Loading…</p>
+  } @else {
+    @if (resumeMeta(); as meta) {
+      <p class="mt-2 text-sm text-ink">
+        {{ meta.filename }} <span class="text-xs text-muted">· uploaded {{ formatDate(meta.uploaded_at) }}</span>
+      </p>
+    } @else {
+      <p class="mt-2 text-sm text-muted">No résumé uploaded yet.</p>
+    }
+    <input
+      #resumeInput
+      type="file"
+      accept=".docx"
+      class="hidden"
+      aria-label="Upload résumé file"
+      (change)="onResumeFileSelected($event)"
+    />
+    <button jae-button type="button" class="mt-3" [disabled]="uploadingResume()" (click)="resumeInput.click()">
+      {{ uploadingResume() ? 'Uploading…' : resumeMeta() ? 'Replace résumé' : 'Upload résumé (.docx)' }}
+    </button>
+    @if (resumeError()) {
+      <p class="mt-2 text-xs font-semibold text-danger">{{ resumeError() }}</p>
+    }
+  }
+</section>
+
+<section class="mt-8 max-w-xl">
+  <h3 class="text-sm font-semibold text-ink">Cover-letter template</h3>
+  @if (templateLoading()) {
+    <p class="mt-2 text-sm text-muted">Loading…</p>
+  } @else {
+    @if (templateMeta(); as meta) {
+      <p class="mt-2 text-sm text-ink">Template uploaded {{ formatDate(meta.uploaded_at) }}</p>
+    } @else {
+      <p class="mt-2 text-sm text-muted">No cover-letter template uploaded yet.</p>
+    }
+    <input
+      #templateInput
+      type="file"
+      accept=".docx"
+      class="hidden"
+      aria-label="Upload cover-letter template file"
+      (change)="onTemplateFileSelected($event)"
+    />
+    <button jae-button type="button" class="mt-3" [disabled]="uploadingTemplate()" (click)="templateInput.click()">
+      {{ uploadingTemplate() ? 'Uploading…' : templateMeta() ? 'Replace template' : 'Upload template (.docx)' }}
+    </button>
+    @if (templateError()) {
+      <p class="mt-2 text-xs font-semibold text-danger">{{ templateError() }}</p>
+    }
+  }
+</section>

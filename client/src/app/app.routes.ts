@@ -15,6 +15,7 @@ import { ProfileSectionComponent } from './pages/settings/sections/profile.compo
 import { AnthropicSectionComponent } from './pages/settings/sections/anthropic.component';
 import { ResumeSectionComponent } from './pages/settings/sections/resume.component';
 import { WritingSamplesSectionComponent } from './pages/settings/sections/writing-samples.component';
+import { MaterialsSectionComponent } from './pages/settings/sections/materials.component';
 import { RoleTypesSectionComponent } from './pages/settings/sections/role-types.component';
 import { StagesTagsSectionComponent } from './pages/settings/sections/stages-tags.component';
 import { ScoringSettingsComponent } from './pages/scoring-settings/scoring-settings.component';
@@ -68,6 +69,7 @@ export const routes: Routes = [
           { path: 'anthropic', component: AnthropicSectionComponent },
           { path: 'writing-samples', component: WritingSamplesSectionComponent },
           { path: 'resume', component: ResumeSectionComponent },
+          { path: 'materials', component: MaterialsSectionComponent },
           { path: 'role-types', component: RoleTypesSectionComponent },
           { path: 'stages-tags', component: StagesTagsSectionComponent },
           { path: 'scoring', component: ScoringSettingsComponent },

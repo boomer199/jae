@@ -15,6 +15,7 @@ const SECTIONS: SettingsSection[] = [
   { label: 'Anthropic', path: 'anthropic' },
   { label: 'Writing samples', path: 'writing-samples' },
   { label: 'Resume', path: 'resume' },
+  { label: 'Application materials', path: 'materials' },
   { label: 'Role types', path: 'role-types' },
   { label: 'Stages & tags', path: 'stages-tags' },
   { label: 'Scoring', path: 'scoring' },
