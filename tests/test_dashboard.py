@@ -244,6 +244,26 @@ def test_dashboard_excludes_delisted_jobs(client: FlaskClient, app: Any) -> None
     assert body["top_matches"][0]["company"] == "J1"  # score-100 delisted did not jump to #1
 
 
+def test_dashboard_top_matches_excludes_jobs_before_today(client: FlaskClient, app: Any) -> None:
+    # The dashboard's top matches are a daily briefing: a job discovered before today is excluded
+    # even with a top score.
+    from datetime import UTC, datetime, timedelta
+
+    ctx = _seed_full_scenario(client, app)
+    _make_job(
+        app,
+        ctx["uid"],
+        "jold",
+        company="Old Co",
+        title="Old",
+        ai_score=100,
+        discovered_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=2),
+    )
+    body = client.get("/api/dashboard", headers=ctx["headers"]).get_json()
+    assert all(m["company"] != "Old Co" for m in body["top_matches"])
+    assert body["top_matches"][0]["company"] == "J1"  # today's top, not the older score-100
+
+
 def test_dashboard_followups_due_only_due_ordered_limited(client: FlaskClient, app: Any) -> None:
     ctx = _seed_full_scenario(client, app)
     body = client.get("/api/dashboard", headers=ctx["headers"]).get_json()
