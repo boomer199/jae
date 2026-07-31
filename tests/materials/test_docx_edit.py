@@ -103,3 +103,16 @@ def test_apply_rephrasings_ignores_nonexistent_index() -> None:
         "Plain bullet one",
         "Plain bullet two",
     ]
+
+
+def test_apply_rephrasings_on_empty_paragraph_adds_run() -> None:
+    document = Document()
+    document.add_heading("Résumé", level=1)
+    document.add_paragraph()  # a zero-run (empty) paragraph
+    buf = BytesIO()
+    document.save(buf)
+
+    out = docx_edit.apply_rephrasings(buf.getvalue(), {1: "Now filled in"})
+    result = Document(BytesIO(out))
+    assert len(result.paragraphs) == 2  # paragraph count unchanged
+    assert result.paragraphs[1].text == "Now filled in"

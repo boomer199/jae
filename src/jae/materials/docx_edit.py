@@ -31,7 +31,9 @@ def _is_bulletish(paragraph: _DocxParagraph) -> bool:
 
 
 def parse_paragraphs(docx_bytes: bytes) -> list[Paragraph]:
-    """Every paragraph in the document, in order, with its index/text/bullet hint."""
+    """Every top-level body paragraph, in order, with its index/text/bullet hint. python-docx's
+    `document.paragraphs` excludes paragraphs inside tables/headers/footers, so a table-based
+    (multi-column) résumé's cells aren't covered -- fine for the supported single-column layout."""
     document = Document(BytesIO(docx_bytes))
     return [
         {"index": index, "text": paragraph.text, "is_bulletish": _is_bulletish(paragraph)}
