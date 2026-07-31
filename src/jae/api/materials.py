@@ -2,6 +2,7 @@
 template DOCX (one row each, upload replaces); the first file-upload/download endpoints
 in the codebase, establishing the multipart-in / binary-out pattern."""
 
+import zipfile
 from io import BytesIO
 
 import docx
@@ -46,16 +47,33 @@ _DOWNLOAD_RESPONSES = {
 }
 
 
+# A résumé DOCX is well under this; the cap guards against a decompression bomb (a tiny zip whose
+# entries expand to gigabytes) OOMing the box before python-docx even finishes parsing.
+_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+
+
 def _is_docx(data: bytes) -> bool:
-    """A real .docx is a zip (magic bytes PK\x03\x04) containing word/document.xml --
-    python-docx raises (BadZipFile/KeyError/PackageNotFoundError/...) on anything else."""
+    """A real .docx is a ZIP (PK magic bytes) containing word/document.xml. Reject decompression
+    bombs by summing the central-directory uncompressed sizes (O(1) memory) before parsing."""
     if not data.startswith(b"PK\x03\x04"):
         return False
     try:
+        with zipfile.ZipFile(BytesIO(data)) as zf:
+            if "word/document.xml" not in zf.namelist():
+                return False
+            if sum(info.file_size for info in zf.infolist()) > _MAX_UNCOMPRESSED_BYTES:
+                return False
         docx.Document(BytesIO(data))
     except Exception:
         return False
     return True
+
+
+def _safe_filename(name: str, default: str) -> str:
+    """Strip control/CR/LF chars (which break the Content-Disposition header) and cap to 255 to
+    fit the DB column; fall back to `default` if nothing usable remains."""
+    cleaned = "".join(c for c in name if c.isprintable()).strip()[:255]
+    return cleaned or default
 
 
 def _read_docx_upload(*, default_filename: str) -> tuple[bytes, str]:
@@ -66,7 +84,7 @@ def _read_docx_upload(*, default_filename: str) -> tuple[bytes, str]:
     data = file.read()
     if not _is_docx(data):
         abort(422, message=_UPLOAD_MESSAGE)
-    return data, (file.filename or default_filename)
+    return data, _safe_filename(file.filename or default_filename, default_filename)
 
 
 @blp.route("/resume")

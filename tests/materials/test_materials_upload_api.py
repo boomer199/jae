@@ -2,6 +2,7 @@
 cover-letter-template DOCX (multipart upload, binary download), user-scoped, and
 non-DOCX uploads rejected with 422."""
 
+import zipfile
 from io import BytesIO
 from typing import Any
 
@@ -176,3 +177,53 @@ def test_second_user_cannot_read_or_download_first_users_cover_letter_template(
     assert (
         client.get("/api/materials/cover-letter-template/download", headers=hb).status_code == 404
     )
+
+
+# ---------------------------------------------------------------------------
+# security + coverage (zip bomb, filename sanitization, missing file, replace)
+# ---------------------------------------------------------------------------
+
+
+def _zip_with_document(payload: bytes) -> bytes:
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", payload)
+    return buf.getvalue()
+
+
+def test_upload_rejects_zip_bomb(client: FlaskClient, monkeypatch: Any) -> None:
+    # A zip whose central-directory uncompressed size exceeds the cap is rejected before parsing.
+    monkeypatch.setattr("jae.api.materials._MAX_UNCOMPRESSED_BYTES", 1024)
+    h = _auth(client)
+    bomb = _zip_with_document(b"A" * 4096)
+    resp = _upload(client, h, "/api/materials/resume", bomb, "bomb.docx")
+    assert resp.status_code == 422
+
+
+def test_safe_filename_strips_control_chars_and_caps_length() -> None:
+    from jae.api.materials import _safe_filename
+
+    # CR/LF/tab (which would break the Content-Disposition header) are stripped.
+    assert _safe_filename("a\r\nb\tx.docx", "resume.docx") == "abx.docx"
+    # Nothing usable left -> fall back to the default.
+    assert _safe_filename("\r\n\t", "resume.docx") == "resume.docx"
+    # Over-long names are capped to fit the String(255) column.
+    assert _safe_filename("x" * 400, "resume.docx") == "x" * 255
+
+
+def test_upload_missing_file_part_returns_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/materials/resume", headers=h, data={}, content_type="multipart/form-data"
+    )
+    assert resp.status_code == 422
+
+
+def test_cover_letter_template_replaces_existing(client: FlaskClient) -> None:
+    h = _auth(client)
+    _upload(client, h, "/api/materials/cover-letter-template", _make_docx_bytes("v1"), "t1.docx")
+    v2 = _make_docx_bytes("v2 distinct content")
+    _upload(client, h, "/api/materials/cover-letter-template", v2, "t2.docx")
+    dl = client.get("/api/materials/cover-letter-template/download", headers=h)
+    assert dl.status_code == 200
+    assert dl.data == v2
