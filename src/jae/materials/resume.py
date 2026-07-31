@@ -55,6 +55,7 @@ class TailorResult:
     pdf: bytes
     status: str  # "ok" | "needs_review"
     bullet_map: list[BulletChange]
+    usage: tuple[int, int]  # (total_input_tokens, total_output_tokens) across all AI calls
 
 
 def _render_profile_facts(profile: dict[str, Any]) -> list[str]:
@@ -187,16 +188,28 @@ def tailor_resume(
     `_MAX_RETRIES` times); if it's still over after that, the result carries
     `status="needs_review"` instead of a silently-overflowing résumé. Plain data in, plain
     bytes out -- no ORM/DB access, so this is safe to call from a background thread."""
-    baseline_pages = render.page_count(render.docx_to_pdf(base_docx))
+    baseline_pdf = render.docx_to_pdf(base_docx)
+    baseline_pages = render.page_count(baseline_pdf)
 
     paragraphs = docx_edit.parse_paragraphs(base_docx)
     bullets = [p for p in paragraphs if p["is_bulletish"]]
     before_text = {b["index"]: b["text"] for b in bullets}
     budgets = {b["index"]: len(b["text"]) for b in bullets}
 
+    # Nothing tailorable (e.g. a table-based résumé whose cells parse_paragraphs can't see) --
+    # return the original untouched rather than spend a paid call on an empty bullet list.
+    if not bullets:
+        return TailorResult(
+            docx=base_docx, pdf=baseline_pdf, status="ok", bullet_map=[], usage=(0, 0)
+        )
+
+    input_tokens = 0
+    output_tokens = 0
     user_content = build_user_content(job)
     system_prompt = build_system_prompt(bullets, profile, budgets=budgets)
-    raw_rephrasings, _usage = rephrase_bullets(client, user_content, system_prompt, model)
+    raw_rephrasings, (u_in, u_out) = rephrase_bullets(client, user_content, system_prompt, model)
+    input_tokens += u_in
+    output_tokens += u_out
     # Defense in depth: only ever accept bullet indices, even if the model returns something
     # else -- headings/contact lines/dates must never be rewritten.
     rephrasings = {idx: text for idx, text in raw_rephrasings.items() if idx in before_text}
@@ -215,7 +228,9 @@ def tailor_resume(
         tight_budgets = _tighter_budgets(offenders, budgets, attempt)
         retry_bullets = [b for b in bullets if b["index"] in offenders]
         retry_system = build_system_prompt(retry_bullets, profile, budgets=tight_budgets)
-        raw_retry, _retry_usage = rephrase_bullets(client, user_content, retry_system, model)
+        raw_retry, (r_in, r_out) = rephrase_bullets(client, user_content, retry_system, model)
+        input_tokens += r_in
+        output_tokens += r_out
         rephrasings.update({idx: text for idx, text in raw_retry.items() if idx in offenders})
 
         docx_bytes = docx_edit.apply_rephrasings(base_docx, rephrasings)
@@ -227,4 +242,10 @@ def tailor_resume(
         {"index": idx, "before": before_text[idx], "after": text}
         for idx, text in sorted(rephrasings.items())
     ]
-    return TailorResult(docx=docx_bytes, pdf=pdf_bytes, status=status, bullet_map=bullet_map)
+    return TailorResult(
+        docx=docx_bytes,
+        pdf=pdf_bytes,
+        status=status,
+        bullet_map=bullet_map,
+        usage=(input_tokens, output_tokens),
+    )

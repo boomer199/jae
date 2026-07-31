@@ -248,3 +248,56 @@ def test_tailor_resume_system_prompt_targets_only_bullet_indices(
     assert "Software Engineer at Acme" not in system_prompt
     assert "[2]" in system_prompt
     assert "[3]" in system_prompt
+
+
+def test_tailor_resume_overflow_resolved_by_retry_yields_ok_and_sums_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_docx = _build_base_docx()
+    canned = resume.RephraseOutput(
+        rephrasings=[
+            resume.Rephrasing(index=2, text="Cut latency in half"),
+            resume.Rephrasing(index=3, text="Led onboarding"),
+        ]
+    )
+    client = _stub_client(canned, input_tokens=100, output_tokens=40)
+
+    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
+    seq = [1, 2, 1]  # baseline, overflow after first edit, resolved after one retry
+    calls = {"n": 0}
+
+    def _page_count(_pdf: bytes) -> int:
+        i = calls["n"]
+        calls["n"] += 1
+        return seq[i] if i < len(seq) else 1
+
+    monkeypatch.setattr(resume.render, "page_count", _page_count)
+
+    result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
+
+    assert result.status == "ok"
+    assert client.messages.stream.call_count == 2  # initial + exactly one retry
+    assert result.usage == (200, 80)  # summed across both AI calls
+
+
+def test_tailor_resume_no_bullets_returns_original_without_ai_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = Document()
+    document.add_heading("Everett Villiger", level=1)
+    document.add_paragraph("Plain summary line, not a bullet.")
+    buf = BytesIO()
+    document.save(buf)
+    base = buf.getvalue()
+
+    client = _stub_client(resume.RephraseOutput(rephrasings=[]))
+    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
+    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
+
+    result = resume.tailor_resume(client, base, _job(), {}, model="claude-haiku-4-5")
+
+    assert result.status == "ok"
+    assert result.bullet_map == []
+    assert result.usage == (0, 0)
+    assert result.docx == base  # original returned untouched
+    client.messages.stream.assert_not_called()
