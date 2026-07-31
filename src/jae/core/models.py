@@ -6,8 +6,9 @@ writing samples, role types, pipeline stages, tags), the Phase 2 discovery schem
 (follow-up rules, follow-ups), the Phase 5a budget/schedule schema (budget settings,
 schedule settings), the Phase 5b favorites/watch/notifications schema (favorite
 company, watch rule, notification channel, notification log), the Phase 5c email
-intake schema (email message, email intake settings), and the Phase 5d IMAP bridge
-schema (imap_* fields on email intake settings, notification settings)."""
+intake schema (email message, email intake settings), the Phase 5d IMAP bridge
+schema (imap_* fields on email intake settings, notification settings), and the
+Phase 7 materials schema (résumé document, cover letter template, prepared material)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -20,6 +21,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -554,3 +556,48 @@ class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
     favorites_watch_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
     favorites_watch_last_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
+class ResumeDocument(db.Model):  # type: ignore[name-defined, misc]
+    """A user's single base résumé DOCX (unique per user), the source material tailored-résumé
+    generation drafts from."""
+
+    __tablename__ = "resume_document"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    docx: Mapped[bytes] = mapped_column(LargeBinary)
+    uploaded_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class CoverLetterTemplate(db.Model):  # type: ignore[name-defined, misc]
+    """A user's single cover-letter template DOCX (unique per user), the style/format source
+    cover-letter generation drafts from."""
+
+    __tablename__ = "cover_letter_template"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    docx: Mapped[bytes] = mapped_column(LargeBinary)
+    uploaded_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
+class PreparedMaterial(db.Model):  # type: ignore[name-defined, misc]
+    """One generated application material (tailored résumé, cover letter, or Q&A answer) for a
+    user's Application; content holds the {text, map} JSON, docx/pdf hold the rendered blobs
+    once rendered, and user_edited flips true once the user hand-edits the generated text."""
+
+    __tablename__ = "prepared_material"
+    __table_args__ = (Index("ix_prepared_material_user_application", "user_id", "application_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("application.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    question: Mapped[str | None] = mapped_column(Text, default=None)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    docx: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    pdf: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    model: Mapped[str] = mapped_column(String(64))
+    prompt_version: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    user_edited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    generated_at: Mapped[datetime] = mapped_column(default=_utcnow)
