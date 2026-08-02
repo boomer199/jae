@@ -106,6 +106,10 @@ def register_blueprints(api: Api) -> None:
 
     api.register_blueprint(dashboard_blp)
 
+    from jae.api.insights import blp as insights_blp
+
+    api.register_blueprint(insights_blp)
+
     from jae.api.materials import applications_blp as application_materials_blp
     from jae.api.materials import blp as materials_blp
 
