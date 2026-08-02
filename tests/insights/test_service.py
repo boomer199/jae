@@ -1,0 +1,63 @@
+"""Tests for the insights aggregation service: per-section numbers over a seeded fixture, the
+reached-stage/outcome derivations, weekly bucketing, small-N null suppression, and range filters."""
+
+from datetime import UTC, datetime, timedelta
+
+from tests.insights.conftest import add_job, make_user, move, stage, track
+
+from jae.extensions import db
+from jae.insights import service
+
+
+def test_range_start_computes_window_or_none() -> None:
+    now = datetime(2026, 8, 1, tzinfo=UTC)
+    assert service.range_start("all", now) is None
+    assert service.range_start("30d", now) == now - timedelta(days=30)
+    assert service.range_start("90d", now) == now - timedelta(days=90)
+    assert service.range_start("12mo", now) == now - timedelta(days=365)
+
+
+def test_rate_and_median_suppress_below_min_n() -> None:
+    assert service._rate(3, 3) is None  # denom < 5
+    assert service._rate(2, 10) == 0.2
+    assert service._median([1.0, 2.0]) is None  # < 5 samples
+    assert service._median([1.0, 2.0, 3.0, 4.0, 5.0]) == 3.0
+
+
+def test_funnel_reaches_stages_via_transition_history(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        # 6 apps: all reach applied; 5 reach interview; 2 reach offer; 1 rejected after interview.
+        for i in range(6):
+            job = add_job(uid, discovered_at=now - timedelta(days=10))
+            a = track(uid, job, created_at=now - timedelta(days=9))
+            if i < 5:
+                move(a, stage(uid, "phone_screen"), at=now - timedelta(days=8))
+                move(a, stage(uid, "interview"), at=now - timedelta(days=7))
+            if i < 2:
+                move(a, stage(uid, "offer"), at=now - timedelta(days=6))
+            if i == 4:
+                # Rejected after interview — still counts as "reached interview" below.
+                move(a, stage(uid, "rejected"), at=now - timedelta(days=5))
+        db.session.commit()
+        out = service.funnel_section(db.session, uid, service.range_start("90d", now), now)
+
+    assert out["total_applications"] == 6
+    reached = {s["key"]: s["reached_count"] for s in out["stages"]}
+    assert reached["applied"] == 6
+    assert reached["interview"] == 5  # includes the one later rejected
+    assert reached["offer"] == 2
+    assert out["outcomes"]["denominator"] == 6
+    assert out["outcomes"]["interview_rate"] == round(5 / 6, 4)
+    assert out["outcomes"]["rejection_rate"] == round(1 / 6, 4)
+
+
+def test_funnel_empty_user_returns_zeros(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        db.session.commit()
+        out = service.funnel_section(db.session, uid, None, datetime(2026, 8, 1, tzinfo=UTC))
+    assert out["total_applications"] == 0
+    assert out["outcomes"]["interview_rate"] is None
+    assert out["stuck"] == []

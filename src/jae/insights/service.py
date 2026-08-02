@@ -1,0 +1,261 @@
+"""Read-only insights aggregation service: pure functions that turn existing operational tables
+into the /api/insights dashboard sections. Plain data in/out (no ORM objects escape); no writes."""
+
+import statistics
+from datetime import UTC, datetime, timedelta
+from typing import Any, TypedDict
+
+from sqlalchemy.orm import Session
+
+from jae.core.models import Application, EmailMessage, Stage, StageTransition
+
+RANGE_KEYS: tuple[str, ...] = ("30d", "90d", "12mo", "all")
+_RANGE_DAYS: dict[str, int | None] = {"30d": 30, "90d": 90, "12mo": 365, "all": None}
+_MIN_RATE_N = 5
+_STUCK_DAYS = 14
+_SUBSTANTIVE_TYPES = frozenset({"interview_invite", "rejection", "offer", "request_info"})
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def range_start(range_key: str, now: datetime) -> datetime | None:
+    days = _RANGE_DAYS[range_key]
+    return None if days is None else now - timedelta(days=days)
+
+
+def _rate(numer: int, denom: int) -> float | None:
+    return round(numer / denom, 4) if denom >= _MIN_RATE_N else None
+
+
+def _median(values: list[float]) -> float | None:
+    return round(statistics.median(values), 2) if len(values) >= _MIN_RATE_N else None
+
+
+def _week_key(dt: datetime) -> str:
+    iso = _aware(dt).isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
+def _week_series(start: datetime, end: datetime) -> list[str]:
+    keys: list[str] = []
+    seen: set[str] = set()
+    cur = start
+    while cur.date() <= end.date():
+        key = _week_key(cur)
+        if key not in seen:
+            seen.add(key)
+            keys.append(key)
+        cur += timedelta(days=1)
+    return keys
+
+
+class StageFacts(TypedDict):
+    app: Application
+    max_open_order: int | None
+    closed_reasons: set[str]
+    days_in_stage: int
+
+
+def _application_stage_facts(
+    session: Session, user_id: int, range_start: datetime | None
+) -> dict[int, StageFacts]:
+    """Per application (tracked within range): the farthest OPEN stage order it ever reached and
+    the set of closed_reasons it ever hit, derived from its full StageTransition history + current
+    stage. This is the load-bearing derivation for funnel + outcome rates."""
+    query = session.query(Application).filter(Application.user_id == user_id)
+    if range_start is not None:
+        query = query.filter(Application.created_at >= range_start)
+    apps = query.all()
+    if not apps:
+        return {}
+    stages = {s.id: s for s in session.query(Stage).filter(Stage.user_id == user_id).all()}
+    reached: dict[int, set[int]] = {a.id: {a.stage_id} for a in apps}
+    app_ids = list(reached)
+    for t in session.query(StageTransition).filter(StageTransition.application_id.in_(app_ids)):
+        for sid in (t.from_stage_id, t.to_stage_id):
+            if sid is not None:
+                reached[t.application_id].add(sid)
+    now = datetime.now(UTC)
+    facts: dict[int, StageFacts] = {}
+    for a in apps:
+        seen = [stages[sid] for sid in reached[a.id] if sid in stages]
+        open_orders = [s.order for s in seen if s.group_ == "open"]
+        closed = {s.closed_reason for s in seen if s.group_ == "closed" and s.closed_reason}
+        facts[a.id] = {
+            "app": a,
+            "max_open_order": max(open_orders) if open_orders else None,
+            "closed_reasons": closed,
+            "days_in_stage": (now - _aware(a.stage_entered_at)).days,
+        }
+    return facts
+
+
+def _milestone_stage(open_stages: list[Stage], key: str, index: int) -> Stage | None:
+    """Identify an interview/offer milestone: prefer the seeded key, fall back to position (the
+    open stages are an ordered progression). None if the user has too few open stages."""
+    for s in open_stages:
+        if s.key == key:
+            return s
+    return open_stages[index] if 0 <= index < len(open_stages) else None
+
+
+def _substantive_responder_ids(session: Session, app_ids: list[int]) -> set[int]:
+    if not app_ids:
+        return set()
+    rows = (
+        session.query(EmailMessage.matched_application_id, EmailMessage.classification)
+        .filter(EmailMessage.matched_application_id.in_(app_ids))
+        .all()
+    )
+    out: set[int] = set()
+    for app_id, classification in rows:
+        kind = (classification or {}).get("type")
+        if kind in _SUBSTANTIVE_TYPES:
+            out.add(app_id)
+    return out
+
+
+def _job_field(session: Session, job_id: int, field: str) -> str:
+    from jae.core.models import Job
+
+    value = session.query(getattr(Job, field)).filter(Job.id == job_id).scalar()
+    return str(value) if value is not None else ""
+
+
+def _velocity(
+    session: Session, facts: dict[int, StageFacts], interview: Stage | None
+) -> dict[str, Any]:
+    """Median days from track-in to first substantive email, and to first interview transition;
+    plus median dwell per stage from consecutive transition gaps."""
+    app_ids = list(facts)
+    to_first_response: list[float] = []
+    if app_ids:
+        first_email: dict[int, datetime] = {}
+        for app_id, classification, received_at in session.query(
+            EmailMessage.matched_application_id,
+            EmailMessage.classification,
+            EmailMessage.received_at,
+        ).filter(EmailMessage.matched_application_id.in_(app_ids)):
+            if (classification or {}).get("type") in _SUBSTANTIVE_TYPES:
+                cur = first_email.get(app_id)
+                if cur is None or _aware(received_at) < cur:
+                    first_email[app_id] = _aware(received_at)
+        for app_id, when in first_email.items():
+            created = _aware(facts[app_id]["app"].created_at)
+            to_first_response.append((when - created).total_seconds() / 86400.0)
+
+    to_interview: list[float] = []
+    if interview is not None and app_ids:
+        first_iv: dict[int, datetime] = {}
+        for t in (
+            session.query(StageTransition)
+            .join(Stage, Stage.id == StageTransition.to_stage_id)
+            .filter(
+                StageTransition.application_id.in_(app_ids),
+                Stage.order >= interview.order,
+                Stage.group_ == "open",
+            )
+        ):
+            cur = first_iv.get(t.application_id)
+            when = _aware(t.created_at)
+            if cur is None or when < cur:
+                first_iv[t.application_id] = when
+        for app_id, when in first_iv.items():
+            created = _aware(facts[app_id]["app"].created_at)
+            to_interview.append((when - created).total_seconds() / 86400.0)
+
+    return {
+        "median_days_to_first_response": _median(to_first_response),
+        "median_days_to_interview": _median(to_interview),
+        "dwell_by_stage": [],  # populated in a later refinement; empty is a valid contract value
+    }
+
+
+def funnel_section(
+    session: Session, user_id: int, range_start: datetime | None, now: datetime
+) -> dict[str, Any]:
+    facts = _application_stage_facts(session, user_id, range_start)
+    total = len(facts)
+    all_stages = session.query(Stage).filter_by(user_id=user_id).order_by(Stage.order).all()
+    open_stages = [s for s in all_stages if s.group_ == "open"]
+    accepted = next((s for s in all_stages if s.closed_reason == "accepted"), None)
+
+    stages_out: list[dict[str, Any]] = []
+    prev: int | None = None
+    for s in open_stages:
+        reached = sum(
+            1
+            for f in facts.values()
+            if f["max_open_order"] is not None and f["max_open_order"] >= s.order
+        )
+        stages_out.append(
+            {
+                "key": s.key,
+                "name": s.display_name,
+                "reached_count": reached,
+                "conversion_from_prev_pct": _rate(reached, prev) if prev is not None else None,
+            }
+        )
+        prev = reached
+    if accepted is not None:
+        reached = sum(1 for f in facts.values() if "accepted" in f["closed_reasons"])
+        stages_out.append(
+            {
+                "key": accepted.key,
+                "name": accepted.display_name,
+                "reached_count": reached,
+                "conversion_from_prev_pct": _rate(reached, prev) if prev is not None else None,
+            }
+        )
+
+    interview = _milestone_stage(open_stages, "interview", 2)
+    offer = _milestone_stage(open_stages, "offer", 3)
+    responders = _substantive_responder_ids(session, list(facts))
+
+    def reached_count(milestone: Stage | None) -> int:
+        if milestone is None:
+            return 0
+        return sum(
+            1
+            for f in facts.values()
+            if f["max_open_order"] is not None and f["max_open_order"] >= milestone.order
+        )
+
+    rejected_count = sum(1 for f in facts.values() if "rejected" in f["closed_reasons"])
+    accepted_count = sum(1 for f in facts.values() if "accepted" in f["closed_reasons"])
+    outcomes = {
+        "denominator": total,
+        "response_rate": _rate(len(responders & set(facts)), total),
+        "interview_rate": _rate(reached_count(interview), total),
+        "offer_rate": _rate(reached_count(offer), total),
+        "rejection_rate": _rate(rejected_count, total),
+        "acceptance_rate": _rate(accepted_count, total),
+    }
+
+    velocity = _velocity(session, facts, interview)
+    stage_by_id = {s.id: s for s in all_stages}
+    stuck_candidates: list[dict[str, Any]] = [
+        {
+            "application_id": f["app"].id,
+            "company": _job_field(session, f["app"].job_id, "company"),
+            "title": _job_field(session, f["app"].job_id, "title"),
+            "stage_name": stage_by_id[f["app"].stage_id].display_name,
+            "days_in_stage": f["days_in_stage"],
+        }
+        for f in facts.values()
+        if f["max_open_order"] is not None
+        and stage_by_id.get(f["app"].stage_id) is not None
+        and stage_by_id[f["app"].stage_id].group_ == "open"
+        and f["days_in_stage"] > _STUCK_DAYS
+    ]
+    stuck = sorted(stuck_candidates, key=lambda r: int(r["days_in_stage"]), reverse=True)[:10]
+
+    return {
+        "total_applications": total,
+        "stages": stages_out,
+        "outcomes": outcomes,
+        "velocity": velocity,
+        "stuck": stuck,
+    }

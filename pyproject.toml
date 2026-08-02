@@ -41,6 +41,9 @@ packages = ["src/jae"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Repo root on sys.path so subpackage tests (e.g. tests/insights) can import shared
+# conftest helpers via `from tests.<pkg>.conftest import ...`.
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
