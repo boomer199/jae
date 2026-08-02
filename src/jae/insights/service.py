@@ -564,3 +564,98 @@ def companies_section(
         "favorites_converted": favorites_converted,
         "by_role": [{"role": roles.get(rid, "Unknown"), **v} for rid, v in by_role.items()],
     }
+
+
+_SPEND_SOURCES = ("ai_scoring", "drafting", "materials", "email_classify", "location_verify")
+
+
+def spend_section(
+    session: Session, user_id: int, range_start: datetime | None, now: datetime
+) -> dict[str, Any]:
+    from jae.budget import month_to_date_spend
+    from jae.core.models import BudgetSettings, PreparedMaterial, SpendLog
+
+    logs_q = session.query(SpendLog).filter(SpendLog.user_id == user_id)
+    if range_start is not None:
+        logs_q = logs_q.filter(SpendLog.created_at >= range_start)
+    logs = logs_q.all()
+
+    anchors = [_aware(row.created_at) for row in logs]
+    start = range_start if range_start is not None else (min(anchors) if anchors else now)
+    weeks = _week_series(start, now)
+    index = {w: i for i, w in enumerate(weeks)}
+    sources_present = sorted({row.source for row in logs} | set(_SPEND_SOURCES))
+    by_source_series = {src: [0.0] * len(weeks) for src in sources_present}
+    by_source: dict[str, float] = {s: 0.0 for s in sources_present}
+    by_model: dict[str, float] = {}
+    total = 0.0
+    for row in logs:
+        total += row.cost_usd
+        by_source[row.source] = by_source.get(row.source, 0.0) + row.cost_usd
+        by_model[row.model] = by_model.get(row.model, 0.0) + row.cost_usd
+        key = _week_key(_aware(row.created_at))
+        if key in index:
+            by_source_series[row.source][index[key]] += row.cost_usd
+
+    # job_count on ai_scoring logs (a batch call can score many jobs) is the denominator here,
+    # not a count of Job rows — the cost is amortized per job within the scoring batch.
+    n_scored = sum(row.job_count for row in logs if row.source == "ai_scoring")
+    n_apps = session.query(Application).filter(Application.user_id == user_id).count()
+    materials_q = session.query(PreparedMaterial).filter(PreparedMaterial.user_id == user_id)
+    if range_start is not None:
+        materials_q = materials_q.filter(PreparedMaterial.generated_at >= range_start)
+    materials = materials_q.all()
+    n_materials = len(materials)
+    scoring_cost = by_source.get("ai_scoring", 0.0)
+    materials_cost = by_source.get("materials", 0.0)
+
+    by_kind: dict[str, int] = {}
+    edited = 0
+    for m in materials:
+        by_kind[m.kind] = by_kind.get(m.kind, 0) + 1
+        if m.user_edited:
+            edited += 1
+
+    budget = session.query(BudgetSettings).filter_by(user_id=user_id).first()
+    return {
+        "weeks": weeks,
+        "by_source_series": by_source_series,
+        "total_usd": round(total, 4),
+        "by_source": sorted(
+            ({"source": s, "usd": round(v, 4)} for s, v in by_source.items() if v > 0),
+            key=lambda r: r["usd"],
+            reverse=True,
+        ),
+        "by_model": sorted(
+            ({"model": m, "usd": round(v, 4)} for m, v in by_model.items()),
+            key=lambda r: r["usd"],
+            reverse=True,
+        ),
+        "mtd_usd": round(month_to_date_spend(user_id), 4),
+        "budget_usd": budget.monthly_budget_usd if budget is not None else 0.0,
+        "efficiency": {
+            "cost_per_job_scored": round(scoring_cost / n_scored, 4) if n_scored else None,
+            "cost_per_application": round((materials_cost) / n_apps, 4) if n_apps else None,
+            "cost_per_material": round(materials_cost / n_materials, 4) if n_materials else None,
+        },
+        "materials": {
+            "by_kind": [{"kind": k, "count": v} for k, v in sorted(by_kind.items())],
+            "edited_rate": round(edited / n_materials, 4) if n_materials else None,
+        },
+    }
+
+
+def build_insights(
+    session: Session, user_id: int, range_key: str, now: datetime | None = None
+) -> dict[str, Any]:
+    moment = now or datetime.now(UTC)
+    start = range_start(range_key, moment)
+    return {
+        "range": range_key,
+        "funnel": funnel_section(session, user_id, start, moment),
+        "activity": activity_section(session, user_id, start, moment),
+        "scoring": scoring_section(session, user_id, start, moment),
+        "sources": sources_section(session, user_id, start, moment)["sources"],
+        "companies": companies_section(session, user_id, start, moment),
+        "spend": spend_section(session, user_id, start, moment),
+    }

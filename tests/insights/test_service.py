@@ -218,3 +218,39 @@ def test_companies_reached_interview(app) -> None:
         out = service.companies_section(db.session, uid, service.range_start("90d", now), now)
     row = next(c for c in out["top"] if c["company"] == "Acme")
     assert row["reached_interview"] == 1
+
+
+def test_spend_section_totals_and_series(app) -> None:
+    from tests.insights.conftest import add_spend
+
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        add_spend(
+            uid,
+            source="ai_scoring",
+            model="claude-sonnet-5",
+            cost=0.10,
+            job_count=5,
+            created_at=now - timedelta(days=2),
+        )
+        add_spend(
+            uid,
+            source="materials",
+            model="claude-sonnet-5",
+            cost=0.05,
+            created_at=now - timedelta(days=2),
+        )
+        db.session.commit()
+        out = service.spend_section(db.session, uid, service.range_start("30d", now), now)
+    assert round(out["total_usd"], 2) == 0.15
+    assert {r["source"] for r in out["by_source"]} == {"ai_scoring", "materials"}
+    assert out["efficiency"]["cost_per_job_scored"] == round(0.10 / 5, 4)
+
+
+def test_build_insights_returns_all_sections(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        out = service.build_insights(db.session, uid, "90d", now=datetime(2026, 8, 1, tzinfo=UTC))
+    assert out["range"] == "90d"
+    assert set(out) == {"range", "funnel", "activity", "scoring", "sources", "companies", "spend"}
