@@ -3,7 +3,16 @@ reached-stage/outcome derivations, weekly bucketing, small-N null suppression, a
 
 from datetime import UTC, datetime, timedelta
 
-from tests.insights.conftest import add_job, make_user, move, stage, track
+from tests.insights.conftest import (
+    add_favorite,
+    add_import_source,
+    add_job,
+    add_role_type,
+    make_user,
+    move,
+    stage,
+    track,
+)
 
 from jae.extensions import db
 from jae.insights import service
@@ -135,3 +144,77 @@ def test_companies_and_roles(app) -> None:
     top = {c["company"]: c["applications"] for c in out["top"]}
     assert top["Acme"] == 2
     assert out["favorites_total"] == 0
+
+
+def test_sources_import_run_yield(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        add_job(uid, source_key="greenhouse", discovered_at=now - timedelta(days=1))
+        add_job(uid, source_key="greenhouse", discovered_at=now - timedelta(days=1))
+        add_import_source(
+            uid,
+            "greenhouse",
+            fetched=10,
+            added=7,
+            duplicates=2,
+            errors=1,
+            started_at=now - timedelta(days=1),
+        )
+        db.session.commit()
+        out = service.sources_section(db.session, uid, service.range_start("90d", now), now)
+    row = next(r for r in out["sources"] if r["source"] == "greenhouse")
+    assert row["fetched"] == 10
+    assert row["added"] == 7
+    assert row["duplicates"] == 2
+    assert row["errors"] == 1
+
+
+def test_companies_by_role_funnel(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        role = add_role_type(uid)
+        apps = []
+        for _ in range(3):
+            job = add_job(uid, role_type_id=role.id, discovered_at=now - timedelta(days=5))
+            apps.append(track(uid, job, created_at=now - timedelta(days=4)))
+        move(apps[0], stage(uid, "phone_screen"), at=now - timedelta(days=3))
+        move(apps[0], stage(uid, "interview"), at=now - timedelta(days=2))
+        move(apps[0], stage(uid, "offer"), at=now - timedelta(days=1))
+        move(apps[1], stage(uid, "phone_screen"), at=now - timedelta(days=3))
+        move(apps[1], stage(uid, "interview"), at=now - timedelta(days=2))
+        db.session.commit()
+        out = service.companies_section(db.session, uid, service.range_start("90d", now), now)
+    row = next(r for r in out["by_role"] if r["role"] == "SWE")
+    assert row["applied"] == 3
+    assert row["interview"] == 2
+    assert row["offer"] == 1
+
+
+def test_companies_favorites_converted(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        job = add_job(uid, company="Acme", discovered_at=now - timedelta(days=2))
+        track(uid, job, created_at=now - timedelta(days=1))
+        add_favorite(uid, "Acme")
+        add_favorite(uid, "Globex")
+        db.session.commit()
+        out = service.companies_section(db.session, uid, service.range_start("90d", now), now)
+    assert out["favorites_total"] == 2
+    assert out["favorites_converted"] == 1
+
+
+def test_companies_reached_interview(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        job = add_job(uid, company="Acme", discovered_at=now - timedelta(days=3))
+        a = track(uid, job, created_at=now - timedelta(days=2))
+        move(a, stage(uid, "phone_screen"), at=now - timedelta(days=1, hours=12))
+        move(a, stage(uid, "interview"), at=now - timedelta(days=1))
+        db.session.commit()
+        out = service.companies_section(db.session, uid, service.range_start("90d", now), now)
+    row = next(c for c in out["top"] if c["company"] == "Acme")
+    assert row["reached_interview"] == 1

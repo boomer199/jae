@@ -92,6 +92,13 @@ def _application_stage_facts(
     return facts
 
 
+def _open_stages(session: Session, user_id: int) -> list[Stage]:
+    """The user's open-group stages, ordered — the milestone lookup basis for several sections."""
+    return (
+        session.query(Stage).filter_by(user_id=user_id, group_="open").order_by(Stage.order).all()
+    )
+
+
 def _milestone_stage(open_stages: list[Stage], key: str, index: int) -> Stage | None:
     """Identify an interview/offer milestone: prefer the seeded key, fall back to position (the
     open stages are an ordered progression). None if the user has too few open stages."""
@@ -350,10 +357,7 @@ def scoring_section(
 
     # calibration: bucket apps by their job's ai_score, compute interview/response rates
     facts = _application_stage_facts(session, user_id, range_start)
-    open_stages = (
-        session.query(Stage).filter_by(user_id=user_id, group_="open").order_by(Stage.order)
-    )
-    interview = _milestone_stage([s for s in open_stages], "interview", 2)
+    interview = _milestone_stage(_open_stages(session, user_id), "interview", 2)
     responders = _substantive_responder_ids(session, list(facts))
     # Calibration buckets apps by their job's score, so the lookup must cover every job behind an
     # in-range application (facts, filtered by Application.created_at) — not just jobs that also
@@ -424,16 +428,7 @@ def sources_section(
         j for (j,) in session.query(Application.job_id).filter(Application.user_id == user_id)
     }
     facts = _application_stage_facts(session, user_id, range_start)
-    interview = _milestone_stage(
-        [
-            s
-            for s in session.query(Stage)
-            .filter_by(user_id=user_id, group_="open")
-            .order_by(Stage.order)
-        ],
-        "interview",
-        2,
-    )
+    interview = _milestone_stage(_open_stages(session, user_id), "interview", 2)
     reached_interview_jobs = {
         f["app"].job_id
         for f in facts.values()
@@ -513,26 +508,9 @@ def companies_section(
     from jae.core.models import FavoriteCompany, Job, RoleType
 
     facts = _application_stage_facts(session, user_id, range_start)
-    interview = _milestone_stage(
-        [
-            s
-            for s in session.query(Stage)
-            .filter_by(user_id=user_id, group_="open")
-            .order_by(Stage.order)
-        ],
-        "interview",
-        2,
-    )
-    offer = _milestone_stage(
-        [
-            s
-            for s in session.query(Stage)
-            .filter_by(user_id=user_id, group_="open")
-            .order_by(Stage.order)
-        ],
-        "offer",
-        3,
-    )
+    open_stages = _open_stages(session, user_id)
+    interview = _milestone_stage(open_stages, "interview", 2)
+    offer = _milestone_stage(open_stages, "offer", 3)
     job_ids = [f["app"].job_id for f in facts.values()]
     jobs = {j.id: j for j in session.query(Job).filter(Job.id.in_(job_ids))} if job_ids else {}
 

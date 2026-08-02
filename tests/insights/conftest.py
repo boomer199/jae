@@ -6,7 +6,12 @@ from datetime import UTC, datetime
 from jae.core.models import (
     Application,
     EmailMessage,
+    FavoriteCompany,
+    ImportRun,
+    ImportRunSource,
     Job,
+    JobSource,
+    RoleType,
     ScoringProfile,
     SpendLog,
     Stage,
@@ -40,6 +45,7 @@ def add_job(
     source_key: str = "greenhouse",
     discovered_at: datetime | None = None,
     review_status: str = "new",
+    role_type_id: int | None = None,
 ) -> Job:
     job = Job(
         user_id=user_id,
@@ -52,10 +58,56 @@ def add_job(
         deterministic_score=deterministic_score,
         scored_at=discovered_at if ai_score is not None else None,
         discovered_at=discovered_at or datetime.now(UTC),
+        role_type_id=role_type_id,
     )
     db.session.add(job)
     db.session.flush()
     return job
+
+
+def add_role_type(user_id: int, key: str = "swe", display_name: str = "SWE") -> RoleType:
+    role = RoleType(user_id=user_id, key=key, display_name=display_name)
+    db.session.add(role)
+    db.session.flush()
+    return role
+
+
+def add_favorite(user_id: int, company: str) -> FavoriteCompany:
+    fav = FavoriteCompany(user_id=user_id, company=company)
+    db.session.add(fav)
+    db.session.flush()
+    return fav
+
+
+def add_import_source(
+    user_id: int,
+    source_type: str = "greenhouse",
+    *,
+    fetched: int,
+    added: int,
+    duplicates: int,
+    errors: int,
+    started_at: datetime,
+) -> ImportRunSource:
+    """Seed a JobSource + ImportRun + linking ImportRunSource row, for source-effectiveness
+    tests exercising the ImportRun/ImportRunSource yield-stats join."""
+    source = JobSource(user_id=user_id, key=source_type, source_type=source_type)
+    db.session.add(source)
+    db.session.flush()
+    run = ImportRun(user_id=user_id, started_at=started_at)
+    db.session.add(run)
+    db.session.flush()
+    irs = ImportRunSource(
+        import_run_id=run.id,
+        job_source_id=source.id,
+        fetched=fetched,
+        added=added,
+        duplicates=duplicates,
+        errors=errors,
+    )
+    db.session.add(irs)
+    db.session.flush()
+    return irs
 
 
 def track(user_id: int, job: Job, *, created_at: datetime | None = None) -> Application:
