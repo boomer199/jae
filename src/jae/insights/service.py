@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 
 from sqlalchemy.orm import Session
 
-from jae.core.models import Application, EmailMessage, Stage, StageTransition
+from jae.core.models import Application, EmailMessage, Job, ScoringProfile, Stage, StageTransition
 
 RANGE_KEYS: tuple[str, ...] = ("30d", "90d", "12mo", "all")
 _RANGE_DAYS: dict[str, int | None] = {"30d": 30, "90d": 90, "12mo": 365, "all": None}
@@ -258,4 +258,140 @@ def funnel_section(
         "outcomes": outcomes,
         "velocity": velocity,
         "stuck": stuck,
+    }
+
+
+def activity_section(
+    session: Session, user_id: int, range_start: datetime | None, now: datetime
+) -> dict[str, Any]:
+    discovered = [d for (d,) in session.query(Job.discovered_at).filter(Job.user_id == user_id)]
+    tracked = [
+        d for (d,) in session.query(Application.created_at).filter(Application.user_id == user_id)
+    ]
+    responses = [
+        _aware(r)
+        for (r, c) in session.query(EmailMessage.received_at, EmailMessage.classification).filter(
+            EmailMessage.user_id == user_id
+        )
+        if (c or {}).get("type") in _SUBSTANTIVE_TYPES
+    ]
+    advanced: list[datetime] = []
+    for t in (
+        session.query(StageTransition)
+        .join(Application, Application.id == StageTransition.application_id)
+        .filter(Application.user_id == user_id)
+    ):
+        advanced.append(_aware(t.created_at))
+
+    anchors = [_aware(d) for d in discovered + tracked] + responses + advanced
+    if range_start is not None:
+        anchors = [a for a in anchors if a >= range_start]
+    start = range_start if range_start is not None else (min(anchors) if anchors else now)
+    weeks = _week_series(start, now)
+    index = {w: i for i, w in enumerate(weeks)}
+
+    def bucketize(values: list[datetime]) -> list[int]:
+        counts = [0] * len(weeks)
+        for v in values:
+            av = _aware(v)
+            if range_start is not None and av < range_start:
+                continue
+            key = _week_key(av)
+            if key in index:
+                counts[index[key]] += 1
+        return counts
+
+    return {
+        "weeks": weeks,
+        "discovered": bucketize([_aware(d) for d in discovered]),
+        "tracked": bucketize([_aware(d) for d in tracked]),
+        "advanced": bucketize(advanced),
+        "responses": bucketize(responses),
+    }
+
+
+_AI_BUCKETS = [
+    (0, 9),
+    (10, 19),
+    (20, 29),
+    (30, 39),
+    (40, 49),
+    (50, 59),
+    (60, 69),
+    (70, 79),
+    (80, 89),
+    (90, 100),
+]
+_CALIB_BUCKETS = [("<60", 0, 59), ("60-74", 60, 74), ("75-84", 75, 84), ("85-100", 85, 100)]
+
+
+def _histogram(scores: list[int]) -> list[dict[str, Any]]:
+    out = []
+    for lo, hi in _AI_BUCKETS:
+        out.append({"bucket": f"{lo}-{hi}", "count": sum(1 for s in scores if lo <= s <= hi)})
+    return out
+
+
+def scoring_section(
+    session: Session, user_id: int, range_start: datetime | None, now: datetime
+) -> dict[str, Any]:
+    jobs_q = session.query(Job).filter(Job.user_id == user_id)
+    if range_start is not None:
+        jobs_q = jobs_q.filter(Job.discovered_at >= range_start)
+    jobs = jobs_q.all()
+    ai_scores = [j.ai_score for j in jobs if j.ai_score is not None]
+    det_scores = [j.deterministic_score for j in jobs if j.deterministic_score is not None]
+
+    profile = (
+        session.query(ScoringProfile).filter_by(user_id=user_id, role_type_id=None).first()
+        or session.query(ScoringProfile).filter_by(user_id=user_id).first()
+    )
+    threshold = profile.ai_threshold if profile is not None else 70
+
+    # calibration: bucket apps by their job's ai_score, compute interview/response rates
+    facts = _application_stage_facts(session, user_id, range_start)
+    open_stages = (
+        session.query(Stage).filter_by(user_id=user_id, group_="open").order_by(Stage.order)
+    )
+    interview = _milestone_stage([s for s in open_stages], "interview", 2)
+    responders = _substantive_responder_ids(session, list(facts))
+    job_score = {j.id: j.ai_score for j in jobs}
+    calibration = []
+    for label, lo, hi in _CALIB_BUCKETS:
+        in_bucket = [
+            f
+            for f in facts.values()
+            if (sc := job_score.get(f["app"].job_id)) is not None and lo <= sc <= hi
+        ]
+        n = len(in_bucket)
+        iv = sum(
+            1
+            for f in in_bucket
+            if interview is not None
+            and f["max_open_order"] is not None
+            and f["max_open_order"] >= interview.order
+        )
+        resp = sum(1 for f in in_bucket if f["app"].id in responders)
+        calibration.append(
+            {
+                "bucket": label,
+                "applications": n,
+                "interview_rate": _rate(iv, n),
+                "response_rate": _rate(resp, n),
+            }
+        )
+
+    tracked_job_ids = {j.id for j in jobs if j.review_status == "tracked"}
+    return {
+        "ai_distribution": _histogram(ai_scores),
+        "deterministic_distribution": _histogram(det_scores),
+        "threshold": threshold,
+        "scored_count": len(ai_scores),
+        "above_threshold_count": sum(1 for s in ai_scores if s >= threshold),
+        "discovery_funnel": {
+            "discovered": len(jobs),
+            "scored": len(ai_scores),
+            "tracked": len(tracked_job_ids),
+        },
+        "calibration": calibration,
     }

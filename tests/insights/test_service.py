@@ -61,3 +61,33 @@ def test_funnel_empty_user_returns_zeros(app) -> None:
     assert out["total_applications"] == 0
     assert out["outcomes"]["interview_rate"] is None
     assert out["stuck"] == []
+
+
+def test_activity_buckets_by_week(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        add_job(uid, discovered_at=now - timedelta(days=2))
+        add_job(uid, discovered_at=now - timedelta(days=9))
+        db.session.commit()
+        out = service.activity_section(db.session, uid, service.range_start("30d", now), now)
+    assert len(out["weeks"]) == len(out["discovered"])
+    assert sum(out["discovered"]) == 2
+
+
+def test_scoring_distribution_calibration_and_threshold(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        for score in (95, 92, 88, 40, 30):
+            add_job(uid, ai_score=score, discovered_at=now - timedelta(days=3))
+        db.session.commit()
+        out = service.scoring_section(db.session, uid, service.range_start("90d", now), now)
+    assert out["threshold"] == 70
+    assert out["scored_count"] == 5
+    assert out["above_threshold_count"] == 3
+    assert sum(b["count"] for b in out["ai_distribution"]) == 5
+    assert out["discovery_funnel"]["discovered"] == 5
+    assert out["discovery_funnel"]["scored"] == 5
+    # calibration buckets present with app counts (rates null when sparse)
+    assert any(b["bucket"] == "85-100" for b in out["calibration"])
