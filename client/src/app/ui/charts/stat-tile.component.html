@@ -1,0 +1,7 @@
+<div class="rounded-card border border-line bg-surface p-4">
+  <p class="text-xs font-semibold uppercase tracking-wide text-muted">{{ label() }}</p>
+  <p class="mt-1 font-serif text-2xl font-semibold text-ink">{{ value() }}</p>
+  @if (hint(); as h) {
+    <p class="mt-1 text-xs text-muted">{{ h }}</p>
+  }
+</div>

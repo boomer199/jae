@@ -1,0 +1,19 @@
+@if (rows().length) {
+  <div class="flex flex-col gap-2">
+    @for (row of rows(); track row.name) {
+      <div>
+        <div class="flex items-baseline justify-between text-sm">
+          <span class="text-ink">{{ row.name }}</span>
+          <span class="text-muted">
+            {{ row.count }}@if (row.pct !== null) { · {{ (row.pct * 100).toFixed(0) }}% } @else { · — }
+          </span>
+        </div>
+        <div class="mt-1 h-2 rounded-control bg-raised">
+          <div class="h-2 rounded-control bg-accent" [style.width.%]="row.widthPct"></div>
+        </div>
+      </div>
+    }
+  </div>
+} @else {
+  <p class="text-sm text-muted">No applications yet.</p>
+}

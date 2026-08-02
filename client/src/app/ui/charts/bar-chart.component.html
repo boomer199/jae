@@ -1,0 +1,21 @@
+@if (rows().length) {
+  <div class="flex flex-col gap-1.5 overflow-x-auto">
+    @for (row of rows(); track row.label) {
+      <div class="flex items-center gap-2 text-sm">
+        <span class="w-28 shrink-0 truncate text-muted">{{ row.label }}</span>
+        <svg
+          class="h-4 flex-1"
+          viewBox="0 0 100 10"
+          preserveAspectRatio="none"
+          role="img"
+          [attr.aria-label]="row.label + ': ' + row.value"
+        >
+          <rect x="0" y="1" height="8" [attr.width]="row.widthPct" class="fill-accent" rx="1"></rect>
+        </svg>
+        <span class="w-10 shrink-0 text-right tabular-nums text-ink">{{ row.value }}</span>
+      </div>
+    }
+  </div>
+} @else {
+  <p class="text-sm text-muted">No data.</p>
+}

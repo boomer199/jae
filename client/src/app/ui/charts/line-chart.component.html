@@ -1,0 +1,30 @@
+@if (weeks().length) {
+  <div class="overflow-x-auto">
+    <svg
+      [attr.viewBox]="'0 0 ' + W + ' ' + H"
+      class="h-32 w-full min-w-[24rem]"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="Weekly activity"
+    >
+      @for (line of lines(); track line.name) {
+        <polyline
+          [attr.points]="line.points"
+          fill="none"
+          [class]="line.klass"
+          stroke-width="1"
+          vector-effect="non-scaling-stroke"
+        ></polyline>
+      }
+    </svg>
+  </div>
+  <div class="mt-2 flex flex-wrap gap-3 text-xs text-muted">
+    @for (line of lines(); track line.name) {
+      <span class="inline-flex items-center gap-1">
+        <span class="inline-block h-2 w-2 rounded-full" [class]="line.klass + '-dot'"></span>{{ line.name }}
+      </span>
+    }
+  </div>
+} @else {
+  <p class="text-sm text-muted">No activity yet.</p>
+}
