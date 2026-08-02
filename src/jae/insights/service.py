@@ -124,13 +124,6 @@ def _substantive_responder_ids(session: Session, app_ids: list[int]) -> set[int]
     return out
 
 
-def _job_field(session: Session, job_id: int, field: str) -> str:
-    from jae.core.models import Job
-
-    value = session.query(getattr(Job, field)).filter(Job.id == job_id).scalar()
-    return str(value) if value is not None else ""
-
-
 def _velocity(
     session: Session, facts: dict[int, StageFacts], interview: Stage | None
 ) -> dict[str, Any]:
@@ -246,8 +239,7 @@ def funnel_section(
     stuck_candidates: list[dict[str, Any]] = [
         {
             "application_id": f["app"].id,
-            "company": _job_field(session, f["app"].job_id, "company"),
-            "title": _job_field(session, f["app"].job_id, "title"),
+            "job_id": f["app"].job_id,
             "stage_name": stage_by_id[f["app"].stage_id].display_name,
             "days_in_stage": f["days_in_stage"],
         }
@@ -257,7 +249,30 @@ def funnel_section(
         and stage_by_id[f["app"].stage_id].group_ == "open"
         and f["days_in_stage"] > _STUCK_DAYS
     ]
-    stuck = sorted(stuck_candidates, key=lambda r: int(r["days_in_stage"]), reverse=True)[:10]
+    stuck_candidates.sort(key=lambda r: int(r["days_in_stage"]), reverse=True)
+    stuck_candidates = stuck_candidates[:10]
+    # Batch-fetch company/title for just the ≤10 stuck rows, instead of a per-row query.
+    stuck_job_ids = [r["job_id"] for r in stuck_candidates]
+    job_fields: dict[int, tuple[str, str]] = (
+        {
+            job_id: (company, title)
+            for job_id, company, title in session.query(Job.id, Job.company, Job.title).filter(
+                Job.id.in_(stuck_job_ids)
+            )
+        }
+        if stuck_job_ids
+        else {}
+    )
+    stuck = [
+        {
+            "application_id": r["application_id"],
+            "company": job_fields.get(r["job_id"], ("", ""))[0],
+            "title": job_fields.get(r["job_id"], ("", ""))[1],
+            "stage_name": r["stage_name"],
+            "days_in_stage": r["days_in_stage"],
+        }
+        for r in stuck_candidates
+    ]
 
     return {
         "total_applications": total,
@@ -282,13 +297,24 @@ def activity_section(
         )
         if (c or {}).get("type") in _SUBSTANTIVE_TYPES
     ]
+    # "Advanced" = transitions where the destination stage's order is greater than the source
+    # stage's order. Scoped to open-group orders (matching _application_stage_facts' progress
+    # convention elsewhere in this module): the track-in transition (from_stage_id IS NULL) and
+    # any move into/out of a closed stage (rejected/withdrawn/accepted — offset past every open
+    # order so it isn't a meaningful "advance") are excluded, along with lateral/backward moves.
+    open_order_by_stage_id = {s.id: s.order for s in _open_stages(session, user_id)}
     advanced: list[datetime] = []
     for t in (
         session.query(StageTransition)
         .join(Application, Application.id == StageTransition.application_id)
         .filter(Application.user_id == user_id)
     ):
-        advanced.append(_aware(t.created_at))
+        if t.from_stage_id is None:
+            continue
+        from_order = open_order_by_stage_id.get(t.from_stage_id)
+        to_order = open_order_by_stage_id.get(t.to_stage_id)
+        if from_order is not None and to_order is not None and to_order > from_order:
+            advanced.append(_aware(t.created_at))
 
     anchors = [_aware(d) for d in discovered + tracked] + responses + advanced
     if range_start is not None:

@@ -84,6 +84,21 @@ def test_activity_buckets_by_week(app) -> None:
     assert sum(out["discovered"]) == 2
 
 
+def test_activity_advanced_counts_only_forward_moves(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        job = add_job(uid, discovered_at=now - timedelta(days=10))
+        # Track-in (from=None -> applied), then one forward move (applied -> interview), then
+        # one closing move (interview -> rejected) — only the forward move should count.
+        a = track(uid, job, created_at=now - timedelta(days=9))
+        move(a, stage(uid, "interview"), at=now - timedelta(days=8))
+        move(a, stage(uid, "rejected"), at=now - timedelta(days=7))
+        db.session.commit()
+        out = service.activity_section(db.session, uid, service.range_start("90d", now), now)
+    assert sum(out["advanced"]) == 1
+
+
 def test_scoring_distribution_calibration_and_threshold(app) -> None:
     with app.app_context():
         uid = make_user()
