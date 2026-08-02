@@ -91,3 +91,17 @@ def test_scoring_distribution_calibration_and_threshold(app) -> None:
     assert out["discovery_funnel"]["scored"] == 5
     # calibration buckets present with app counts (rates null when sparse)
     assert any(b["bucket"] == "85-100" for b in out["calibration"])
+
+
+def test_scoring_calibration_includes_apps_whose_job_predates_range(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        # Job discovered well before the 90d range, but its application was created in-range:
+        # calibration should still count it (it filters on application date, not job date).
+        job = add_job(uid, ai_score=90, discovered_at=now - timedelta(days=200))
+        track(uid, job, created_at=now - timedelta(days=3))
+        db.session.commit()
+        out = service.scoring_section(db.session, uid, service.range_start("90d", now), now)
+    bucket = next(b for b in out["calibration"] if b["bucket"] == "85-100")
+    assert bucket["applications"] == 1

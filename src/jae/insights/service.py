@@ -355,7 +355,21 @@ def scoring_section(
     )
     interview = _milestone_stage([s for s in open_stages], "interview", 2)
     responders = _substantive_responder_ids(session, list(facts))
-    job_score = {j.id: j.ai_score for j in jobs}
+    # Calibration buckets apps by their job's score, so the lookup must cover every job behind an
+    # in-range application (facts, filtered by Application.created_at) — not just jobs that also
+    # pass the discovered_at range filter (jobs above), or apps whose job predates the range would
+    # be silently dropped from every bucket.
+    facts_job_ids = {f["app"].job_id for f in facts.values()}
+    job_score: dict[int, int | None] = (
+        {
+            job_id: score
+            for job_id, score in session.query(Job.id, Job.ai_score).filter(
+                Job.id.in_(facts_job_ids)
+            )
+        }
+        if facts_job_ids
+        else {}
+    )
     calibration = []
     for label, lo, hi in _CALIB_BUCKETS:
         in_bucket = [
