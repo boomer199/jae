@@ -120,6 +120,10 @@ export class InsightsComponent {
     (this.scoring()?.ai_distribution ?? []).map((b) => ({ label: b.bucket, value: b.count })),
   );
 
+  /** Interview/response rate by AI-score bucket — the "do higher scores convert?" payoff. */
+  readonly calibration = computed(() => this.scoring()?.calibration ?? []);
+  readonly calibrationEmpty = computed(() => this.calibration().every((b) => b.applications === 0));
+
   readonly sources = computed(() => this.data()?.sources ?? []);
 
   readonly companies = computed(() => this.data()?.companies ?? null);
@@ -138,7 +142,21 @@ export class InsightsComponent {
     return Math.min(100, Math.round(((s?.mtd_usd ?? 0) / budget) * 100));
   });
 
+  /** Weekly spend per source — the spend-over-time trend, alongside the by-source total bars. */
+  readonly spendSeries = computed<{ weeks: string[]; series: Series[] }>(() => {
+    const s = this.spend();
+    const bySourceSeries = (s?.by_source_series ?? {}) as Record<string, number[]>;
+    return {
+      weeks: s?.weeks ?? [],
+      series: Object.entries(bySourceSeries).map(([name, values]) => ({ name, values })),
+    };
+  });
+
   usd(value: number | undefined): string {
     return usd(value);
+  }
+
+  pct(value: number | null | undefined): string {
+    return pct(value);
   }
 }
