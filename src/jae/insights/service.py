@@ -600,7 +600,10 @@ def spend_section(
     # job_count on ai_scoring logs (a batch call can score many jobs) is the denominator here,
     # not a count of Job rows — the cost is amortized per job within the scoring batch.
     n_scored = sum(row.job_count for row in logs if row.source == "ai_scoring")
-    n_apps = session.query(Application).filter(Application.user_id == user_id).count()
+    n_apps_q = session.query(Application).filter(Application.user_id == user_id)
+    if range_start is not None:
+        n_apps_q = n_apps_q.filter(Application.created_at >= range_start)
+    n_apps = n_apps_q.count()
     materials_q = session.query(PreparedMaterial).filter(PreparedMaterial.user_id == user_id)
     if range_start is not None:
         materials_q = materials_q.filter(PreparedMaterial.generated_at >= range_start)

@@ -248,6 +248,30 @@ def test_spend_section_totals_and_series(app) -> None:
     assert out["efficiency"]["cost_per_job_scored"] == round(0.10 / 5, 4)
 
 
+def test_spend_section_cost_per_application_is_range_scoped(app) -> None:
+    from tests.insights.conftest import add_spend
+
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        add_spend(
+            uid,
+            source="materials",
+            model="claude-sonnet-5",
+            cost=0.30,
+            created_at=now - timedelta(days=2),
+        )
+        for _ in range(2):
+            job = add_job(uid, discovered_at=now - timedelta(days=3))
+            track(uid, job, created_at=now - timedelta(days=2))
+        old_job = add_job(uid, discovered_at=now - timedelta(days=210))
+        track(uid, old_job, created_at=now - timedelta(days=200))
+        db.session.commit()
+        out = service.spend_section(db.session, uid, service.range_start("30d", now), now)
+    materials_cost = next(r["usd"] for r in out["by_source"] if r["source"] == "materials")
+    assert out["efficiency"]["cost_per_application"] == round(materials_cost / 2, 4)
+
+
 def test_build_insights_returns_all_sections(app) -> None:
     with app.app_context():
         uid = make_user()
