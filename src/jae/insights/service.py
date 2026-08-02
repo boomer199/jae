@@ -409,3 +409,180 @@ def scoring_section(
         },
         "calibration": calibration,
     }
+
+
+def sources_section(
+    session: Session, user_id: int, range_start: datetime | None, now: datetime
+) -> dict[str, Any]:
+    from jae.core.models import ImportRun, ImportRunSource, Job, JobSource
+
+    jobs_q = session.query(Job).filter(Job.user_id == user_id)
+    if range_start is not None:
+        jobs_q = jobs_q.filter(Job.discovered_at >= range_start)
+    jobs = jobs_q.all()
+    tracked_job_ids = {
+        j for (j,) in session.query(Application.job_id).filter(Application.user_id == user_id)
+    }
+    facts = _application_stage_facts(session, user_id, range_start)
+    interview = _milestone_stage(
+        [
+            s
+            for s in session.query(Stage)
+            .filter_by(user_id=user_id, group_="open")
+            .order_by(Stage.order)
+        ],
+        "interview",
+        2,
+    )
+    reached_interview_jobs = {
+        f["app"].job_id
+        for f in facts.values()
+        if interview is not None
+        and f["max_open_order"] is not None
+        and f["max_open_order"] >= interview.order
+    }
+
+    per_source: dict[str, dict[str, Any]] = {}
+    for j in jobs:
+        row = per_source.setdefault(
+            j.source_key or "unknown",
+            {
+                "source": j.source_key or "unknown",
+                "jobs": 0,
+                "_scores": [],
+                "tracked": 0,
+                "applied": 0,
+                "reached_interview": 0,
+                "fetched": 0,
+                "added": 0,
+                "duplicates": 0,
+                "errors": 0,
+            },
+        )
+        row["jobs"] += 1
+        if j.ai_score is not None:
+            row["_scores"].append(j.ai_score)
+        if j.id in tracked_job_ids:
+            row["tracked"] += 1
+            row["applied"] += 1
+        if j.id in reached_interview_jobs:
+            row["reached_interview"] += 1
+
+    runs_q = session.query(ImportRunSource).join(ImportRun).filter(ImportRun.user_id == user_id)
+    if range_start is not None:
+        runs_q = runs_q.filter(ImportRun.started_at >= range_start)
+    source_type_by_id = {s.id: s.source_type for s in session.query(JobSource)}
+    for irs in runs_q:
+        key = source_type_by_id.get(irs.job_source_id, "unknown")
+        row = per_source.setdefault(
+            key,
+            {
+                "source": key,
+                "jobs": 0,
+                "_scores": [],
+                "tracked": 0,
+                "applied": 0,
+                "reached_interview": 0,
+                "fetched": 0,
+                "added": 0,
+                "duplicates": 0,
+                "errors": 0,
+            },
+        )
+        row["fetched"] += irs.fetched or 0
+        row["added"] += irs.added or 0
+        row["duplicates"] += irs.duplicates or 0
+        row["errors"] += irs.errors or 0
+
+    rows = []
+    for row in per_source.values():
+        scores = row.pop("_scores")
+        row["avg_ai_score"] = round(sum(scores) / len(scores), 1) if scores else None
+        rows.append(row)
+    rows.sort(key=lambda r: (r["applied"], r["jobs"]), reverse=True)
+    return {"sources": rows}
+
+
+# The `tracked` and `applied` per-source counts are intentionally equal — track-in creates the
+# application, so "applied" mirrors "tracked" here; kept as separate columns for the frontend table.
+
+
+def companies_section(
+    session: Session, user_id: int, range_start: datetime | None, now: datetime
+) -> dict[str, Any]:
+    from jae.core.models import FavoriteCompany, Job, RoleType
+
+    facts = _application_stage_facts(session, user_id, range_start)
+    interview = _milestone_stage(
+        [
+            s
+            for s in session.query(Stage)
+            .filter_by(user_id=user_id, group_="open")
+            .order_by(Stage.order)
+        ],
+        "interview",
+        2,
+    )
+    offer = _milestone_stage(
+        [
+            s
+            for s in session.query(Stage)
+            .filter_by(user_id=user_id, group_="open")
+            .order_by(Stage.order)
+        ],
+        "offer",
+        3,
+    )
+    job_ids = [f["app"].job_id for f in facts.values()]
+    jobs = {j.id: j for j in session.query(Job).filter(Job.id.in_(job_ids))} if job_ids else {}
+
+    by_company: dict[str, dict[str, int]] = {}
+    for f in facts.values():
+        job = jobs.get(f["app"].job_id)
+        if job is None:
+            continue
+        row = by_company.setdefault(job.company, {"applications": 0, "reached_interview": 0})
+        row["applications"] += 1
+        if (
+            interview is not None
+            and f["max_open_order"] is not None
+            and f["max_open_order"] >= interview.order
+        ):
+            row["reached_interview"] += 1
+    top_rows: list[dict[str, Any]] = [{"company": c, **v} for c, v in by_company.items()]
+    top = sorted(top_rows, key=lambda r: r["applications"], reverse=True)[:10]
+
+    favorites = session.query(FavoriteCompany).filter_by(user_id=user_id).all()
+    tracked_companies = {
+        jobs[f["app"].job_id].company for f in facts.values() if f["app"].job_id in jobs
+    }
+    favorites_converted = sum(1 for fav in favorites if fav.company in tracked_companies)
+
+    roles = {r.id: r.display_name for r in session.query(RoleType).filter_by(user_id=user_id)}
+    by_role: dict[int, dict[str, int]] = {}
+    for f in facts.values():
+        job = jobs.get(f["app"].job_id)
+        if job is None or job.role_type_id is None:
+            continue
+        role_type_id: int = job.role_type_id
+        row = by_role.setdefault(role_type_id, {"applied": 0, "interview": 0, "offer": 0})
+        row["applied"] += 1
+        if (
+            interview is not None
+            and f["max_open_order"] is not None
+            and f["max_open_order"] >= interview.order
+        ):
+            row["interview"] += 1
+        if (
+            offer is not None
+            and f["max_open_order"] is not None
+            and f["max_open_order"] >= offer.order
+        ):
+            row["offer"] += 1
+
+    return {
+        "top": top,
+        "favorites_total": len(favorites),
+        "favorites_converted": favorites_converted,
+        "by_role": [{"role": roles.get(rid, "Unknown"), **v} for rid, v in by_role.items()],
+    }

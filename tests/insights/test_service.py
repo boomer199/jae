@@ -105,3 +105,33 @@ def test_scoring_calibration_includes_apps_whose_job_predates_range(app) -> None
         out = service.scoring_section(db.session, uid, service.range_start("90d", now), now)
     bucket = next(b for b in out["calibration"] if b["bucket"] == "85-100")
     assert bucket["applications"] == 1
+
+
+def test_sources_rollup(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        for _ in range(3):
+            add_job(
+                uid, source_key="greenhouse", ai_score=80, discovered_at=now - timedelta(days=1)
+            )
+        add_job(uid, source_key="lever", ai_score=60, discovered_at=now - timedelta(days=1))
+        db.session.commit()
+        out = service.sources_section(db.session, uid, service.range_start("90d", now), now)
+    rows = {r["source"]: r for r in out["sources"]}
+    assert rows["greenhouse"]["jobs"] == 3
+    assert rows["greenhouse"]["avg_ai_score"] == 80.0
+
+
+def test_companies_and_roles(app) -> None:
+    with app.app_context():
+        uid = make_user()
+        now = datetime(2026, 8, 1, tzinfo=UTC)
+        for company in ("Acme", "Acme", "Globex"):
+            job = add_job(uid, company=company, discovered_at=now - timedelta(days=2))
+            track(uid, job, created_at=now - timedelta(days=1))
+        db.session.commit()
+        out = service.companies_section(db.session, uid, service.range_start("90d", now), now)
+    top = {c["company"]: c["applications"] for c in out["top"]}
+    assert top["Acme"] == 2
+    assert out["favorites_total"] == 0
