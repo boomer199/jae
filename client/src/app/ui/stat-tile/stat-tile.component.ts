@@ -11,4 +11,5 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 export class StatTileComponent {
   readonly value = input.required<string>();
   readonly label = input.required<string>();
+  readonly hint = input<string | undefined>(undefined);
 }

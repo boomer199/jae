@@ -1,2 +1,5 @@
 <div class="font-mono text-2xl font-semibold tabular-nums">{{ value() }}</div>
 <div class="text-xs font-medium text-muted">{{ label() }}</div>
+@if (hint(); as h) {
+  <div class="mt-1 text-xs text-muted">{{ h }}</div>
+}
