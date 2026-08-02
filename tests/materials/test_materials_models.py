@@ -1,6 +1,6 @@
-"""Tests for the Phase 7 materials schema — ResumeDocument, CoverLetterTemplate,
-PreparedMaterial: round-trip the docx bytes and the content JSON blob, plus the unique
-constraint and the user_edited server_default."""
+"""Tests for the Phase 7 materials schema — ResumeDocument and PreparedMaterial: round-trip the
+docx bytes and the content JSON blob, plus the unique constraint and the user_edited
+server_default."""
 
 import pytest
 from flask import Flask
@@ -8,7 +8,6 @@ from sqlalchemy.exc import IntegrityError
 
 from jae.core.models import (
     Application,
-    CoverLetterTemplate,
     Job,
     PreparedMaterial,
     ResumeDocument,
@@ -51,18 +50,6 @@ def test_resume_document_roundtrips_docx_bytes(app: Flask) -> None:
         assert loaded.uploaded_at is not None
 
 
-def test_cover_letter_template_roundtrips_docx_bytes(app: Flask) -> None:
-    with app.app_context():
-        user, _ = _make_user_application()
-        docx_bytes = b"\x50\x4b\x03\x04 fake cover letter bytes"
-        db.session.add(CoverLetterTemplate(user_id=user.id, docx=docx_bytes))
-        db.session.commit()
-
-        loaded = db.session.query(CoverLetterTemplate).filter_by(user_id=user.id).one()
-        assert loaded.docx == docx_bytes
-        assert loaded.uploaded_at is not None
-
-
 def test_prepared_material_roundtrips_content_json_and_docx(app: Flask) -> None:
     with app.app_context():
         user, application = _make_user_application()
@@ -87,7 +74,6 @@ def test_prepared_material_roundtrips_content_json_and_docx(app: Flask) -> None:
         assert loaded.question is None
         assert loaded.content == content
         assert loaded.docx == docx_bytes
-        assert loaded.pdf is None
         assert loaded.user_edited is False
         assert loaded.status == "ok"
         assert loaded.generated_at is not None

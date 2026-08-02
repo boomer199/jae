@@ -80,9 +80,6 @@
           <span class="text-sm font-semibold text-ink">{{ kindLabel(material) }}</span>
           <span class="font-mono text-[11px] text-muted">{{ formatDate(material.generated_at) }}</span>
         </div>
-        @if (material.status === 'needs_review') {
-          <p class="mt-1 text-xs font-semibold text-warn">Needs review — check length and formatting before sending.</p>
-        }
         @if (sentenceMatchNote(material); as note) {
           <p class="mt-1 text-xs text-muted">{{ note }}</p>
         }
@@ -92,14 +89,28 @@
             {{ copiedId() === material.id ? 'Copied' : 'Copy' }}
           </button>
         } @else {
-          <div class="mt-2 flex items-center gap-2">
-            <button jae-button variant="ghost" (click)="downloadPdf(material)">
-              Download PDF
-            </button>
-            <button jae-button variant="ghost" (click)="downloadDocx(material)">
-              Download DOCX
-            </button>
-          </div>
+          <button jae-button variant="ghost" class="mt-2" (click)="downloadDocx(material)">
+            Download DOCX
+          </button>
+          @if (material.kind === 'tailored_resume') {
+            @let changes = bulletChanges(material);
+            @if (changes.length) {
+              <div class="mt-3 flex flex-col gap-2">
+                <p class="text-xs font-semibold text-muted">
+                  {{ changes.length }} bullet{{ changes.length === 1 ? '' : 's' }} tailored — every edit is
+                  the same length or shorter, so your résumé's layout is unchanged:
+                </p>
+                @for (change of changes; track change.index) {
+                  <div class="rounded-control border border-line p-2 text-xs leading-relaxed">
+                    <p class="text-danger"><span class="select-none">−&nbsp;</span>{{ change.before }}</p>
+                    <p class="text-ok"><span class="select-none">+&nbsp;</span>{{ change.after }}</p>
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="mt-2 text-xs text-muted">No changes — your résumé already fit this role well.</p>
+            }
+          }
         }
       </jae-card>
     } @empty {

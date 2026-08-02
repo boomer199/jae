@@ -570,21 +570,10 @@ class ResumeDocument(db.Model):  # type: ignore[name-defined, misc]
     uploaded_at: Mapped[datetime] = mapped_column(default=_utcnow)
 
 
-class CoverLetterTemplate(db.Model):  # type: ignore[name-defined, misc]
-    """A user's single cover-letter template DOCX (unique per user), the style/format source
-    cover-letter generation drafts from."""
-
-    __tablename__ = "cover_letter_template"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
-    docx: Mapped[bytes] = mapped_column(LargeBinary)
-    uploaded_at: Mapped[datetime] = mapped_column(default=_utcnow)
-
-
 class PreparedMaterial(db.Model):  # type: ignore[name-defined, misc]
     """One generated application material (tailored résumé, cover letter, or Q&A answer) for a
-    user's Application; content holds the {text, map} JSON, docx/pdf hold the rendered blobs
-    once rendered, and user_edited flips true once the user hand-edits the generated text."""
+    user's Application; content holds the {text, map} JSON, docx holds the generated DOCX (the
+    deliverable), and user_edited flips true once the user hand-edits the generated text."""
 
     __tablename__ = "prepared_material"
     __table_args__ = (Index("ix_prepared_material_user_application", "user_id", "application_id"),)
@@ -595,7 +584,6 @@ class PreparedMaterial(db.Model):  # type: ignore[name-defined, misc]
     question: Mapped[str | None] = mapped_column(Text, default=None)
     content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     docx: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
-    pdf: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
     model: Mapped[str] = mapped_column(String(64))
     prompt_version: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16), default="ok")

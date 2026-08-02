@@ -1,14 +1,12 @@
 """Tests for the voice-grounded cover-letter/Q&A generator: the prompt-injection boundary
 (voice samples/profile/résumé text in the system turn, job posting/question in the user turn),
-the two structured Anthropic calls, the map-or-cut threshold, and template/default rendering --
-with the SDK client stubbed and render monkeypatched, so no network calls and no LibreOffice."""
+the two structured Anthropic calls, the map-or-cut threshold, and the built-in DOCX letter
+assembly -- with the SDK client stubbed, so no network calls and no renderer/LibreOffice."""
 
-from io import BytesIO
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from docx import Document
 
 from jae.materials import docx_edit, letter
 
@@ -107,16 +105,20 @@ def test_build_draft_user_content_never_contains_voice_sample_text() -> None:
 # --- build_map_system_prompt / build_map_user_content ---------------------------------------
 
 
-def test_build_map_system_prompt_includes_full_knowledgebase_all_kinds() -> None:
-    prompt = letter.build_map_system_prompt(_samples())
+def test_build_map_system_prompt_includes_resume_and_all_sample_kinds() -> None:
+    prompt = letter.build_map_system_prompt(_samples(), {"resume_text": "RESUME FACTS HERE"})
     assert "Cover letter A" in prompt
     assert "Outreach note" in prompt
     assert "Bio" in prompt
+    assert "RESUME FACTS HERE" in prompt  # résumé is part of the grounding record
 
 
-def test_build_map_system_prompt_handles_empty_samples() -> None:
-    prompt = letter.build_map_system_prompt([])
-    assert "empty" in prompt.lower()
+def test_build_map_system_prompt_grounds_on_resume_even_with_no_samples() -> None:
+    """The sparse-sample fix: with zero writing samples the résumé is still the grounding record,
+    so truthful résumé-backed sentences survive instead of every sentence being cut."""
+    prompt = letter.build_map_system_prompt([], {"resume_text": "BUILT AN AI SCENARIO GENERATOR"})
+    assert "BUILT AN AI SCENARIO GENERATOR" in prompt
+    assert "none provided" in prompt.lower()  # samples section notes there are none
 
 
 def test_build_map_user_content_indexes_sentences() -> None:
@@ -255,104 +257,49 @@ def test_generate_grounded_call_shapes_and_adaptive_thinking() -> None:
     assert map_call.kwargs["thinking"] == {"type": "adaptive"}
 
 
-def test_generate_grounded_qa_kind_never_calls_render(monkeypatch: Any) -> None:
-    render_mock = MagicMock()
-    monkeypatch.setattr(letter.render, "docx_to_pdf", render_mock)
+# --- render_cover_letter (no AI, no renderer -- returns the DOCX bytes directly) -------------
 
-    draft = letter.DraftOutput(draft="I would bring my backend experience to this role.")
-    mapped = letter.MapOutput(
-        matches=[letter.SentenceMatch(index=0, source_title="Cover letter A", score=0.9)]
+
+def test_render_cover_letter_builds_header_date_recipient_and_body_paragraphs() -> None:
+    """The one built-in format: sender contact block, date, addressee block (company + location),
+    then the grounded body as separate paragraphs -- no 'Dear'/'Sincerely' scaffolding."""
+    profile = {
+        "identity": {"name": "Everett Villiger"},
+        "contact": {"email": "ev@example.com", "phone": "555-0100", "address": "Piedmont, CA"},
+    }
+    job = letter.JobInfo(
+        company="Acme Corp", title="Backend Engineer", description="...", location="Albany, NY"
     )
-    client = _stub_client(draft, mapped)
+    paragraphs = ["I built scalable systems at Acme.", "I love solving hard problems."]
 
-    result = letter.generate_grounded(
-        client,
-        kind="qa",
-        job=_job(),
-        profile={},
-        samples=_samples(),
-        question="Why do you want to work here?",
-        model="claude-haiku-4-5",
-    )
+    docx_bytes = letter.render_cover_letter(paragraphs, profile, job)
+    texts = [p["text"] for p in docx_edit.parse_paragraphs(docx_bytes) if p["text"].strip()]
 
-    text = " ".join(s.text for s in result.sentences)
-    assert "backend experience" in text
-    render_mock.assert_not_called()
-
-
-# --- render_cover_letter (no AI, render monkeypatched) ----------------------------------------
-
-
-def _fake_docx_to_pdf(docx_bytes: bytes) -> bytes:
-    """Stand-in for render.docx_to_pdf that echoes the DOCX's paragraph text back as bytes, so
-    tests can assert on rendered content without LibreOffice."""
-    paragraphs = docx_edit.parse_paragraphs(docx_bytes)
-    text = "\n".join(p["text"] for p in paragraphs)
-    return b"%PDF-fake\n" + text.encode()
+    # sender contact block
+    assert texts[0] == "Everett Villiger"
+    assert "ev@example.com" in texts
+    assert "555-0100" in texts
+    assert "Piedmont, CA" in texts
+    # addressee block (company + location), and no salutation/sign-off
+    assert "Acme Corp Hiring Team" in texts
+    assert "Albany, NY" in texts
+    assert not any(t.startswith("Dear ") for t in texts)
+    assert "Sincerely," not in texts
+    # each body paragraph is its own paragraph, kept in order
+    assert "I built scalable systems at Acme." in texts
+    assert "I love solving hard problems." in texts
 
 
-def test_render_cover_letter_no_template_builds_default_and_embeds_kept_sentences(
-    monkeypatch: Any,
-) -> None:
-    sentences = [
-        letter.GroundedSentence(
-            text="I built scalable systems at Acme.", source_title="Cover letter A", score=0.9
-        ),
-        letter.GroundedSentence(
-            text="I love solving hard problems.", source_title="Bio", score=0.8
-        ),
-    ]
-    monkeypatch.setattr(letter.render, "docx_to_pdf", _fake_docx_to_pdf)
-
-    docx_bytes, pdf_bytes = letter.render_cover_letter(
-        sentences, None, {"identity": {"name": "Everett Villiger"}}, _job()
-    )
-
-    assert pdf_bytes.startswith(b"%PDF-fake")
-    assert b"I built scalable systems at Acme." in pdf_bytes
-    assert b"I love solving hard problems." in pdf_bytes
-    assert b"Everett Villiger" in pdf_bytes
-
-    paragraphs = docx_edit.parse_paragraphs(docx_bytes)
-    assert any(p["text"] == "Dear Acme Corp Hiring Team," for p in paragraphs)
+def test_clean_location_reformats_scraped_us_location_else_passes_through() -> None:
+    assert letter._clean_location("USA NY Albany") == "Albany, NY"
+    assert letter._clean_location("USA CA San Francisco") == "San Francisco, CA"
+    assert letter._clean_location("Remote") == "Remote"
+    assert letter._clean_location("New York, NY") == "New York, NY"  # already clean, untouched
 
 
-def test_render_cover_letter_with_template_injects_body_placeholder(monkeypatch: Any) -> None:
-    document = Document()
-    document.add_paragraph("Letterhead Co.")
-    document.add_paragraph(letter._BODY_PLACEHOLDER)
-    document.add_paragraph("Sincerely, Everett")
-    buf = BytesIO()
-    document.save(buf)
-    template_docx = buf.getvalue()
-
-    sentences = [
-        letter.GroundedSentence(text="I bring strong backend skills.", source_title="A", score=0.9)
-    ]
-    monkeypatch.setattr(letter.render, "docx_to_pdf", _fake_docx_to_pdf)
-
-    docx_bytes, pdf_bytes = letter.render_cover_letter(sentences, template_docx, {}, _job())
-
-    paragraphs = docx_edit.parse_paragraphs(docx_bytes)
-    assert len(paragraphs) == 3  # placeholder replaced in place, no new paragraph added
-    assert paragraphs[1]["text"] == "I bring strong backend skills."
-    assert b"I bring strong backend skills." in pdf_bytes
-    assert b"Letterhead Co." in pdf_bytes
-
-
-def test_render_cover_letter_with_template_no_placeholder_appends_body(monkeypatch: Any) -> None:
-    document = Document()
-    document.add_paragraph("Letterhead Co.")
-    document.add_paragraph("Sincerely, Everett")
-    buf = BytesIO()
-    document.save(buf)
-    template_docx = buf.getvalue()
-
-    sentences = [letter.GroundedSentence(text="Grounded body text.", source_title="A", score=0.9)]
-    monkeypatch.setattr(letter.render, "docx_to_pdf", _fake_docx_to_pdf)
-
-    docx_bytes, _pdf_bytes = letter.render_cover_letter(sentences, template_docx, {}, _job())
-
-    paragraphs = docx_edit.parse_paragraphs(docx_bytes)
-    assert len(paragraphs) == 3
-    assert paragraphs[2]["text"] == "Grounded body text."
+def test_render_cover_letter_omits_location_line_when_job_has_none() -> None:
+    job = letter.JobInfo(company="Acme Corp", title="Eng", description="...")  # location=""
+    docx_bytes = letter.render_cover_letter(["Body."], {"identity": {"name": "E"}}, job)
+    texts = [p["text"] for p in docx_edit.parse_paragraphs(docx_bytes) if p["text"].strip()]
+    assert "Acme Corp Hiring Team" in texts
+    assert "Body." in texts

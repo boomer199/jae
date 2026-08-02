@@ -15,7 +15,6 @@ from jae.core import crypto
 from jae.core.models import (
     Application,
     CandidateProfile,
-    CoverLetterTemplate,
     Job,
     PreparedMaterial,
     ResumeDocument,
@@ -105,40 +104,38 @@ def run_materials(
     job_row = db.session.get(Job, application.job_id)
     assert job_row is not None
     job = resume.JobInfo(
-        company=job_row.company, title=job_row.title, description=job_row.description
+        company=job_row.company,
+        title=job_row.title,
+        description=job_row.description,
+        location=job_row.location or "",
     )
 
     candidate = db.session.query(CandidateProfile).filter_by(user_id=user_id).one_or_none()
     profile = _profile_dict(candidate)
     sample_rows = db.session.query(WritingSample).filter_by(user_id=user_id).all()
     samples = [{"kind": s.kind, "title": s.title, "body": s.body} for s in sample_rows]
-    template_row = db.session.query(CoverLetterTemplate).filter_by(user_id=user_id).one_or_none()
-    template_docx = template_row.docx if template_row is not None else None
 
     client = scoring_ai.make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
 
     content: dict[str, Any]
     docx_bytes: bytes | None
-    pdf_bytes: bytes | None
     status: str
     usage: tuple[int, int]
 
     if kind == "tailored_resume":
         assert base_resume_docx is not None
         result = resume.tailor_resume(client, base_resume_docx, job, profile, model=model)
-        docx_bytes, pdf_bytes, status = result.docx, result.pdf, result.status
+        docx_bytes, status = result.docx, "ok"
         content = {"bullet_map": result.bullet_map}
         usage = result.usage
     elif kind == "cover_letter":
         grounded = letter.generate_grounded(
             client, kind="cover_letter", job=job, profile=profile, samples=samples, model=model
         )
-        docx_bytes, pdf_bytes = letter.render_cover_letter(
-            grounded.sentences, template_docx, profile, job
-        )
+        docx_bytes = letter.render_cover_letter(grounded.paragraphs, profile, job)
         status = "ok"
         content = {
-            "text": " ".join(s.text for s in grounded.sentences),
+            "text": "\n\n".join(grounded.paragraphs),
             "kept": len(grounded.sentences),
             "dropped": grounded.dropped,
         }
@@ -153,10 +150,10 @@ def run_materials(
             question=question,
             model=model,
         )
-        docx_bytes, pdf_bytes = None, None
+        docx_bytes = None
         status = "ok"
         content = {
-            "text": " ".join(s.text for s in grounded.sentences),
+            "text": "\n\n".join(grounded.paragraphs),
             "kept": len(grounded.sentences),
             "dropped": grounded.dropped,
         }
@@ -178,7 +175,6 @@ def run_materials(
         question=question if kind == "qa" else None,
         content=content,
         docx=docx_bytes,
-        pdf=pdf_bytes,
         model=model,
         prompt_version=_PROMPT_VERSION,
         status=status,

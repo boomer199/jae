@@ -1,6 +1,5 @@
-"""Tests for the Phase 7 materials API: upload/download the base résumé and
-cover-letter-template DOCX (multipart upload, binary download), user-scoped, and
-non-DOCX uploads rejected with 422."""
+"""Tests for the Phase 7 materials API: upload/download the base résumé DOCX (multipart upload,
+binary download), user-scoped, with non-DOCX uploads rejected with 422."""
 
 import zipfile
 from io import BytesIO
@@ -124,62 +123,6 @@ def test_second_user_cannot_read_or_download_first_users_resume(client: FlaskCli
 
 
 # ---------------------------------------------------------------------------
-# cover-letter-template
-# ---------------------------------------------------------------------------
-
-
-def test_upload_cover_letter_template_returns_metadata(client: FlaskClient) -> None:
-    h = _auth(client)
-    resp = _upload(
-        client, h, "/api/materials/cover-letter-template", _make_docx_bytes(), "template.docx"
-    )
-    assert resp.status_code == 200
-    body = resp.get_json()
-    assert body["uploaded_at"] is not None
-    assert "filename" not in body
-
-
-def test_get_cover_letter_template_metadata_before_upload_404(client: FlaskClient) -> None:
-    h = _auth(client)
-    assert client.get("/api/materials/cover-letter-template", headers=h).status_code == 404
-
-
-def test_download_cover_letter_template_returns_exact_bytes_and_headers(
-    client: FlaskClient,
-) -> None:
-    h = _auth(client)
-    docx_bytes = _make_docx_bytes()
-    _upload(client, h, "/api/materials/cover-letter-template", docx_bytes, "template.docx")
-
-    resp = client.get("/api/materials/cover-letter-template/download", headers=h)
-    assert resp.status_code == 200
-    assert resp.data == docx_bytes
-    assert resp.headers["Content-Type"].startswith(DOCX_MIME)
-    assert "attachment" in resp.headers["Content-Disposition"]
-
-
-def test_upload_cover_letter_template_pdf_rejected_422(client: FlaskClient) -> None:
-    h = _auth(client)
-    resp = _upload(client, h, "/api/materials/cover-letter-template", _pdf_bytes(), "template.pdf")
-    assert resp.status_code == 422
-    body = resp.get_json()
-    assert "docx" in body["message"].lower()
-
-
-def test_second_user_cannot_read_or_download_first_users_cover_letter_template(
-    client: FlaskClient,
-) -> None:
-    ha = _auth(client, "a@example.com")
-    hb = _auth(client, "b@example.com")
-    _upload(client, ha, "/api/materials/cover-letter-template", _make_docx_bytes(), "t.docx")
-
-    assert client.get("/api/materials/cover-letter-template", headers=hb).status_code == 404
-    assert (
-        client.get("/api/materials/cover-letter-template/download", headers=hb).status_code == 404
-    )
-
-
-# ---------------------------------------------------------------------------
 # security + coverage (zip bomb, filename sanitization, missing file, replace)
 # ---------------------------------------------------------------------------
 
@@ -219,11 +162,11 @@ def test_upload_missing_file_part_returns_422(client: FlaskClient) -> None:
     assert resp.status_code == 422
 
 
-def test_cover_letter_template_replaces_existing(client: FlaskClient) -> None:
+def test_resume_replaces_existing(client: FlaskClient) -> None:
     h = _auth(client)
-    _upload(client, h, "/api/materials/cover-letter-template", _make_docx_bytes("v1"), "t1.docx")
+    _upload(client, h, "/api/materials/resume", _make_docx_bytes("v1"), "r1.docx")
     v2 = _make_docx_bytes("v2 distinct content")
-    _upload(client, h, "/api/materials/cover-letter-template", v2, "t2.docx")
-    dl = client.get("/api/materials/cover-letter-template/download", headers=h)
+    _upload(client, h, "/api/materials/resume", v2, "r2.docx")
+    dl = client.get("/api/materials/resume/download", headers=h)
     assert dl.status_code == 200
     assert dl.data == v2

@@ -1,8 +1,7 @@
-"""Materials API blueprint -- upload/download the user's base résumé and cover-letter
-template DOCX (one row each, upload replaces), the gated AI generation estimate/run/progress
-endpoints, and the per-application prepared-materials list + download (Task 7); the first
-file-upload/download endpoints in the codebase, establishing the multipart-in / binary-out
-pattern."""
+"""Materials API blueprint -- upload/download the user's base résumé DOCX (one row, upload
+replaces), the gated AI generation estimate/run/progress endpoints, and the per-application
+prepared-materials list + download; the first file-upload/download endpoints in the codebase,
+establishing the multipart-in / binary-out pattern."""
 
 import zipfile
 from io import BytesIO
@@ -15,8 +14,6 @@ from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
 
 from jae.api.schemas.materials import (
-    CoverLetterTemplateMetaSchema,
-    MaterialsDownloadQuerySchema,
     MaterialsEstimateQuerySchema,
     MaterialsEstimateSchema,
     MaterialsRunProgressSchema,
@@ -27,7 +24,6 @@ from jae.api.schemas.materials import (
 )
 from jae.core.models import (
     Application,
-    CoverLetterTemplate,
     PreparedMaterial,
     ResumeDocument,
     UserSettings,
@@ -41,7 +37,7 @@ blp = Blueprint(
     "Materials",
     __name__,
     url_prefix="/api/materials",
-    description="Base résumé + cover-letter-template files, AI generation estimate/run",
+    description="Base résumé file, AI generation estimate/run",
 )
 
 # A separate Blueprint (same file, mirrors jobs.py/triage.py and settings_core.py/
@@ -56,7 +52,6 @@ applications_blp = Blueprint(
 )
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-PDF_MIME = "application/pdf"
 _UPLOAD_MESSAGE = "Upload a .docx so we can keep your formatting identical"
 
 
@@ -175,62 +170,10 @@ class ResumeDownload(MethodView):
         )
 
 
-@blp.route("/cover-letter-template")
-class CoverLetterTemplateItem(MethodView):
-    @blp.doc(operationId="getCoverLetterTemplate")
-    @blp.response(200, CoverLetterTemplateMetaSchema)
-    @jwt_required()
-    def get(self) -> CoverLetterTemplate:
-        row = (
-            db.session.query(CoverLetterTemplate).filter_by(user_id=current_user_id()).one_or_none()
-        )
-        if row is None:
-            abort(404, message="No cover-letter template uploaded yet.")
-        assert row is not None
-        return row
-
-    @blp.doc(operationId="uploadCoverLetterTemplate", requestBody=_UPLOAD_REQUEST_BODY)
-    @blp.response(200, CoverLetterTemplateMetaSchema)
-    @jwt_required()
-    def post(self) -> CoverLetterTemplate:
-        data, _filename = _read_docx_upload(default_filename="cover-letter-template.docx")
-        user_id = current_user_id()
-        existing = db.session.query(CoverLetterTemplate).filter_by(user_id=user_id).one_or_none()
-        if existing is not None:
-            db.session.delete(existing)
-            db.session.flush()
-        row = CoverLetterTemplate(user_id=user_id, docx=data)
-        db.session.add(row)
-        db.session.commit()
-        return row
-
-
-@blp.route("/cover-letter-template/download")
-class CoverLetterTemplateDownload(MethodView):
-    @blp.doc(operationId="downloadCoverLetterTemplate", responses=_DOWNLOAD_RESPONSES)
-    @jwt_required()
-    def get(self) -> Response:
-        row = (
-            db.session.query(CoverLetterTemplate).filter_by(user_id=current_user_id()).one_or_none()
-        )
-        if row is None:
-            abort(404, message="No cover-letter template uploaded yet.")
-        assert row is not None
-        return send_file(
-            BytesIO(row.docx),
-            mimetype=DOCX_MIME,
-            as_attachment=True,
-            download_name="cover-letter-template.docx",
-        )
-
-
 _MATERIAL_DOWNLOAD_RESPONSES = {
     200: {
-        "description": "The rendered material (PDF or DOCX, per ?format=).",
-        "content": {
-            PDF_MIME: {"schema": {"type": "string", "format": "binary"}},
-            DOCX_MIME: {"schema": {"type": "string", "format": "binary"}},
-        },
+        "description": "The generated material as a DOCX file.",
+        "content": {DOCX_MIME: {"schema": {"type": "string", "format": "binary"}}},
     }
 }
 
@@ -261,21 +204,18 @@ class MaterialsRunProgress(MethodView):
 @blp.route("/<int:material_id>/download")
 class MaterialDownload(MethodView):
     @blp.doc(operationId="downloadMaterial", responses=_MATERIAL_DOWNLOAD_RESPONSES)
-    @blp.arguments(MaterialsDownloadQuerySchema, location="query")
     @jwt_required()
-    def get(self, query_args: dict[str, Any], material_id: int) -> Response:
+    def get(self, material_id: int) -> Response:
         material = _owned_or_404(PreparedMaterial, material_id)
-        fmt = query_args["format"]
-        data = material.pdf if fmt == "pdf" else material.docx
+        data = material.docx
         if data is None:
-            abort(404, message=f"No {fmt} rendered for this material.")
+            abort(404, message="No DOCX generated for this material.")
         assert data is not None
-        mimetype = PDF_MIME if fmt == "pdf" else DOCX_MIME
         return send_file(
             BytesIO(data),
-            mimetype=mimetype,
+            mimetype=DOCX_MIME,
             as_attachment=True,
-            download_name=f"{material.kind}-{material.id}.{fmt}",
+            download_name=f"{material.kind}-{material.id}.docx",
         )
 
 

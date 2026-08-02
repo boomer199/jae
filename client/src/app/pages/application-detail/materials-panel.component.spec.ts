@@ -22,15 +22,11 @@ function setup(applicationId: number | null = 5, materials: PreparedMaterial[] =
   const estimateSpy = vi.spyOn(materialsApi, 'getMaterialsEstimate');
   const runSpy = vi.spyOn(appMaterialsApi, 'runMaterials');
   const progressSpy = vi.spyOn(materialsApi, 'getMaterialsRunProgress');
-  const downloadSpy = vi.spyOn(materialsApi, 'downloadMaterial$Pdf');
-  const downloadDocxSpy = vi.spyOn(
-    materialsApi,
-    'downloadMaterial$VndOpenxmlformatsOfficedocumentWordprocessingmlDocument',
-  );
+  const downloadDocxSpy = vi.spyOn(materialsApi, 'downloadMaterial');
   const fixture = TestBed.createComponent(MaterialsPanelComponent);
   fixture.componentRef.setInput('applicationId', applicationId);
   fixture.detectChanges();
-  return { fixture, listSpy, estimateSpy, runSpy, progressSpy, downloadSpy, downloadDocxSpy };
+  return { fixture, listSpy, estimateSpy, runSpy, progressSpy, downloadDocxSpy };
 }
 
 function buttons(el: HTMLElement): HTMLButtonElement[] {
@@ -82,17 +78,18 @@ describe('MaterialsPanelComponent', () => {
     expect(rows[1].textContent).toContain('Cover letter');
   });
 
-  it('shows a needs_review note and Download PDF/DOCX links for a résumé row', async () => {
+  it('downloads a résumé as DOCX (no PDF) and shows the per-bullet before/after diff', async () => {
     const material: PreparedMaterial = {
       id: 3,
       application_id: 5,
       kind: 'tailored_resume',
-      content: { bullet_map: [] },
-      status: 'needs_review',
+      content: {
+        bullet_map: [{ index: 2, before: 'Delivered features full-stack', after: 'Built full-stack features' }],
+      },
+      status: 'ok',
       generated_at: '2026-07-15T00:00:00Z',
     };
-    const { fixture, downloadSpy, downloadDocxSpy } = setup(5, [material]);
-    downloadSpy.mockReturnValue(of(new Blob(['pdf bytes'], { type: 'application/pdf' })));
+    const { fixture, downloadDocxSpy } = setup(5, [material]);
     downloadDocxSpy.mockReturnValue(of(new Blob(['docx bytes'], { type: 'application/vnd.docx' })));
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-url');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
@@ -100,15 +97,17 @@ describe('MaterialsPanelComponent', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Needs review');
-    findButton(el, 'Download PDF').dispatchEvent(new Event('click'));
-    expect(downloadSpy).toHaveBeenCalledWith({ material_id: 3, format: 'pdf' });
+    // The diff renders both the old and new bullet text; no PDF button exists.
+    expect(el.textContent).toContain('Delivered features full-stack');
+    expect(el.textContent).toContain('Built full-stack features');
+    expect(el.textContent).toContain('1 bullet tailored');
+    expect(buttons(el).some((b) => b.textContent?.trim() === 'Download PDF')).toBe(false);
 
     findButton(el, 'Download DOCX').dispatchEvent(new Event('click'));
-    expect(downloadDocxSpy).toHaveBeenCalledWith({ material_id: 3, format: 'docx' });
+    expect(downloadDocxSpy).toHaveBeenCalledWith({ material_id: 3 });
   });
 
-  it('shows the "N of M sentences matched" note for cover_letter/qa results', async () => {
+  it('shows the "N of M sentences kept" grounding note for cover_letter/qa results', async () => {
     const letterMaterial: PreparedMaterial = {
       id: 4,
       application_id: 5,
@@ -122,7 +121,7 @@ describe('MaterialsPanelComponent', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('3 of 5 sentences matched your writing');
+    expect(el.textContent).toContain('3 of 5 sentences kept — 2 cut as unsupported');
   });
 
   it('omits the sentence-match note for a tailored_resume result', async () => {

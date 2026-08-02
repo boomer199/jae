@@ -1,7 +1,7 @@
 """Tests for the résumé tailoring pipeline: the prompt-injection boundary (bullets/profile in
 the system turn, the job posting in the user turn), the structured Anthropic call, and the
-render + page-count retry/needs_review guard -- with the SDK client stubbed and render
-monkeypatched, so no network calls and no LibreOffice dependency."""
+length-cap guard that keeps the layout pixel-identical -- with the SDK client stubbed, so no
+network calls and no renderer/LibreOffice dependency."""
 
 from io import BytesIO
 from typing import Any
@@ -76,6 +76,21 @@ def test_build_system_prompt_includes_profile_identity_and_anti_fabrication() ->
     assert "Invent nothing" in prompt
 
 
+def test_build_system_prompt_includes_resume_text_context_for_truthful_matching() -> None:
+    """The candidate's full résumé (trusted) is fed as context so the model can surface a
+    job-relevant skill only where the candidate's own work truthfully used it."""
+    prompt = resume.build_system_prompt(
+        [], {"resume_text": "SKILLS: Python, React, AWS Bedrock"}, budgets={}
+    )
+    assert "SKILLS: Python, React, AWS Bedrock" in prompt
+    assert "Invent nothing" in prompt  # hard anti-fabrication rule still present
+
+
+def test_build_system_prompt_omits_resume_context_section_when_absent() -> None:
+    prompt = resume.build_system_prompt([], {}, budgets={})
+    assert "full résumé text follows" not in prompt
+
+
 def test_build_user_content_truncates_and_labels_job_description_as_untrusted() -> None:
     job = resume.JobInfo(company="Acme", title="Engineer", description="x" * 3000)
     content = resume.build_user_content(job)
@@ -112,14 +127,18 @@ def test_rephrase_bullets_parses_structured_payload_and_returns_usage() -> None:
     assert "thinking" not in kwargs  # haiku rejects adaptive thinking
 
 
-def test_rephrase_bullets_includes_adaptive_thinking_for_claude_sonnet_5() -> None:
+def test_rephrase_bullets_omits_thinking_even_for_sonnet() -> None:
+    """Thinking is deliberately disabled for this bounded structured-rephrasing call, even on
+    models that support adaptive thinking: a long thinking pass can consume the whole max_tokens
+    budget and truncate the JSON to nothing (stop_reason=max_tokens). See rephrase_bullets."""
     canned = resume.RephraseOutput(rephrasings=[])
     client = _stub_client(canned)
 
     resume.rephrase_bullets(client, "c", "s", "claude-sonnet-5")
 
     _, kwargs = client.messages.stream.call_args
-    assert kwargs["thinking"] == {"type": "adaptive"}
+    assert "thinking" not in kwargs
+    assert kwargs["max_tokens"] == resume._MAX_TOKENS
 
 
 def test_rephrase_bullets_raises_when_parsed_output_is_none() -> None:
@@ -135,35 +154,29 @@ def test_rephrase_bullets_raises_when_parsed_output_is_none() -> None:
         resume.rephrase_bullets(fake_client, "c", "s", "claude-haiku-4-5")
 
 
-# --- tailor_resume (full pipeline, render monkeypatched) ------------------------------------
+# --- tailor_resume (no renderer, no page-count guard -- the length cap is the only guard) ----
 
 
-def test_tailor_resume_happy_path_ok_status_updates_bullets_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_tailor_resume_happy_path_updates_bullets_only_and_reports_usage() -> None:
     base_docx = _build_base_docx()
+    # Both rephrasings are shorter than their originals, so the length cap applies them both.
     canned = resume.RephraseOutput(
         rephrasings=[
             resume.Rephrasing(index=2, text="Cut pipeline latency 50% end-to-end"),
-            resume.Rephrasing(index=3, text="Led onboarding for four new hires"),
+            resume.Rephrasing(index=3, text="Onboarded four new hires"),
         ]
     )
-    client = _stub_client(canned)
-
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
+    client = _stub_client(canned, input_tokens=120, output_tokens=45)
 
     result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
 
-    assert result.status == "ok"
-    assert result.pdf == b"%PDF-fake"
-
+    assert result.usage == (120, 45)  # the single AI call's usage, verbatim
     paragraphs = docx_edit.parse_paragraphs(result.docx)
     assert len(paragraphs) == 4  # identical paragraph count
     assert paragraphs[0]["text"] == "Everett Villiger"  # untouched
     assert paragraphs[1]["text"] == "Software Engineer at Acme"  # untouched
     assert paragraphs[2]["text"] == "Cut pipeline latency 50% end-to-end"
-    assert paragraphs[3]["text"] == "Led onboarding for four new hires"
+    assert paragraphs[3]["text"] == "Onboarded four new hires"
 
     assert result.bullet_map == [
         {
@@ -174,42 +187,52 @@ def test_tailor_resume_happy_path_ok_status_updates_bullets_only(
         {
             "index": 3,
             "before": "Led onboarding for 4 new hires",
-            "after": "Led onboarding for four new hires",
+            "after": "Onboarded four new hires",
         },
     ]
 
 
-def test_tailor_resume_forced_overflow_yields_needs_review_after_bounded_retries(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_tailor_resume_rejects_rephrasing_longer_than_original() -> None:
+    """A rephrasing longer than the original bullet is dropped, not applied -- a longer bullet
+    risks wrapping onto a new line and shifting the whole résumé down, breaking pixel-identical
+    layout. This length cap is now the ONLY guard against reflow (there is no render/page-count
+    check), so the original text stays and the bullet never appears in bullet_map."""
     base_docx = _build_base_docx()
+    original_2 = "Built a data pipeline that cut latency in half"
     canned = resume.RephraseOutput(
         rephrasings=[
-            resume.Rephrasing(index=2, text="Cut pipeline latency by half using X end to end"),
-            resume.Rephrasing(index=3, text="Led onboarding for 4 new hires across two teams"),
+            resume.Rephrasing(index=2, text=original_2 + "!"),  # 1 char longer -> rejected
+            resume.Rephrasing(index=3, text="Onboarded 4 hires"),  # shorter -> applied
         ]
     )
     client = _stub_client(canned)
 
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    calls = {"n": 0}
+    result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
 
-    def _fake_page_count(_pdf_bytes: bytes) -> int:
-        calls["n"] += 1
-        return 1 if calls["n"] == 1 else 2  # first call is the baseline; every call after overflows
+    paragraphs = docx_edit.parse_paragraphs(result.docx)
+    assert paragraphs[2]["text"] == original_2  # unchanged: over-length rephrasing rejected
+    assert paragraphs[3]["text"] == "Onboarded 4 hires"
+    assert [c["index"] for c in result.bullet_map] == [3]
 
-    monkeypatch.setattr(resume.render, "page_count", _fake_page_count)
+
+def test_tailor_resume_skips_noop_rephrasing_identical_to_original() -> None:
+    """A rephrasing byte-identical to the original is a no-op: it is not applied and does not
+    appear in bullet_map, so bullet_map reports only bullets that actually changed."""
+    base_docx = _build_base_docx()
+    canned = resume.RephraseOutput(
+        rephrasings=[
+            resume.Rephrasing(index=2, text="Built a data pipeline that cut latency in half"),
+            resume.Rephrasing(index=3, text="Onboarded 4 hires"),
+        ]
+    )
+    client = _stub_client(canned)
 
     result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
 
-    assert result.status == "needs_review"
-    # One initial call plus at most _MAX_RETRIES(=2) re-prompts -- never unbounded.
-    assert client.messages.stream.call_count == 1 + resume._MAX_RETRIES
+    assert [c["index"] for c in result.bullet_map] == [3]  # index 2 was a no-op, skipped
 
 
-def test_tailor_resume_ignores_non_bullet_indices_returned_by_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_tailor_resume_ignores_non_bullet_indices_returned_by_model() -> None:
     base_docx = _build_base_docx()
     canned = resume.RephraseOutput(
         rephrasings=[
@@ -219,9 +242,6 @@ def test_tailor_resume_ignores_non_bullet_indices_returned_by_model(
     )
     client = _stub_client(canned)
 
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
-
     result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
 
     paragraphs = docx_edit.parse_paragraphs(result.docx)
@@ -230,15 +250,10 @@ def test_tailor_resume_ignores_non_bullet_indices_returned_by_model(
     assert all(change["index"] != 0 for change in result.bullet_map)
 
 
-def test_tailor_resume_system_prompt_targets_only_bullet_indices(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_tailor_resume_system_prompt_targets_only_bullet_indices() -> None:
     base_docx = _build_base_docx()
     canned = resume.RephraseOutput(rephrasings=[resume.Rephrasing(index=2, text="New bullet")])
     client = _stub_client(canned)
-
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
 
     resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
 
@@ -250,39 +265,7 @@ def test_tailor_resume_system_prompt_targets_only_bullet_indices(
     assert "[3]" in system_prompt
 
 
-def test_tailor_resume_overflow_resolved_by_retry_yields_ok_and_sums_usage(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    base_docx = _build_base_docx()
-    canned = resume.RephraseOutput(
-        rephrasings=[
-            resume.Rephrasing(index=2, text="Cut latency in half"),
-            resume.Rephrasing(index=3, text="Led onboarding"),
-        ]
-    )
-    client = _stub_client(canned, input_tokens=100, output_tokens=40)
-
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    seq = [1, 2, 1]  # baseline, overflow after first edit, resolved after one retry
-    calls = {"n": 0}
-
-    def _page_count(_pdf: bytes) -> int:
-        i = calls["n"]
-        calls["n"] += 1
-        return seq[i] if i < len(seq) else 1
-
-    monkeypatch.setattr(resume.render, "page_count", _page_count)
-
-    result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
-
-    assert result.status == "ok"
-    assert client.messages.stream.call_count == 2  # initial + exactly one retry
-    assert result.usage == (200, 80)  # summed across both AI calls
-
-
-def test_tailor_resume_caps_bullets_sent_to_model_at_max_bullets(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_tailor_resume_caps_bullets_sent_to_model_at_max_bullets() -> None:
     document = Document()
     bullet_count = resume._MAX_BULLETS + 10
     for i in range(bullet_count):
@@ -293,15 +276,14 @@ def test_tailor_resume_caps_bullets_sent_to_model_at_max_bullets(
 
     # A (unrealistically) cooperative model that tries to rephrase every bullet, including ones
     # past the cap it was never told about -- defense in depth on top of the prompt-side cap.
+    # Each "New bullet {i}" is shorter than its "Bullet number {i}" original, so the length cap
+    # accepts every capped bullet.
     canned = resume.RephraseOutput(
         rephrasings=[
             resume.Rephrasing(index=i, text=f"New bullet {i}") for i in range(bullet_count)
         ]
     )
     client = _stub_client(canned)
-
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
 
     result = resume.tailor_resume(client, base_docx, _job(), {}, model="claude-haiku-4-5")
 
@@ -316,9 +298,7 @@ def test_tailor_resume_caps_bullets_sent_to_model_at_max_bullets(
     assert all(change["index"] < resume._MAX_BULLETS for change in result.bullet_map)
 
 
-def test_tailor_resume_no_bullets_returns_original_without_ai_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_tailor_resume_no_bullets_returns_original_without_ai_call() -> None:
     document = Document()
     document.add_heading("Everett Villiger", level=1)
     document.add_paragraph("Plain summary line, not a bullet.")
@@ -327,12 +307,9 @@ def test_tailor_resume_no_bullets_returns_original_without_ai_call(
     base = buf.getvalue()
 
     client = _stub_client(resume.RephraseOutput(rephrasings=[]))
-    monkeypatch.setattr(resume.render, "docx_to_pdf", lambda b: b"%PDF-fake")
-    monkeypatch.setattr(resume.render, "page_count", lambda b: 1)
 
     result = resume.tailor_resume(client, base, _job(), {}, model="claude-haiku-4-5")
 
-    assert result.status == "ok"
     assert result.bullet_map == []
     assert result.usage == (0, 0)
     assert result.docx == base  # original returned untouched

@@ -1,6 +1,7 @@
 /** Reusable materials panel (application detail + job detail) — three cost-gated AI actions
  * (résumé/cover letter/Q&A) via the followups estimate→confirm→run→poll pattern, a newest-first
- * history with PDF download/Copy, and an optional deferred `applicationId` resolver for auto-track. */
+ * history with DOCX download/Copy, a per-bullet before/after diff for tailored résumés, and an
+ * optional deferred `applicationId` resolver for auto-track. */
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
@@ -113,9 +114,10 @@ export class MaterialsPanelComponent implements OnDestroy {
     return content?.text ?? '';
   }
 
-  /** "N of M sentences matched your writing" note for cover_letter/qa results -- content.kept
-   * and content.dropped come from letter.py's map-or-cut grounding pass (background.py). Null
-   * when the kind doesn't carry a sentence match (tailored_resume) or the counts are missing. */
+  /** Grounding note for cover_letter/qa results — content.kept/content.dropped come from
+   * letter.py's fabrication-filter pass (background.py): kept = sentences backed by the user's
+   * résumé/writing (or conventional), dropped = unsupported claims cut. Null for résumé rows or
+   * when the counts are missing. */
   sentenceMatchNote(material: PreparedMaterial): string | null {
     if (material.kind !== 'cover_letter' && material.kind !== 'qa') return null;
     const content = material.content as { kept?: number; dropped?: number } | null | undefined;
@@ -123,7 +125,9 @@ export class MaterialsPanelComponent implements OnDestroy {
     const dropped = content?.dropped;
     if (typeof kept !== 'number' || typeof dropped !== 'number') return null;
     const total = kept + dropped;
-    return `${kept} of ${total} sentences matched your writing — add more samples for longer letters.`;
+    if (total === 0) return null;
+    if (dropped === 0) return `All ${total} sentences are grounded in your résumé and writing.`;
+    return `${kept} of ${total} sentences kept — ${dropped} cut as unsupported by your résumé or writing.`;
   }
 
   toggleQuestionBox(): void {
@@ -166,14 +170,29 @@ export class MaterialsPanelComponent implements OnDestroy {
     void this.startRun(kind, this.pendingQuestion);
   }
 
-  downloadPdf(material: PreparedMaterial): void {
+  /** Before/after bullet edits for a tailored résumé (content.bullet_map from resume.py), shown
+   * as an inline diff so the user reviews exactly what the AI changed. Since every edit is
+   * equal-or-shorter than the original, this diff is also the proof the layout stays intact.
+   * Empty for other kinds, or when the model changed nothing. */
+  bulletChanges(material: PreparedMaterial): { index: number; before: string; after: string }[] {
+    if (material.kind !== 'tailored_resume') return [];
+    const content = material.content as
+      | { bullet_map?: { index: number; before: string; after: string }[] }
+      | null
+      | undefined;
+    return content?.bullet_map ?? [];
+  }
+
+  /** The generated DOCX is the deliverable (the user exports a PDF from Word/Docs if a portal
+   * needs one). Standard blob→object-URL→click→revoke download. */
+  downloadDocx(material: PreparedMaterial): void {
     if (material.id == null) return;
-    this.materialsApi.downloadMaterial$Pdf({ material_id: material.id, format: 'pdf' }).subscribe({
+    this.materialsApi.downloadMaterial({ material_id: material.id }).subscribe({
       next: (blob) => {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = `${material.kind ?? 'material'}-${material.id}.pdf`;
+        anchor.download = `${material.kind ?? 'material'}-${material.id}.docx`;
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
@@ -181,30 +200,6 @@ export class MaterialsPanelComponent implements OnDestroy {
       },
       error: () => this.runError.set(DOWNLOAD_ERROR_MESSAGE),
     });
-  }
-
-  /** The DOCX is the editable artifact the spec calls out alongside the PDF -- same
-   * blob→object-URL→click→revoke pattern as downloadPdf(), different format param. */
-  downloadDocx(material: PreparedMaterial): void {
-    if (material.id == null) return;
-    this.materialsApi
-      .downloadMaterial$VndOpenxmlformatsOfficedocumentWordprocessingmlDocument({
-        material_id: material.id,
-        format: 'docx',
-      })
-      .subscribe({
-        next: (blob) => {
-          const url = URL.createObjectURL(blob);
-          const anchor = document.createElement('a');
-          anchor.href = url;
-          anchor.download = `${material.kind ?? 'material'}-${material.id}.docx`;
-          document.body.appendChild(anchor);
-          anchor.click();
-          anchor.remove();
-          URL.revokeObjectURL(url);
-        },
-        error: () => this.runError.set(DOWNLOAD_ERROR_MESSAGE),
-      });
   }
 
   copyAnswer(material: PreparedMaterial): void {

@@ -1,25 +1,30 @@
 """Résumé tailoring pipeline: one structured Anthropic call rephrases experience bullets in
-place, then a render + page-count guard re-prompts the longest offenders (bounded retries) so
-a one-page résumé stays one page. Plain data in/out -- no ORM/DB, safe off the main thread."""
+place. Each rewrite is applied only if it is equal-or-shorter than the original bullet, so the
+layout can only ever tighten -- never grow onto a new line or page. No external renderer and
+no page-count check needed. Plain data in/out -- no ORM/DB, safe off the main thread."""
 
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
 import anthropic
 
-from jae.materials import docx_edit, render
-from jae.scoring.ai import _ADAPTIVE_MODELS
+from jae.materials import docx_edit
 
-# Headroom for the structured {rephrasings: [...]} response over a full résumé's bullets.
-_MAX_TOKENS = 4096
+# Comfortable headroom for the structured {rephrasings: [...]} response over a full résumé's
+# bullets (~40 tokens/bullet even at the 60-bullet cap). Thinking is *disabled* for this call
+# (see `rephrase_bullets`), so this whole budget is available to the JSON output -- with
+# adaptive thinking on, a long thinking pass could consume the entire budget and leave the
+# structured output truncated (stop_reason=max_tokens), which parses to nothing.
+_MAX_TOKENS = 8192
 
 # The job description is untrusted scraped data -- truncate what's forwarded, mirroring
 # drafting/ai.py's _JOB_EXCERPT_CHARS.
 _JOB_EXCERPT_CHARS = 1500
 
-# At most this many re-prompts of the longest offending bullets before giving up and
-# returning status="needs_review" instead of silently shipping an overflowing résumé.
-_MAX_RETRIES = 2
+# How much of the candidate's own (trusted) résumé text to include as context, so the model can
+# tell which skills each bullet's work genuinely involved and which bullets are the same project
+# -- the basis for truthful keyword matching. Generous cap; a résumé's plain text is well under.
+_RESUME_CONTEXT_CHARS = 8000
 
 # At most this many bullets are ever sent to the model -- a pathological many-paragraph DOCX
 # (e.g. a mis-parsed table dump) must not inflate the prompt/cost unbounded. Bullets past the
@@ -30,11 +35,13 @@ _MAX_BULLETS = 60
 @dataclass
 class JobInfo:
     """Plain-data job facts -- never the `Job` ORM row -- so this module stays thread-safe
-    and unit-testable without a DB session."""
+    and unit-testable without a DB session. `location` is optional (cover letters use it for the
+    addressee block; résumé tailoring ignores it)."""
 
     company: str
     title: str
     description: str
+    location: str = ""
 
 
 @dataclass
@@ -57,10 +64,8 @@ class BulletChange(TypedDict):
 @dataclass
 class TailorResult:
     docx: bytes
-    pdf: bytes
-    status: str  # "ok" | "needs_review"
     bullet_map: list[BulletChange]
-    usage: tuple[int, int]  # (total_input_tokens, total_output_tokens) across all AI calls
+    usage: tuple[int, int]  # (total_input_tokens, total_output_tokens)
 
 
 def _render_profile_facts(profile: dict[str, Any]) -> list[str]:
@@ -87,11 +92,12 @@ def build_system_prompt(
     budgets: dict[int, int],
 ) -> str:
     """Trusted content only: indexed résumé experience bullets + their character budgets +
-    candidate facts + an anti-fabrication instruction + the output-schema instruction. Never
-    includes the scraped job posting -- that's the untrusted user turn from
-    `build_user_content`. Only paragraphs in `bullets` are ever eligible -- headings, contact
-    lines, and other non-bulletish paragraphs are never listed, so the model has no index to
-    target them with."""
+    candidate facts + the candidate's full résumé text (context for truthful keyword matching) +
+    a keyword-matching instruction + hard anti-fabrication/length rules + the output-schema
+    instruction. Never includes the scraped job posting -- that's the untrusted user turn from
+    `build_user_content`. Only paragraphs in `bullets` are ever eligible for rephrasing --
+    headings, contact lines, and other non-bulletish paragraphs are never listed as an index,
+    so the model can reference the résumé text for context but can only rewrite real bullets."""
     lines = [
         "You are tailoring one candidate's résumé for one job application. JAE never submits "
         "this résumé automatically -- the candidate reviews it before use.",
@@ -109,15 +115,58 @@ def build_system_prompt(
         lines.append(f"- [{bullet['index']}] (max {budget} characters): {bullet['text']}")
     lines.append("")
     lines.extend(_render_profile_facts(profile))
+    resume_text = profile.get("resume_text")
+    if isinstance(resume_text, str) and resume_text.strip():
+        lines.append("")
+        lines.append(
+            "The candidate's full résumé text follows, as trusted context. Use it to see which "
+            "skills and tools each bullet's work genuinely involved -- the same project often "
+            "spans several bullets, and the résumé lists the candidate's real skills -- so you "
+            "can surface a matching keyword truthfully. Never use it to claim anything the "
+            "résumé does not actually support:"
+        )
+        lines.append(resume_text.strip()[:_RESUME_CONTEXT_CHARS])
     lines.append("")
     lines.append(
-        "Rephrase each bullet above to foreground the detail most relevant to the job posting "
-        "given in the next message. Invent nothing -- reuse only facts already present in the "
-        "bullet's own text. Keep every rewrite at or under its stated character budget."
+        "Goal: rewrite each bullet to read as relevant as HONESTLY possible to the job posting "
+        "in the next message -- specifically, match the skills, tools, and keywords the posting "
+        "emphasizes."
+    )
+    lines.append("")
+    lines.append("How to tailor a bullet:")
+    lines.append("1. Note the specific skills, tools, and keywords the posting calls for.")
+    lines.append(
+        "2. If the bullet's own work genuinely involved one of them -- stated in the bullet, "
+        "shown elsewhere in the résumé above for the SAME work, or unambiguously implied by it "
+        "(e.g. 'Angular' implies TypeScript; 'ML models' implies machine learning) -- name that "
+        "keyword explicitly and lead with it."
+    )
+    lines.append("3. Cut filler words to make room, so the rewrite stays within the length budget.")
+    lines.append("")
+    lines.append("Hard rules (these override the goal -- never break one to match a keyword):")
+    lines.append(
+        "1. Invent nothing. Every skill, tool, metric, employer, and claim must be supported by "
+        "the candidate's own résumé above AND must fit the specific work THIS bullet describes. "
+        "Never attach a skill to a bullet whose work did not use it; if you are not certain the "
+        "work used it, leave it out."
     )
     lines.append(
-        "Return structured output only: rephrasings, a list of {index, text} with exactly one "
-        "entry per bullet index listed above."
+        "2. Never exceed a bullet's stated character budget; a rewrite longer than the original "
+        "is discarded unused, so trade words rather than add them."
+    )
+    lines.append(
+        "3. Preserve the bullet's core facts and meaning -- you are re-emphasizing what is "
+        "already true, not rewriting history."
+    )
+    lines.append("")
+    lines.append(
+        "Leave a bullet unchanged only if it has no honest connection to this job. Prefer "
+        "surfacing a real, relevant keyword over a cosmetic reword."
+    )
+    lines.append("")
+    lines.append(
+        "Return structured output only: rephrasings, a list of {index, text} containing ONLY "
+        "the bullets you actually improved."
     )
     return "\n".join(lines)
 
@@ -144,11 +193,15 @@ def build_user_content(job: JobInfo) -> str:
 def rephrase_bullets(
     client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
 ) -> tuple[dict[int, str], tuple[int, int]]:
-    """One structured, streamed call against pre-built prompts -- mirrors
-    `drafting.ai.draft_one`'s output_format/adaptive-thinking call. Touches no ORM object, so
-    it's safe to call from a worker thread. Returns an {index: new_text} map plus
-    (input_tokens, output_tokens). Raises on API error or an unparsable response; the caller
-    isolates failures."""
+    """One structured, streamed call against pre-built prompts. Touches no ORM object, so it's
+    safe to call from a worker thread. Returns an {index: new_text} map plus (input_tokens,
+    output_tokens). Raises on API error or an unparsable response; the caller isolates
+    failures.
+
+    Extended thinking is deliberately NOT enabled here (unlike drafting.ai): this is a bounded
+    structured-rephrasing task, and with adaptive thinking on, a long thinking pass can consume
+    the whole max_tokens budget and truncate the JSON to nothing (stop_reason=max_tokens). A
+    single non-thinking pass is faster, cheaper, and reliably emits the full structured output."""
     kwargs: dict[str, Any] = {
         "model": model,
         "max_tokens": _MAX_TOKENS,
@@ -156,8 +209,6 @@ def rephrase_bullets(
         "messages": [{"role": "user", "content": user_content}],
         "output_format": RephraseOutput,
     }
-    if model in _ADAPTIVE_MODELS:
-        kwargs["thinking"] = {"type": "adaptive"}
 
     with client.messages.stream(**kwargs) as stream:
         message = stream.get_final_message()
@@ -170,13 +221,22 @@ def rephrase_bullets(
     return mapping, (usage.input_tokens, usage.output_tokens)
 
 
-def _tighter_budgets(
-    indices: list[int], base_budgets: dict[int, int], attempt: int
-) -> dict[int, int]:
-    """Shrink each offender's budget by 30% per retry attempt (floor of 1 char) -- gives the
-    model real headroom to cut rather than nudging by a few characters each retry."""
-    factor = 0.7**attempt
-    return {i: max(1, int(base_budgets[i] * factor)) for i in indices}
+def _accept_rephrasings(raw: dict[int, str], before_text: dict[int, str]) -> dict[int, str]:
+    """Keep only rephrasings safe to apply for a pixel-identical résumé: a real bullet index
+    (never a heading/date), a non-empty *actual* change, and -- critically -- no longer than
+    the original. A longer bullet risks wrapping onto a new line and pushing the whole résumé
+    down, so the model exceeding its stated character budget is rejected here deterministically
+    rather than trusted. Equal-or-shorter length keeps every existing wrap point in place, so
+    the layout can only ever tighten, never grow."""
+    accepted: dict[int, str] = {}
+    for idx, text in raw.items():
+        original = before_text.get(idx)
+        if original is None or not text.strip() or text == original:
+            continue
+        if len(text) > len(original):
+            continue
+        accepted[idx] = text
+    return accepted
 
 
 def tailor_resume(
@@ -187,15 +247,11 @@ def tailor_resume(
     *,
     model: str,
 ) -> TailorResult:
-    """Render the base résumé for its baseline page count, rephrase experience bullets in one
-    AI call, apply them in place, and re-render. If the tailored résumé grew past the baseline
-    page count, re-prompt the longest offending bullets with a tighter length budget (at most
-    `_MAX_RETRIES` times); if it's still over after that, the result carries
-    `status="needs_review"` instead of a silently-overflowing résumé. Plain data in, plain
-    bytes out -- no ORM/DB access, so this is safe to call from a background thread."""
-    baseline_pdf = render.docx_to_pdf(base_docx)
-    baseline_pages = render.page_count(baseline_pdf)
-
+    """Rephrase the résumé's experience bullets in place in one AI call and apply only the
+    equal-or-shorter rewrites (see `_accept_rephrasings`), so the tailored résumé keeps every
+    wrap point and can never grow onto a new line or page -- no render or page-count check
+    needed. Plain data in, plain bytes out -- no ORM/DB access, so this is safe to call from a
+    background thread."""
     paragraphs = docx_edit.parse_paragraphs(base_docx)
     bullets = [p for p in paragraphs if p["is_bulletish"]][:_MAX_BULLETS]
     before_text = {b["index"]: b["text"] for b in bullets}
@@ -204,53 +260,19 @@ def tailor_resume(
     # Nothing tailorable (e.g. a table-based résumé whose cells parse_paragraphs can't see) --
     # return the original untouched rather than spend a paid call on an empty bullet list.
     if not bullets:
-        return TailorResult(
-            docx=base_docx, pdf=baseline_pdf, status="ok", bullet_map=[], usage=(0, 0)
-        )
+        return TailorResult(docx=base_docx, bullet_map=[], usage=(0, 0))
 
-    input_tokens = 0
-    output_tokens = 0
     user_content = build_user_content(job)
     system_prompt = build_system_prompt(bullets, profile, budgets=budgets)
-    raw_rephrasings, (u_in, u_out) = rephrase_bullets(client, user_content, system_prompt, model)
-    input_tokens += u_in
-    output_tokens += u_out
-    # Defense in depth: only ever accept bullet indices, even if the model returns something
-    # else -- headings/contact lines/dates must never be rewritten.
-    rephrasings = {idx: text for idx, text in raw_rephrasings.items() if idx in before_text}
+    raw_rephrasings, usage = rephrase_bullets(client, user_content, system_prompt, model)
+    # Only apply real, non-empty, equal-or-shorter changes to real bullet indices -- headings/
+    # contact lines/dates are never eligible, and a bullet can only ever tighten (see
+    # `_accept_rephrasings`), never grow into a new wrapped line.
+    rephrasings = _accept_rephrasings(raw_rephrasings, before_text)
 
     docx_bytes = docx_edit.apply_rephrasings(base_docx, rephrasings)
-    pdf_bytes = render.docx_to_pdf(docx_bytes)
-    pages = render.page_count(pdf_bytes)
-
-    attempt = 0
-    while pages > baseline_pages and rephrasings and attempt < _MAX_RETRIES:
-        attempt += 1
-        offender_count = max(1, (len(rephrasings) + 1) // 2)
-        offenders = sorted(rephrasings, key=lambda i: len(rephrasings[i]), reverse=True)[
-            :offender_count
-        ]
-        tight_budgets = _tighter_budgets(offenders, budgets, attempt)
-        retry_bullets = [b for b in bullets if b["index"] in offenders]
-        retry_system = build_system_prompt(retry_bullets, profile, budgets=tight_budgets)
-        raw_retry, (r_in, r_out) = rephrase_bullets(client, user_content, retry_system, model)
-        input_tokens += r_in
-        output_tokens += r_out
-        rephrasings.update({idx: text for idx, text in raw_retry.items() if idx in offenders})
-
-        docx_bytes = docx_edit.apply_rephrasings(base_docx, rephrasings)
-        pdf_bytes = render.docx_to_pdf(docx_bytes)
-        pages = render.page_count(pdf_bytes)
-
-    status = "ok" if pages <= baseline_pages else "needs_review"
     bullet_map: list[BulletChange] = [
         {"index": idx, "before": before_text[idx], "after": text}
         for idx, text in sorted(rephrasings.items())
     ]
-    return TailorResult(
-        docx=docx_bytes,
-        pdf=pdf_bytes,
-        status=status,
-        bullet_map=bullet_map,
-        usage=(input_tokens, output_tokens),
-    )
+    return TailorResult(docx=docx_bytes, bullet_map=bullet_map, usage=usage)

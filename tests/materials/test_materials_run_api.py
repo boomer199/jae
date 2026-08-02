@@ -215,8 +215,6 @@ def test_full_resume_run_flow_list_and_download(
 
     canned = resume.TailorResult(
         docx=b"tailored-docx-bytes",
-        pdf=b"%PDF-tailored-bytes",
-        status="ok",
         bullet_map=[{"index": 2, "before": "old", "after": "new"}],
         usage=(120, 45),
     )
@@ -250,11 +248,7 @@ def test_full_resume_run_flow_list_and_download(
     assert items[0]["status"] == "ok"
     assert items[0]["model"] == "claude-sonnet-5"
 
-    pdf_download = client.get(f"/api/materials/{material_id}/download?format=pdf", headers=h)
-    assert pdf_download.status_code == 200
-    assert pdf_download.data == b"%PDF-tailored-bytes"
-
-    docx_download = client.get(f"/api/materials/{material_id}/download?format=docx", headers=h)
+    docx_download = client.get(f"/api/materials/{material_id}/download", headers=h)
     assert docx_download.status_code == 200
     assert docx_download.data == b"tailored-docx-bytes"
     assert docx_download.headers["Content-Type"].startswith(DOCX_MIME)
@@ -448,7 +442,6 @@ def test_second_user_cannot_download_first_users_material(client: FlaskClient, a
             kind="tailored_resume",
             content={},
             docx=b"secret-docx",
-            pdf=b"secret-pdf",
             model="claude-sonnet-5",
             prompt_version="v1",
         )
@@ -456,17 +449,17 @@ def test_second_user_cannot_download_first_users_material(client: FlaskClient, a
         db.session.commit()
         material_id = material.id
 
-    own = client.get(f"/api/materials/{material_id}/download?format=pdf", headers=ha)
+    own = client.get(f"/api/materials/{material_id}/download", headers=ha)
     assert own.status_code == 200
-    assert own.data == b"secret-pdf"
+    assert own.data == b"secret-docx"
 
-    other = client.get(f"/api/materials/{material_id}/download?format=pdf", headers=hb)
+    other = client.get(f"/api/materials/{material_id}/download", headers=hb)
     assert other.status_code == 404
 
 
 def test_download_unknown_material_404(client: FlaskClient) -> None:
     h = _auth(client)
-    resp = client.get("/api/materials/999999/download?format=pdf", headers=h)
+    resp = client.get("/api/materials/999999/download", headers=h)
     assert resp.status_code == 404
 
 
@@ -579,15 +572,11 @@ def test_run_materials_folds_resume_text_into_profile_and_builds_samples(
             sentences=[letter.GroundedSentence(text="Hello.", source_title="Sample A", score=0.9)],
             dropped=0,
             usage=(80, 20),
+            paragraphs=["Hello."],
         )
 
-    def fake_render_cover_letter(
-        sentences: list[letter.GroundedSentence],
-        template_docx: bytes | None,
-        profile: dict[str, Any],
-        job: Any,
-    ) -> tuple[bytes, bytes]:
-        return b"letter-docx", b"%PDF-letter"
+    def fake_render_cover_letter(paragraphs: list[str], profile: dict[str, Any], job: Any) -> bytes:
+        return b"letter-docx"
 
     monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
     monkeypatch.setattr(materials_background.letter, "generate_grounded", fake_generate_grounded)
@@ -605,7 +594,6 @@ def test_run_materials_folds_resume_text_into_profile_and_builds_samples(
         assert material is not None
         assert material.kind == "cover_letter"
         assert material.docx == b"letter-docx"
-        assert material.pdf == b"%PDF-letter"
         assert material.content["text"] == "Hello."
         assert material.content["kept"] == 1
         assert material.content["dropped"] == 0
@@ -621,7 +609,7 @@ def test_run_materials_folds_resume_text_into_profile_and_builds_samples(
     ]
 
 
-def test_run_materials_qa_kind_persists_question_and_text_no_docx_pdf(
+def test_run_materials_qa_kind_persists_question_and_text_no_docx(
     app: Any, monkeypatch: Any
 ) -> None:
     uid = _make_user(app, "qa@example.com")
@@ -644,6 +632,7 @@ def test_run_materials_qa_kind_persists_question_and_text_no_docx_pdf(
             sentences=[letter.GroundedSentence(text="Because.", source_title="", score=0.8)],
             dropped=1,
             usage=(50, 15),
+            paragraphs=["Because."],
         )
 
     monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
@@ -665,7 +654,6 @@ def test_run_materials_qa_kind_persists_question_and_text_no_docx_pdf(
         assert material.content["kept"] == 1
         assert material.content["dropped"] == 1
         assert material.docx is None
-        assert material.pdf is None
 
 
 def test_run_materials_second_run_same_kind_replaces_not_duplicates(
@@ -699,15 +687,11 @@ def test_run_materials_second_run_same_kind_replaces_not_duplicates(
             ],
             dropped=0,
             usage=(10, 5),
+            paragraphs=[f"Draft number {call_n['n']}."],
         )
 
-    def fake_render_cover_letter(
-        sentences: list[letter.GroundedSentence],
-        template_docx: bytes | None,
-        profile: dict[str, Any],
-        job: Any,
-    ) -> tuple[bytes, bytes]:
-        return b"letter-docx", b"%PDF-letter"
+    def fake_render_cover_letter(paragraphs: list[str], profile: dict[str, Any], job: Any) -> bytes:
+        return b"letter-docx"
 
     monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
     monkeypatch.setattr(materials_background.letter, "generate_grounded", fake_generate_grounded)

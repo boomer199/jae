@@ -9,7 +9,6 @@ from marshmallow import Schema, ValidationError, fields, validate, validates_sch
 from jae.api.schemas.fields import UTCDateTime
 
 KIND_CHOICES = ["tailored_resume", "cover_letter", "qa"]
-FORMAT_CHOICES = ["pdf", "docx"]
 
 # Mirrors materials/letter.py's _QUESTION_EXCERPT_CHARS -- reject an absurdly long question at
 # the API boundary rather than silently truncating it deep in the prompt builder.
@@ -18,10 +17,6 @@ _QUESTION_MAX_CHARS = 4000
 
 class ResumeDocumentMetaSchema(Schema):
     filename = fields.String(dump_only=True)
-    uploaded_at = UTCDateTime(dump_only=True)
-
-
-class CoverLetterTemplateMetaSchema(Schema):
     uploaded_at = UTCDateTime(dump_only=True)
 
 
@@ -70,7 +65,3 @@ class PreparedMaterialSchema(Schema):
     status = fields.String(dump_only=True)
     user_edited = fields.Boolean(dump_only=True)
     generated_at = UTCDateTime(dump_only=True)
-
-
-class MaterialsDownloadQuerySchema(Schema):
-    format = fields.String(load_default="pdf", validate=validate.OneOf(FORMAT_CHOICES))
