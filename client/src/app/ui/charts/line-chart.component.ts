@@ -35,6 +35,18 @@ export interface Series {
     .series-3-dot {
       background: var(--color-danger);
     }
+    .series-4 {
+      stroke: var(--color-accent-hover);
+    }
+    .series-4-dot {
+      background: var(--color-accent-hover);
+    }
+    .series-5 {
+      stroke: var(--color-muted);
+    }
+    .series-5-dot {
+      background: var(--color-muted);
+    }
   `,
 })
 export class LineChartComponent {
@@ -49,7 +61,7 @@ export class LineChartComponent {
     const stepX = weeks.length > 1 ? this.W / (weeks.length - 1) : 0;
     return this.series().map((s, i) => ({
       name: s.name,
-      klass: `series-${i % 4}`,
+      klass: `series-${i % 6}`,
       points: s.values
         .map((v, x) => `${(x * stepX).toFixed(1)},${(this.H - (v / max) * this.H).toFixed(1)}`)
         .join(' '),

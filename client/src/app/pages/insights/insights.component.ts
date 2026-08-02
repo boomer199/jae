@@ -21,12 +21,59 @@ const RANGES: { key: Range; label: string }[] = [
 
 const LOAD_ERROR_MESSAGE = "Couldn't load your insights.";
 
+/** Local shapes for the `Raw`/`any` nested fields the generated Insights model leaves untyped
+ * (marshmallow declares them as `fields.Raw()` since the backend TypedDicts don't surface in the
+ * OpenAPI schema) — kept in sync with src/jae/insights/service.py's dict shapes by hand. */
+interface Velocity {
+  median_days_to_first_response?: number | null;
+  median_days_to_interview?: number | null;
+}
+interface StuckRow {
+  application_id: number;
+  company: string;
+  title: string;
+  stage_name: string;
+  days_in_stage: number;
+}
+interface DiscoveryFunnel {
+  discovered: number;
+  scored: number;
+  tracked: number;
+}
+interface HistBucket {
+  bucket: string;
+  count: number;
+}
+interface ByRoleRow {
+  role: string;
+  applied: number;
+  interview: number;
+  offer: number;
+}
+interface Efficiency {
+  cost_per_job_scored?: number | null;
+  cost_per_application?: number | null;
+  cost_per_material?: number | null;
+}
+interface MaterialsSummary {
+  by_kind?: { kind: string; count: number }[];
+  edited_rate?: number | null;
+}
+interface ByModelRow {
+  model: string;
+  usd: number;
+}
+
 function pct(value: number | null | undefined): string {
   return value == null ? '—' : `${Math.round(value * 100)}%`;
 }
 
 function usd(value: number | undefined): string {
   return `$${(value ?? 0).toFixed(2)}`;
+}
+
+function usdOrDash(value: number | null | undefined): string {
+  return value == null ? '—' : usd(value);
 }
 
 @Component({
@@ -100,6 +147,14 @@ export class InsightsComponent {
     })),
   );
 
+  /** funnel.stages/stuck are always present (≥1 configured stage) even for a brand-new user, so
+   * length checks are never a valid empty signal — key off the real denominator instead. */
+  readonly funnelEmpty = computed(() => (this.data()?.funnel?.total_applications ?? 0) === 0);
+
+  readonly velocity = computed<Velocity>(() => (this.data()?.funnel?.velocity ?? {}) as Velocity);
+
+  readonly stuck = computed<StuckRow[]>(() => (this.data()?.funnel?.stuck ?? []) as StuckRow[]);
+
   readonly activitySeries = computed<{ weeks: string[]; series: Series[] }>(() => {
     const a = this.data()?.activity;
     if (!a) return { weeks: [], series: [] };
@@ -114,11 +169,41 @@ export class InsightsComponent {
     };
   });
 
+  /** activity.weeks always has ≥1 week (the range's own span, even with zero rows in it), so an
+   * empty-weeks check never fires for a new user — key off every bucketed value being zero. */
+  readonly activityEmpty = computed(() =>
+    this.activitySeries().series.every((s) => s.values.every((v) => v === 0)),
+  );
+
   readonly scoring = computed(() => this.data()?.scoring ?? null);
 
   readonly scoreBars = computed<Bar[]>(() =>
     (this.scoring()?.ai_distribution ?? []).map((b) => ({ label: b.bucket, value: b.count })),
   );
+
+  readonly detBars = computed<Bar[]>(() =>
+    (this.scoring()?.deterministic_distribution ?? []).map((b: HistBucket) => ({
+      label: b.bucket,
+      value: b.count,
+    })),
+  );
+
+  /** scoring.ai_distribution always carries 10 fixed buckets (all zero-count for a new user), so
+   * the real empty signal is whether anything has been AI-scored at all. */
+  readonly scoringEmpty = computed(() => (this.data()?.scoring?.scored_count ?? 0) === 0);
+
+  readonly discoveryFunnel = computed<DiscoveryFunnel>(
+    () => (this.scoring()?.discovery_funnel ?? { discovered: 0, scored: 0, tracked: 0 }) as DiscoveryFunnel,
+  );
+
+  readonly discoveryFunnelSteps = computed<FunnelStep[]>(() => {
+    const d = this.discoveryFunnel();
+    return [
+      { name: 'Discovered', count: d.discovered, pct: null },
+      { name: 'Scored', count: d.scored, pct: d.discovered > 0 ? d.scored / d.discovered : null },
+      { name: 'Tracked', count: d.tracked, pct: d.scored > 0 ? d.tracked / d.scored : null },
+    ];
+  });
 
   /** Interview/response rate by AI-score bucket — the "do higher scores convert?" payoff. */
   readonly calibration = computed(() => this.scoring()?.calibration ?? []);
@@ -128,6 +213,7 @@ export class InsightsComponent {
 
   readonly companies = computed(() => this.data()?.companies ?? null);
   readonly topCompanies = computed(() => this.companies()?.top ?? []);
+  readonly byRole = computed<ByRoleRow[]>(() => (this.companies()?.by_role ?? []) as ByRoleRow[]);
 
   readonly spend = computed(() => this.data()?.spend ?? null);
 
@@ -142,18 +228,38 @@ export class InsightsComponent {
     return Math.min(100, Math.round(((s?.mtd_usd ?? 0) / budget) * 100));
   });
 
-  /** Weekly spend per source — the spend-over-time trend, alongside the by-source total bars. */
+  /** Weekly spend per source — the spend-over-time trend, alongside the by-source total bars.
+   * by_source_series always carries every default spend source (even ones never used), so flat
+   * all-zero series are filtered out here rather than rendered as noise. */
   readonly spendSeries = computed<{ weeks: string[]; series: Series[] }>(() => {
     const s = this.spend();
     const bySourceSeries = (s?.by_source_series ?? {}) as Record<string, number[]>;
     return {
       weeks: s?.weeks ?? [],
-      series: Object.entries(bySourceSeries).map(([name, values]) => ({ name, values })),
+      series: Object.entries(bySourceSeries)
+        .map(([name, values]) => ({ name, values }))
+        .filter((series) => series.values.some((v) => v !== 0)),
     };
   });
 
+  /** spend.weeks always has ≥1 week, so key the trend's empty state off actual nonzero spend. */
+  readonly spendEmpty = computed(() =>
+    this.spendSeries().series.every((s) => s.values.every((v) => v === 0)),
+  );
+
+  readonly efficiency = computed<Efficiency>(() => (this.spend()?.efficiency ?? {}) as Efficiency);
+
+  readonly materials = computed<MaterialsSummary>(() => (this.spend()?.materials ?? {}) as MaterialsSummary);
+  readonly materialsByKind = computed(() => this.materials().by_kind ?? []);
+
+  readonly byModel = computed<ByModelRow[]>(() => (this.spend()?.by_model ?? []) as ByModelRow[]);
+
   usd(value: number | undefined): string {
     return usd(value);
+  }
+
+  usdOrDash(value: number | null | undefined): string {
+    return usdOrDash(value);
   }
 
   pct(value: number | null | undefined): string {
