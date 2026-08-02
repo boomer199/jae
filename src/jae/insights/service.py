@@ -286,17 +286,27 @@ def funnel_section(
 def activity_section(
     session: Session, user_id: int, range_start: datetime | None, now: datetime
 ) -> dict[str, Any]:
-    discovered = [d for (d,) in session.query(Job.discovered_at).filter(Job.user_id == user_id)]
-    tracked = [
-        d for (d,) in session.query(Application.created_at).filter(Application.user_id == user_id)
-    ]
-    responses = [
-        _aware(r)
-        for (r, c) in session.query(EmailMessage.received_at, EmailMessage.classification).filter(
-            EmailMessage.user_id == user_id
-        )
-        if (c or {}).get("type") in _SUBSTANTIVE_TYPES
-    ]
+    # Range-filter in SQL (not just in Python later): the discovered-dates query alone spans the
+    # user's whole job corpus (tens of thousands of rows in production), so bounding it to the
+    # window keeps the common 30d/90d views cheap.
+    disc_q = session.query(Job.discovered_at).filter(Job.user_id == user_id)
+    trk_q = session.query(Application.created_at).filter(Application.user_id == user_id)
+    em_q = session.query(EmailMessage.received_at, EmailMessage.classification).filter(
+        EmailMessage.user_id == user_id
+    )
+    tr_q = (
+        session.query(StageTransition)
+        .join(Application, Application.id == StageTransition.application_id)
+        .filter(Application.user_id == user_id)
+    )
+    if range_start is not None:
+        disc_q = disc_q.filter(Job.discovered_at >= range_start)
+        trk_q = trk_q.filter(Application.created_at >= range_start)
+        em_q = em_q.filter(EmailMessage.received_at >= range_start)
+        tr_q = tr_q.filter(StageTransition.created_at >= range_start)
+    discovered = [d for (d,) in disc_q]
+    tracked = [d for (d,) in trk_q]
+    responses = [_aware(r) for (r, c) in em_q if (c or {}).get("type") in _SUBSTANTIVE_TYPES]
     # "Advanced" = transitions where the destination stage's order is greater than the source
     # stage's order. Scoped to open-group orders (matching _application_stage_facts' progress
     # convention elsewhere in this module): the track-in transition (from_stage_id IS NULL) and
@@ -304,11 +314,7 @@ def activity_section(
     # order so it isn't a meaningful "advance") are excluded, along with lateral/backward moves.
     open_order_by_stage_id = {s.id: s.order for s in _open_stages(session, user_id)}
     advanced: list[datetime] = []
-    for t in (
-        session.query(StageTransition)
-        .join(Application, Application.id == StageTransition.application_id)
-        .filter(Application.user_id == user_id)
-    ):
+    for t in tr_q:
         if t.from_stage_id is None:
             continue
         from_order = open_order_by_stage_id.get(t.from_stage_id)
@@ -368,12 +374,17 @@ def _histogram(scores: list[int]) -> list[dict[str, Any]]:
 def scoring_section(
     session: Session, user_id: int, range_start: datetime | None, now: datetime
 ) -> dict[str, Any]:
-    jobs_q = session.query(Job).filter(Job.user_id == user_id)
+    # Column-selected, NOT full Job ORM objects: this scans the user's entire job corpus (tens of
+    # thousands of rows in production), and materializing full rows (description text + JSON
+    # columns) is what times out the request. Only four scalar columns are needed here.
+    jobs_q = session.query(Job.id, Job.ai_score, Job.deterministic_score, Job.review_status).filter(
+        Job.user_id == user_id
+    )
     if range_start is not None:
         jobs_q = jobs_q.filter(Job.discovered_at >= range_start)
     jobs = jobs_q.all()
-    ai_scores = [j.ai_score for j in jobs if j.ai_score is not None]
-    det_scores = [j.deterministic_score for j in jobs if j.deterministic_score is not None]
+    ai_scores = [ai for (_id, ai, _det, _rs) in jobs if ai is not None]
+    det_scores = [det for (_id, _ai, det, _rs) in jobs if det is not None]
 
     profile = (
         session.query(ScoringProfile).filter_by(user_id=user_id, role_type_id=None).first()
@@ -425,7 +436,7 @@ def scoring_section(
             }
         )
 
-    tracked_job_ids = {j.id for j in jobs if j.review_status == "tracked"}
+    tracked_job_ids = {jid for (jid, _ai, _det, rs) in jobs if rs == "tracked"}
     return {
         "ai_distribution": _histogram(ai_scores),
         "deterministic_distribution": _histogram(det_scores),
@@ -446,7 +457,8 @@ def sources_section(
 ) -> dict[str, Any]:
     from jae.core.models import ImportRun, ImportRunSource, Job, JobSource
 
-    jobs_q = session.query(Job).filter(Job.user_id == user_id)
+    # Column-selected, NOT full Job objects (same production-scale concern as scoring_section).
+    jobs_q = session.query(Job.id, Job.source_key, Job.ai_score).filter(Job.user_id == user_id)
     if range_start is not None:
         jobs_q = jobs_q.filter(Job.discovered_at >= range_start)
     jobs = jobs_q.all()
@@ -464,11 +476,11 @@ def sources_section(
     }
 
     per_source: dict[str, dict[str, Any]] = {}
-    for j in jobs:
+    for jid, source_key, ai_score in jobs:
         row = per_source.setdefault(
-            j.source_key or "unknown",
+            source_key or "unknown",
             {
-                "source": j.source_key or "unknown",
+                "source": source_key or "unknown",
                 "jobs": 0,
                 "_scores": [],
                 "tracked": 0,
@@ -481,12 +493,12 @@ def sources_section(
             },
         )
         row["jobs"] += 1
-        if j.ai_score is not None:
-            row["_scores"].append(j.ai_score)
-        if j.id in tracked_job_ids:
+        if ai_score is not None:
+            row["_scores"].append(ai_score)
+        if jid in tracked_job_ids:
             row["tracked"] += 1
             row["applied"] += 1
-        if j.id in reached_interview_jobs:
+        if jid in reached_interview_jobs:
             row["reached_interview"] += 1
 
     runs_q = session.query(ImportRunSource).join(ImportRun).filter(ImportRun.user_id == user_id)

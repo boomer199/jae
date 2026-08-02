@@ -7,7 +7,9 @@ worker_class = "gthread"
 # 2 threads that's still 4 concurrent requests, plenty for this workload.
 workers = 2
 threads = 2
-timeout = 30
+# 60s (not 30s) so a heavy read-only aggregate (e.g. the insights dashboard over a large job
+# corpus) has headroom on this slow box + RDS round-trips before the worker is killed.
+timeout = 60
 graceful_timeout = 30
 keepalive = 5
 # Recycle each worker after ~800 requests (+jitter) so gradual memory growth can't accumulate
