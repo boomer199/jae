@@ -1,9 +1,10 @@
 /** Unit tests for EmailsComponent — the email inbox triage list: loads on init, renders the
  * classification badge + matched-application link + auto-applied indicator, the status filter
- * (defaults to "new", refetches on tab change), and the per-email Apply/Dismiss/Undo actions
- * against EmailsService.updateEmail. */
+ * (defaults to "new", refetches on tab change, "Urgent" narrows classified to proposed-action
+ * emails), and the per-email Apply/Dismiss/Undo actions against EmailsService.updateEmail. */
 import { vi } from 'vitest';
 import { of } from 'rxjs';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -128,6 +129,34 @@ describe('EmailsComponent', () => {
     await fixture.whenStable();
 
     expect(listEmailsSpy).toHaveBeenLastCalledWith({ status: 'dismissed' });
+  });
+
+  it('Urgent filter loads classified and shows only proposed-action emails', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: EmailsUnreadStore, useValue: { count: signal(0), urgent: signal(0), refresh: () => undefined } },
+      ],
+    });
+    const fixture = TestBed.createComponent(EmailsComponent);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    // Initial load is status=new.
+    http.expectOne((r) => r.url.endsWith('/api/emails') && r.urlWithParams.includes('status=new')).flush([]);
+
+    fixture.componentInstance.onStatusChange('urgent');
+    const req = http.expectOne((r) => r.url.endsWith('/api/emails') && r.urlWithParams.includes('status=classified'));
+    req.flush([
+      { id: 1, status: 'classified', proposed_action: { kind: 'move_stage', target_stage_id: 3 }, from_addr: 'a@b.com', subject: 'Urgent one' },
+      { id: 2, status: 'classified', proposed_action: null, from_addr: 'a@b.com', subject: 'Not urgent' },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const shown = fixture.componentInstance.displayEmails();
+    expect(shown.map((e) => e.id)).toEqual([1]);
   });
 
   it('Apply is shown when a proposed action exists and calls updateEmail with action "apply"', async () => {
