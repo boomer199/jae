@@ -5,6 +5,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { BudgetService } from '../../../api/services/budget.service';
+import { PipelineAutomationService } from '../../../api/services/pipeline-automation.service';
 import { ScheduleService } from '../../../api/services/schedule.service';
 import { SpendService } from '../../../api/services/spend.service';
 import { SpendStatus } from '../../../api/models/spend-status';
@@ -62,6 +63,7 @@ export class AutomationSectionComponent {
   private readonly budgetApi = inject(BudgetService);
   private readonly scheduleApi = inject(ScheduleService);
   private readonly spendApi = inject(SpendService);
+  private readonly pipelineAutomationApi = inject(PipelineAutomationService);
 
   readonly loading = signal(true);
 
@@ -78,6 +80,12 @@ export class AutomationSectionComponent {
   readonly alertThreshold = signal('80');
   readonly savingBudget = signal(false);
   readonly savedBudget = signal(false);
+
+  // Ghosting
+  readonly ghostingEnabled = signal(false);
+  readonly ghostingDaysText = signal('21');
+  readonly savingGhosting = signal(false);
+  readonly savedGhosting = signal(false);
 
   // Spend dashboard
   readonly status = signal<SpendStatus | null>(null);
@@ -109,7 +117,8 @@ export class AutomationSectionComponent {
       budget: this.budgetApi.getBudget(),
       schedule: this.scheduleApi.getSchedule(),
       status: this.spendApi.getSpendStatus(),
-    }).subscribe(({ budget, schedule, status }) => {
+      pipelineAutomation: this.pipelineAutomationApi.getPipelineAutomation(),
+    }).subscribe(({ budget, schedule, status, pipelineAutomation }) => {
       this.monthlyBudget.set(numText(budget.monthly_budget_usd, 0));
       this.hardStop.set(budget.hard_stop ?? true);
       this.alertThreshold.set(numText(budget.alert_threshold_pct, 80));
@@ -117,6 +126,8 @@ export class AutomationSectionComponent {
       this.runTimesText.set(toListText(schedule.run_times));
       this.timezone.set(schedule.timezone ?? 'UTC');
       this.status.set(status);
+      this.ghostingEnabled.set(pipelineAutomation.ghosting_enabled ?? false);
+      this.ghostingDaysText.set(numText(pipelineAutomation.ghosting_days, 21));
       this.loading.set(false);
     });
   }
@@ -169,6 +180,24 @@ export class AutomationSectionComponent {
       this.refreshStatus();
     } finally {
       this.savingBudget.set(false);
+    }
+  }
+
+  async saveGhosting(): Promise<void> {
+    const days = Math.max(1, Math.round(Number(this.ghostingDaysText())) || 21);
+    this.savingGhosting.set(true);
+    this.savedGhosting.set(false);
+    try {
+      const updated = await firstValueFrom(
+        this.pipelineAutomationApi.updatePipelineAutomation({
+          body: { ghosting_enabled: this.ghostingEnabled(), ghosting_days: days },
+        }),
+      );
+      this.ghostingEnabled.set(updated.ghosting_enabled ?? false);
+      this.ghostingDaysText.set(numText(updated.ghosting_days, 21));
+      this.savedGhosting.set(true);
+    } finally {
+      this.savingGhosting.set(false);
     }
   }
 

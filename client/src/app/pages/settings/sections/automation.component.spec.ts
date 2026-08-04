@@ -45,10 +45,14 @@ function flushAll(
   budget: Record<string, unknown> = BUDGET,
   schedule: Record<string, unknown> = SCHEDULE,
   status: Record<string, unknown> = STATUS,
+  pipelineAutomation: Record<string, unknown> = { ghosting_enabled: false, ghosting_days: 21 },
 ) {
   http.expectOne((r) => r.url.endsWith('/api/budget') && r.method === 'GET').flush(budget);
   http.expectOne((r) => r.url.endsWith('/api/schedule') && r.method === 'GET').flush(schedule);
   http.expectOne((r) => r.url.endsWith('/api/spend/status') && r.method === 'GET').flush(status);
+  http
+    .expectOne((r) => r.url.endsWith('/api/pipeline-automation') && r.method === 'GET')
+    .flush(pipelineAutomation);
 }
 
 describe('AutomationSectionComponent', () => {
@@ -198,5 +202,26 @@ describe('AutomationSectionComponent', () => {
     expect(options[0]).toBe('EST');
     expect(options.filter((o) => o === 'EST')).toHaveLength(1);
     expect(select.value).toBe('EST');
+  });
+
+  it('renders ghosting controls and saves them via updatePipelineAutomation', async () => {
+    const { fixture, http } = setup();
+    flushAll(http, BUDGET, SCHEDULE, STATUS, { ghosting_enabled: true, ghosting_days: 31 });
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const enabled = el.querySelector('.ghosting-section input[type="checkbox"]') as HTMLInputElement;
+    const days = el.querySelector('.ghosting-section input[type="number"]') as HTMLInputElement;
+    expect(enabled.checked).toBe(true);
+    expect(days.value).toBe('31');
+
+    days.value = '45';
+    days.dispatchEvent(new Event('input'));
+    (el.querySelector('.ghosting-section button') as HTMLButtonElement).dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/pipeline-automation') && r.method === 'PUT');
+    expect(req.request.body.ghosting_enabled).toBe(true);
+    expect(req.request.body.ghosting_days).toBe(45);
+    req.flush({ ghosting_enabled: true, ghosting_days: 45 });
   });
 });
