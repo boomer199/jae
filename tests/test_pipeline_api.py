@@ -182,6 +182,7 @@ def test_get_stages_seeds_and_returns_seven(client: FlaskClient) -> None:
         "rejected",
         "withdrawn",
         "accepted",
+        "ghosted",
     ]
     assert stages[4]["closed_reason"] == "rejected"
     assert stages[0]["group"] == "open"

@@ -77,6 +77,7 @@ def test_stage_seeded_then_reorder(client: FlaskClient) -> None:
         "rejected",
         "withdrawn",
         "accepted",
+        "ghosted",
     ]
     reversed_ids = [s["id"] for s in reversed(stages)]
     client.put("/api/settings/stages/order", headers=h, json={"ordered_ids": reversed_ids})

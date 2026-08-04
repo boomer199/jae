@@ -20,7 +20,7 @@ def test_get_or_create_default_stages_seeds_seven_once(app: Flask) -> None:
         user = _make_user()
 
         first = get_or_create_default_stages(user.id)
-        assert len(first) == 7
+        assert len(first) == 8
         assert [s.key for s in first] == [
             "applied",
             "phone_screen",
@@ -29,10 +29,11 @@ def test_get_or_create_default_stages_seeds_seven_once(app: Flask) -> None:
             "rejected",
             "withdrawn",
             "accepted",
+            "ghosted",
         ]
 
         second = get_or_create_default_stages(user.id)
-        assert len(second) == 7
+        assert len(second) == 8
         assert [s.id for s in second] == [s.id for s in first]
 
 
@@ -71,7 +72,7 @@ def test_first_open_stage_seeds_if_needed(app: Flask) -> None:
         user = _make_user()
         assert db.session.query(Stage).filter_by(user_id=user.id).count() == 0
         first_open_stage(user.id)
-        assert db.session.query(Stage).filter_by(user_id=user.id).count() == 7
+        assert db.session.query(Stage).filter_by(user_id=user.id).count() == 8
 
 
 def test_get_or_create_default_stages_does_not_merge_into_legacy_set(app: Flask) -> None:
