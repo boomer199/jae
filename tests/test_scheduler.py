@@ -779,7 +779,7 @@ def test_start_scheduler_starts_regardless_of_the_dev_cli_debug_guards(
     those are init_scheduler's dev-auto-start guards, not start_scheduler's concern. Simulates
     the least-favorable dev-guard state (disabled, a one-off `db upgrade` CLI subcommand, debug
     on without the reloader main-process marker) -- init_scheduler would bail on every one of
-    these, but start_scheduler must still build + start the three jobs."""
+    these, but start_scheduler must still build + start the four jobs."""
     from jae import scheduler as scheduler_module
 
     monkeypatch.setattr(scheduler_module, "_scheduler", None)
@@ -796,12 +796,13 @@ def test_start_scheduler_starts_regardless_of_the_dev_cli_debug_guards(
     scheduler_module.start_scheduler(flask_app)
 
     assert fake.started is True
-    assert len(fake.jobs) == 3
+    assert len(fake.jobs) == 4
     jobs_by_id = {job["id"]: job for job in fake.jobs}
     assert set(jobs_by_id) == {
         "jae-scheduler-tick",
         "jae-email-poll-tick",
         "jae-favorites-watch-tick",
+        "jae-ghosting-tick",
     }
     for job in fake.jobs:
         assert job["max_instances"] == 1
@@ -893,12 +894,13 @@ def test_init_scheduler_starts_when_enabled_and_not_debug(monkeypatch: pytest.Mo
     scheduler_module.init_scheduler(flask_app)
 
     assert fake.started is True
-    assert len(fake.jobs) == 3
+    assert len(fake.jobs) == 4
     jobs_by_id = {job["id"]: job for job in fake.jobs}
     assert set(jobs_by_id) == {
         "jae-scheduler-tick",
         "jae-email-poll-tick",
         "jae-favorites-watch-tick",
+        "jae-ghosting-tick",
     }
     for job in fake.jobs:
         assert job["max_instances"] == 1

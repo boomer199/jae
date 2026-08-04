@@ -22,6 +22,7 @@ from jae.core.models import (
 from jae.email_intake import mailbox, pipeline
 from jae.extensions import db
 from jae.notifications.engine import notify_after_run
+from jae.pipeline.ghosting import sweep_ghosted
 from jae.scoring import background as scoring_background
 from jae.scoring import estimate
 from jae.scoring.profile import get_or_create_default_profile
@@ -289,3 +290,16 @@ def run_email_poll(app: Flask, user_id: int) -> int:
             if acquired:
                 with scoring_background._RUNNING_USERS_LOCK:
                     scoring_background._RUNNING_USERS.discard(user_id)
+
+
+def run_ghosting_sweep(app: Flask, user_id: int) -> int:
+    """Move the user's idle open applications into Ghosted (see pipeline.ghosting.sweep_ghosted),
+    in an app context. Best-effort: any error is logged and swallowed so a sweep failure never
+    kills the scheduler tick. Returns the number moved (0 on error or when disabled)."""
+    with app.app_context():
+        try:
+            return sweep_ghosted(user_id)
+        except Exception:
+            db.session.rollback()
+            _log.warning("ghosting_sweep_error", user_id=user_id, exc_info=True)
+            return 0

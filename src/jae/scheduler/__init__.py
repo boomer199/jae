@@ -1,6 +1,7 @@
 """In-process APScheduler wiring: `start_scheduler` builds+starts the BackgroundScheduler (no
-guards) with a Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, and a Tier-A
-favorites-watch tick; `init_scheduler` (dev) and `flask run-scheduler` (prod) are its callers."""
+guards) with a Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, a Tier-A
+favorites-watch tick, and a ghosting-staleness-sweep tick; `init_scheduler` (dev) and
+`flask run-scheduler` (prod) are its callers."""
 
 import os
 import sys
@@ -12,11 +13,22 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from flask import Flask
 
-from jae.core.models import EmailIntakeSettings, NotificationChannel, ScheduleSettings, WatchRule
+from jae.core.models import (
+    EmailIntakeSettings,
+    NotificationChannel,
+    PipelineAutomationSettings,
+    ScheduleSettings,
+    WatchRule,
+)
 from jae.extensions import db
 from jae.notifications.settings import get_or_create_notification_settings
 from jae.scheduler.due import is_due
-from jae.scheduler.jobs import run_email_poll, run_favorites_watch, run_scheduled_batch
+from jae.scheduler.jobs import (
+    run_email_poll,
+    run_favorites_watch,
+    run_ghosting_sweep,
+    run_scheduled_batch,
+)
 
 _TICK_MINUTES = 5
 _TICK_JOB_ID = "jae-scheduler-tick"
@@ -30,17 +42,20 @@ _EMAIL_POLL_JOB_ID = "jae-email-poll-tick"
 # NotificationSettings.favorites_watch_minutes setting, checked in _favorites_tick.
 _FAVORITES_TICK_JOB_ID = "jae-favorites-watch-tick"
 
+_GHOSTING_TICK_JOB_ID = "jae-ghosting-tick"
+
 # Module-level so init_scheduler can guard against starting a second one (e.g. a repeated
 # create_app() call in the same process, or the Werkzeug reloader's parent process).
 _scheduler: BackgroundScheduler | None = None
 
-# _tick, _email_poll_tick, and _favorites_tick are three independent APScheduler jobs -- each
-# one's own max_instances=1 only stops it from overlapping ITSELF, not the other jobs. All
-# three share one SQLite writer, so all three acquire this lock (blocking) before doing any
-# work: a tick that finds the lock held simply waits its turn rather than skipping the run, so
-# every tick still executes every cycle -- they just serialize instead of running concurrently.
-# max_instances=1 + coalesce=True on each job (see init_scheduler) means a tick can't queue up
-# multiple pending instances of itself while it waits, so the wait can't pile up either.
+# _tick, _email_poll_tick, _favorites_tick, and _ghosting_tick are four independent APScheduler
+# jobs -- each one's own max_instances=1 only stops it from overlapping ITSELF, not the other
+# jobs. All four share one SQLite writer, so all four acquire this lock (blocking) before doing
+# any work: a tick that finds the lock held simply waits its turn rather than skipping the run,
+# so every tick still executes every cycle -- they just serialize instead of running
+# concurrently. max_instances=1 + coalesce=True on each job (see init_scheduler) means a tick
+# can't queue up multiple pending instances of itself while it waits, so the wait can't pile up
+# either.
 _tick_lock = threading.Lock()
 
 
@@ -128,6 +143,21 @@ def _email_poll_tick(app: Flask) -> None:
             run_email_poll(app, user_id)
 
 
+def _ghosting_tick(app: Flask) -> None:
+    with _tick_lock:
+        log = structlog.get_logger("jae.scheduler")
+        with app.app_context():
+            user_ids = [
+                row.user_id
+                for row in db.session.query(PipelineAutomationSettings)
+                .filter_by(ghosting_enabled=True)
+                .all()
+            ]
+        for user_id in user_ids:
+            log.info("ghosting_tick_running_user", user_id=user_id)
+            run_ghosting_sweep(app, user_id)
+
+
 def _flask_cli_is_serving() -> bool:
     """True unless create_app() was reached via a non-`run` Flask CLI subcommand (`db
     upgrade`, `openapi-export`, `seed`, `seed-sources`, ...). Flask's CLI sets
@@ -172,6 +202,14 @@ def start_scheduler(app: Flask) -> None:
         trigger=IntervalTrigger(minutes=app.config.get("FAVORITES_TICK_MINUTES", 5)),
         args=[app],
         id=_FAVORITES_TICK_JOB_ID,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _ghosting_tick,
+        trigger=IntervalTrigger(minutes=app.config.get("GHOSTING_TICK_MINUTES", 360)),
+        args=[app],
+        id=_GHOSTING_TICK_JOB_ID,
         max_instances=1,
         coalesce=True,
     )
