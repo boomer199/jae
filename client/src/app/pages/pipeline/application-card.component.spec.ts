@@ -2,7 +2,8 @@
  * tags not already on the card, emits addTagRequested/createTagRequested on selection/creation,
  * and never lets its clicks/mousedowns propagate to the draggable card (no navigation/drag trigger). */
 import { vi } from 'vitest';
-import { TestBed } from '@angular/core/testing';
+import { ComponentRef } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApplicationCardComponent } from './application-card.component';
 import { ApplicationListItem } from '../../api/models/application-list-item';
@@ -173,5 +174,51 @@ describe('ApplicationCardComponent tag removal', () => {
 
     expect(mousedownSpy).not.toHaveBeenCalled();
     expect(clickSpy).not.toHaveBeenCalled();
+  });
+});
+
+const APP: ApplicationListItem = {
+  id: 1,
+  stage: { id: 2, key: 'applied', display_name: 'Applied', group: 'open', order: 0 },
+  days_in_stage: 14,
+  tags: [],
+  job: { id: 9, company: 'Acme', title: 'Systems Engineer', deterministic_score: 85 },
+} as unknown as ApplicationListItem;
+
+describe('ApplicationCardComponent compact', () => {
+  let fixture: ComponentFixture<ApplicationCardComponent>;
+  let ref: ComponentRef<ApplicationCardComponent>;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [ApplicationCardComponent],
+      providers: [provideRouter([])],
+    });
+    fixture = TestBed.createComponent(ApplicationCardComponent);
+    ref = fixture.componentRef;
+    ref.setInput('application', APP);
+    ref.setInput('stages', [APP.stage]);
+    ref.setInput('allTags', []);
+  });
+
+  it('full card shows the Move-to select and Add-tag button', () => {
+    ref.setInput('compact', false);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('select')).not.toBeNull();
+    expect(el.querySelector('[aria-label="Add tag"]')).not.toBeNull();
+    expect(el.textContent).toContain('Acme');
+  });
+
+  it('compact card hides the select + picker but keeps company/title/days', () => {
+    ref.setInput('compact', true);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('select')).toBeNull();
+    expect(el.querySelector('[aria-label="Add tag"]')).toBeNull();
+    expect(el.textContent).toContain('Acme');
+    expect(el.textContent).toContain('Systems Engineer');
+    expect(el.textContent).toContain('14d');
+    expect(el.innerHTML).not.toMatch(/rounded-full|999px/);
   });
 });

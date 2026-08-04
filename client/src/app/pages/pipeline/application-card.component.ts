@@ -38,6 +38,8 @@ export class ApplicationCardComponent {
   readonly stages = input.required<PipelineStage[]>();
   /** The user's full tag set, so the picker can exclude ones already on this card. */
   readonly allTags = input<Tag[]>([]);
+  /** When true, render the condensed card (company + title + days + score; no picker/move menu). */
+  readonly compact = input(false);
 
   /** Emits the chosen stage id when a "Move to" option is picked. */
   readonly moveRequested = output<number>();
