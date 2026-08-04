@@ -12,6 +12,7 @@ import structlog
 from jae.core.models import Application, EmailIntakeSettings, EmailMessage, StageTransition
 from jae.email_intake import actions, ai, match, parse
 from jae.extensions import db
+from jae.pipeline import ghosting
 
 _log = structlog.get_logger("jae.email_intake")
 
@@ -90,7 +91,8 @@ def _process(email: EmailMessage) -> None:
     matched_apps = match.match_applications(
         email.user_id, email.from_domain, email.from_addr, email.subject
     )
-    matched_app = match.best_open_match(matched_apps)
+    revived = ghosting.revive_if_ghosted(email.user_id, matched_apps)
+    matched_app = revived or match.best_open_match(matched_apps)
     if matched_app is None and len(matched_apps) == 1:
         matched_app = matched_apps[0]
     email.matched_application_id = matched_app.id if matched_app is not None else None
