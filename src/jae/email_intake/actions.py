@@ -20,6 +20,7 @@ from jae.email_intake import match
 from jae.email_intake.ai import Classification
 from jae.extensions import db
 from jae.notifications import notifier
+from jae.notifications.settings import get_or_create_notification_settings
 from jae.pipeline.stages import get_or_create_default_stages
 
 _log = structlog.get_logger("jae.email_intake")
@@ -108,7 +109,11 @@ def _propose(email: EmailMessage, classification: Classification) -> None:
     )
     email.status = "classified"
 
-    _notify(email.user_id, f"Flagged ({classification.type}): {classification.summary}")
+    if get_or_create_notification_settings(email.user_id).notify_urgent_emails:
+        _notify(
+            email.user_id,
+            f"⚠️ Action needed ({classification.type}): {classification.summary}",
+        )
 
 
 def _rejected_stage(user_id: int) -> Stage | None:
