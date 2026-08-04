@@ -6,7 +6,25 @@
 >
   <header class="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
     <span class="text-sm font-semibold text-ink">{{ stage().display_name }}</span>
-    <span class="font-mono text-xs text-muted">{{ applications().length }}</span>
+    <span class="flex items-center gap-2">
+      <span class="font-mono text-xs text-muted">{{ applications().length }}</span>
+      <button
+        type="button"
+        class="flex h-5 w-5 items-center justify-center rounded-control border border-line
+               text-muted hover:bg-raised hover:text-ink focus:outline-2 focus:outline-accent"
+        [class.bg-raised]="compact()"
+        [class.text-ink]="compact()"
+        [attr.aria-pressed]="compact()"
+        [attr.aria-label]="compact() ? 'Expand column' : 'Compact column'"
+        (click)="toggleCompact()"
+      >
+        <svg viewBox="0 0 16 16" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="1.5">
+          <line x1="3" y1="5" x2="13" y2="5" />
+          <line x1="3" y1="8" x2="13" y2="8" />
+          <line x1="3" y1="11" x2="13" y2="11" />
+        </svg>
+      </button>
+    </span>
   </header>
   <div
     cdkDropList
@@ -23,6 +41,7 @@
         [application]="application"
         [stages]="stages()"
         [allTags]="allTags()"
+        [compact]="compact()"
         (moveRequested)="moveRequested.emit({ application: application, stageId: $event })"
         (addTagRequested)="addTagRequested.emit($event)"
         (createTagRequested)="createTagRequested.emit($event)"

@@ -1,6 +1,6 @@
 /** One Kanban column -- a CDK `cdkDropList` for a single pipeline stage, rendering its
  * applications as draggable `jae-application-card`s; closed-group stages render muted. */
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { ApplicationListItem } from '../../api/models/application-list-item';
 import { PipelineStage } from '../../api/models/pipeline-stage';
@@ -11,6 +11,7 @@ import {
   CreateTagRequestedEvent,
   RemoveTagRequestedEvent,
 } from './application-card.component';
+import { PipelinePrefsService } from './pipeline-prefs.service';
 
 export interface MoveRequestedEvent {
   application: ApplicationListItem;
@@ -36,4 +37,16 @@ export class KanbanColumnComponent {
   readonly addTagRequested = output<AddTagRequestedEvent>();
   readonly createTagRequested = output<CreateTagRequestedEvent>();
   readonly removeTagRequested = output<RemoveTagRequestedEvent>();
+
+  private readonly prefs = inject(PipelinePrefsService);
+
+  readonly compact = computed(() => {
+    const id = this.stage().id;
+    return id != null && this.prefs.isCompact(id);
+  });
+
+  toggleCompact(): void {
+    const id = this.stage().id;
+    if (id != null) this.prefs.toggle(id);
+  }
 }
