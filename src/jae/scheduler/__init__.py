@@ -1,7 +1,6 @@
-"""In-process APScheduler wiring: `start_scheduler` builds+starts the BackgroundScheduler (no
-guards) with a Tier-B scheduled-batch tick, a Phase 5d IMAP email-poll tick, a Tier-A
-favorites-watch tick, and a ghosting-staleness-sweep tick; `init_scheduler` (dev) and
-`flask run-scheduler` (prod) are its callers."""
+"""In-process APScheduler wiring: `start_scheduler` starts the BackgroundScheduler with four
+ticks (scheduled batch, IMAP email-poll, favorites-watch, ghosting-staleness-sweep);
+`init_scheduler` (dev) and `flask run-scheduler` (prod) are its callers."""
 
 import os
 import sys

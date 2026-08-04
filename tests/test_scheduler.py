@@ -1203,8 +1203,9 @@ def test_favorites_tick_runs_a_user_with_no_prior_favorites_watch_last_at(
 def test_tick_waits_for_the_shared_lock_then_runs_instead_of_skipping(
     app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """IMPORTANT: _tick, _favorites_tick, and _email_poll_tick are three independent
-    APScheduler jobs (max_instances=1 is per-job, not shared), sharing one SQLite writer --
+    """IMPORTANT: _tick, _favorites_tick, _email_poll_tick, and _ghosting_tick are four
+    independent APScheduler jobs (max_instances=1 is per-job, not shared), sharing one SQLite
+    writer --
     they must serialize via a module-level lock, not just each guard against re-entering
     themselves. Simulates a Tier-A favorites tick already in flight (holding the shared lock)
     when the Tier-B tick fires: the Tier-B tick must wait, not skip its run entirely."""
