@@ -555,6 +555,7 @@ class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
     favorites_watch_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
     favorites_watch_last_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    notify_urgent_emails: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
 
 

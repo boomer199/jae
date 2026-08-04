@@ -16,7 +16,7 @@ def test_get_lazily_creates_default_30(client: FlaskClient) -> None:
     h = _auth(client)
     resp = client.get("/api/notification-settings", headers=h)
     assert resp.status_code == 200
-    assert resp.get_json() == {"favorites_watch_minutes": 30}
+    assert resp.get_json() == {"favorites_watch_minutes": 30, "notify_urgent_emails": True}
 
 
 def test_put_updates_favorites_watch_minutes(client: FlaskClient) -> None:
@@ -25,11 +25,11 @@ def test_put_updates_favorites_watch_minutes(client: FlaskClient) -> None:
 
     resp = client.put("/api/notification-settings", headers=h, json={"favorites_watch_minutes": 15})
     assert resp.status_code == 200
-    assert resp.get_json() == {"favorites_watch_minutes": 15}
+    assert resp.get_json() == {"favorites_watch_minutes": 15, "notify_urgent_emails": True}
 
     # persisted
     after = client.get("/api/notification-settings", headers=h).get_json()
-    assert after == {"favorites_watch_minutes": 15}
+    assert after == {"favorites_watch_minutes": 15, "notify_urgent_emails": True}
 
 
 def test_put_below_minimum_422(client: FlaskClient) -> None:
@@ -51,10 +51,10 @@ def test_put_omitting_field_leaves_value_unchanged(client: FlaskClient) -> None:
 
     resp = client.put("/api/notification-settings", headers=h, json={})
     assert resp.status_code == 200
-    assert resp.get_json() == {"favorites_watch_minutes": 45}
+    assert resp.get_json() == {"favorites_watch_minutes": 45, "notify_urgent_emails": True}
 
     after = client.get("/api/notification-settings", headers=h).get_json()
-    assert after == {"favorites_watch_minutes": 45}
+    assert after == {"favorites_watch_minutes": 45, "notify_urgent_emails": True}
 
 
 def test_settings_isolated_per_user(client: FlaskClient) -> None:
@@ -63,4 +63,4 @@ def test_settings_isolated_per_user(client: FlaskClient) -> None:
 
     client.put("/api/notification-settings", headers=ha, json={"favorites_watch_minutes": 60})
     b_after = client.get("/api/notification-settings", headers=hb).get_json()
-    assert b_after == {"favorites_watch_minutes": 30}
+    assert b_after == {"favorites_watch_minutes": 30, "notify_urgent_emails": True}

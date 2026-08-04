@@ -108,7 +108,9 @@ class TestPingResultSchema(Schema):
 
 class NotificationSettingsSchema(Schema):
     favorites_watch_minutes = fields.Integer(dump_only=True)
+    notify_urgent_emails = fields.Boolean(dump_only=True)
 
 
 class NotificationSettingsUpdateSchema(Schema):
     favorites_watch_minutes = fields.Integer(validate=validate.Range(min=5))
+    notify_urgent_emails = fields.Boolean()
