@@ -1,6 +1,7 @@
 /** Unit test for ShellComponent — asserts all nav groups and the status footer render. */
 
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -81,5 +82,43 @@ describe('ShellComponent', () => {
 
     const link = emailsLink(fixture.nativeElement as HTMLElement);
     expect(link.querySelector('.rounded-control.bg-accent')).toBeNull();
+  });
+
+  it('shows a warn-colored urgent badge on the Emails nav item when urgent > 0', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        { provide: EmailsUnreadStore, useValue: { count: signal(5), urgent: signal(2) } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = emailsLink(fixture.nativeElement as HTMLElement);
+    expect(link.querySelector('.rounded-control.bg-warn')?.textContent).toContain('2');
+    // Scoped to the badge container, not the whole shell: the health indicator's status dot
+    // is a true circle (rounded-full is allowed there per the design system).
+    expect(link.innerHTML).not.toMatch(/rounded-full|999px/);
+  });
+
+  it('hides the urgent badge when the urgent count is 0', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        { provide: EmailsUnreadStore, useValue: { count: signal(5), urgent: signal(0) } },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = emailsLink(fixture.nativeElement as HTMLElement);
+    expect(link.querySelector('.rounded-control.bg-warn')).toBeNull();
+    // Scoped to the badge container, not the whole shell: the health indicator's status dot
+    // is a true circle (rounded-full is allowed there per the design system).
+    expect(link.innerHTML).not.toMatch(/rounded-full|999px/);
   });
 });

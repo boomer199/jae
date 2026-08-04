@@ -50,4 +50,18 @@ describe('EmailsUnreadStore', () => {
     http.expectOne((r) => matchesUnreadCount(r.url) && r.method === 'GET').flush({ count: 5 });
     expect(store.count()).toBe(5);
   });
+
+  it('refresh() also updates the exposed urgent count', () => {
+    const auth = TestBed.inject(AuthStore);
+    auth.accessToken.set('ACCESS');
+
+    const store = TestBed.inject(EmailsUnreadStore);
+    const http = TestBed.inject(HttpTestingController);
+    http
+      .expectOne((r) => matchesUnreadCount(r.url) && r.method === 'GET')
+      .flush({ count: 5, urgent: 2 });
+
+    expect(store.count()).toBe(5);
+    expect(store.urgent()).toBe(2);
+  });
 });

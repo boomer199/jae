@@ -23,12 +23,26 @@
                  font-medium text-muted hover:bg-raised"
         >
           <span>{{ item.label }}</span>
-          @if (item.badge && badgeCount(item) > 0) {
-            <span
-              class="rounded-control bg-accent px-1.5 py-0.5 text-[10.5px] font-semibold
-                     leading-none text-on-accent tabular-nums"
-            >
-              {{ badgeCount(item) }}
+          @if (item.badge) {
+            <span class="flex items-center gap-1">
+              @if (badgeUrgent(item) > 0) {
+                <span
+                  class="rounded-control bg-warn px-1.5 py-0.5 text-[10.5px] font-semibold
+                         leading-none text-bg tabular-nums"
+                  [attr.aria-label]="badgeUrgent(item) + ' urgent'"
+                >
+                  {{ badgeUrgent(item) }}
+                </span>
+              }
+              @if (badgeCount(item) > 0) {
+                <span
+                  class="rounded-control bg-accent px-1.5 py-0.5 text-[10.5px] font-semibold
+                         leading-none text-on-accent tabular-nums"
+                  [attr.aria-label]="badgeCount(item) + ' unread'"
+                >
+                  {{ badgeCount(item) }}
+                </span>
+              }
             </span>
           }
         </a>

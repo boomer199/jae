@@ -29,4 +29,14 @@ export class ShellComponent {
         return 0;
     }
   }
+
+  /** Resolves a nav item's live "urgent" (action-needed) count; 0 for items with no badge. */
+  protected badgeUrgent(item: NavItem): number {
+    switch (item.badge) {
+      case 'emails-unread':
+        return this.emailsUnread.urgent();
+      default:
+        return 0;
+    }
+  }
 }

@@ -13,6 +13,7 @@ export class EmailsUnreadStore {
   private readonly auth = inject(AuthStore);
 
   readonly count = signal(0);
+  readonly urgent = signal(0);
 
   constructor() {
     if (this.isAuthenticated()) this.refresh();
@@ -32,7 +33,10 @@ export class EmailsUnreadStore {
    * just leaves the last known count on screen rather than surfacing an error. */
   refresh(): void {
     this.api.getEmailsUnreadCount().subscribe({
-      next: (result) => this.count.set(result.count ?? 0),
+      next: (result) => {
+        this.count.set(result.count ?? 0);
+        this.urgent.set(result.urgent ?? 0);
+      },
       error: () => undefined,
     });
   }
