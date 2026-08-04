@@ -74,6 +74,11 @@ export class NotificationsSectionComponent {
   readonly savedCadence = signal(false);
   readonly cadenceError = signal<string | null>(null);
 
+  // Urgent email Slack alerts
+  readonly notifyUrgentEmails = signal(true);
+  readonly savingUrgent = signal(false);
+  readonly savedUrgent = signal(false);
+
   // Connect-Slack form
   readonly newWebhookUrl = signal('');
   readonly newQuietStart = signal('');
@@ -122,6 +127,7 @@ export class NotificationsSectionComponent {
       this.channels.set(channels);
       this.rules.set(rules);
       this.favoritesWatchMinutesText.set(String(notificationSettings.favorites_watch_minutes ?? 30));
+      this.notifyUrgentEmails.set(notificationSettings.notify_urgent_emails ?? true);
       this.loading.set(false);
     });
   }
@@ -141,6 +147,22 @@ export class NotificationsSectionComponent {
       this.cadenceError.set('Could not save the favorites-watch cadence.');
     } finally {
       this.savingCadence.set(false);
+    }
+  }
+
+  async saveUrgent(): Promise<void> {
+    this.savingUrgent.set(true);
+    this.savedUrgent.set(false);
+    try {
+      const updated = await firstValueFrom(
+        this.notificationSettingsApi.updateNotificationSettings({
+          body: { notify_urgent_emails: this.notifyUrgentEmails() },
+        }),
+      );
+      this.notifyUrgentEmails.set(updated.notify_urgent_emails ?? true);
+      this.savedUrgent.set(true);
+    } finally {
+      this.savingUrgent.set(false);
     }
   }
 

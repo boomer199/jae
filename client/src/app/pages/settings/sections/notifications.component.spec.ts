@@ -8,7 +8,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { NotificationsSectionComponent } from './notifications.component';
 
-const NOTIFICATION_SETTINGS = { favorites_watch_minutes: 30 };
+const NOTIFICATION_SETTINGS = { favorites_watch_minutes: 30, notify_urgent_emails: false };
 
 const CHANNEL_SLACK = {
   id: 1,
@@ -422,5 +422,31 @@ describe('NotificationsSectionComponent', () => {
     const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
     expect(req.request.body).toEqual({ favorites_watch_minutes: 5 });
     req.flush({ favorites_watch_minutes: 5 });
+  });
+
+  it('toggles notify_urgent_emails and saves it', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], [RULE_NVIDIA], {
+      favorites_watch_minutes: 30,
+      notify_urgent_emails: false,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const checkbox = Array.from(el.querySelectorAll('input[type="checkbox"]')).find((c) =>
+      c.parentElement?.textContent?.includes('Push urgent emails to Slack'),
+    ) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // No rule is being edited here, so this is the only bare "Save" button in the DOM
+    // (the rule-edit form's "Save" only renders while editing, and cadence's is "Save cadence").
+    findButton(el, 'Save').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
+    expect(req.request.body.notify_urgent_emails).toBe(true);
+    req.flush({ favorites_watch_minutes: 30, notify_urgent_emails: true });
   });
 });
