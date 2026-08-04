@@ -46,6 +46,22 @@ def unread_email_count(user_id: int) -> int:
     )
 
 
+def urgent_email_count(user_id: int) -> int:
+    """Count of unread emails that need the user to act -- classified with a proposed action.
+    proposed_action is set exactly when the intake guardrail flagged an interview/offer/
+    request-info or a high-importance email, so this is the crisp 'requires action' set.
+    Scalar predicate only (no JSON introspection) -- portable across SQLite/Postgres."""
+    return (
+        db.session.query(EmailMessage)
+        .filter(
+            EmailMessage.user_id == user_id,
+            EmailMessage.status == "classified",
+            EmailMessage.proposed_action.isnot(None),
+        )
+        .count()
+    )
+
+
 def _matched_application_summary(email: EmailMessage) -> dict[str, str] | None:
     if email.matched_application_id is None:
         return None
@@ -141,7 +157,8 @@ class EmailsUnreadCount(MethodView):
     @blp.response(200, EmailUnreadCountSchema)
     @jwt_required()
     def get(self) -> dict[str, Any]:
-        return {"count": unread_email_count(current_user_id())}
+        user_id = current_user_id()
+        return {"count": unread_email_count(user_id), "urgent": urgent_email_count(user_id)}
 
 
 @blp.route("/<int:email_id>")

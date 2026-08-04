@@ -411,7 +411,7 @@ def test_unread_count_zero_when_none(client: FlaskClient) -> None:
     h = _auth(client)
     resp = client.get("/api/emails/unread-count", headers=h)
     assert resp.status_code == 200
-    assert resp.get_json() == {"count": 0}
+    assert resp.get_json() == {"count": 0, "urgent": 0}
 
 
 def test_unread_count_sums_new_and_classified_only(client: FlaskClient, app: Any) -> None:
@@ -425,7 +425,7 @@ def test_unread_count_sums_new_and_classified_only(client: FlaskClient, app: Any
 
     resp = client.get("/api/emails/unread-count", headers=h)
     assert resp.status_code == 200
-    assert resp.get_json() == {"count": 3}
+    assert resp.get_json() == {"count": 3, "urgent": 0}
 
 
 def test_unread_count_isolated_per_user(client: FlaskClient, app: Any) -> None:
@@ -435,8 +435,14 @@ def test_unread_count_isolated_per_user(client: FlaskClient, app: Any) -> None:
     _make_email(app, uid_a, status="new")
     _make_email(app, uid_a, status="classified")
 
-    assert client.get("/api/emails/unread-count", headers=ha).get_json() == {"count": 2}
-    assert client.get("/api/emails/unread-count", headers=hb).get_json() == {"count": 0}
+    assert client.get("/api/emails/unread-count", headers=ha).get_json() == {
+        "count": 2,
+        "urgent": 0,
+    }
+    assert client.get("/api/emails/unread-count", headers=hb).get_json() == {
+        "count": 0,
+        "urgent": 0,
+    }
 
 
 # ---------------------------------------------------------------------------

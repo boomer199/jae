@@ -65,6 +65,7 @@ class EmailsQuerySchema(Schema):
 
 class EmailUnreadCountSchema(Schema):
     count = fields.Integer(dump_only=True)
+    urgent = fields.Integer(dump_only=True)
 
 
 class EmailActionSchema(Schema):
