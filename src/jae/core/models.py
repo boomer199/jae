@@ -558,6 +558,20 @@ class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
 
 
+class PipelineAutomationSettings(db.Model):  # type: ignore[name-defined, misc]
+    """A user's pipeline-automation prefs: ghosting_enabled turns on both the staleness sweep
+    (move an untouched open application to the Ghosted stage after ghosting_days idle) and the
+    inbound-email revival that moves a ghosted application back. Lazily seeded via
+    pipeline.automation_settings.get_or_create_pipeline_automation_settings."""
+
+    __tablename__ = "pipeline_automation_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    ghosting_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    ghosting_days: Mapped[int] = mapped_column(Integer, default=21, server_default="21")
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
 class ResumeDocument(db.Model):  # type: ignore[name-defined, misc]
     """A user's single base résumé DOCX (unique per user), the source material tailored-résumé
     generation drafts from."""
