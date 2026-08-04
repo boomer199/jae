@@ -21,7 +21,7 @@ def upgrade():
     op.create_table('pipeline_automation_settings',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
-    sa.Column('ghosting_enabled', sa.Boolean(), server_default=sa.text('0'), nullable=False),
+    sa.Column('ghosting_enabled', sa.Boolean(), server_default=sa.false(), nullable=False),
     sa.Column('ghosting_days', sa.Integer(), server_default='21', nullable=False),
     sa.Column('updated_at', sa.DateTime(), nullable=False),
     sa.ForeignKeyConstraint(['user_id'], ['user.id'], name=op.f('fk_pipeline_automation_settings_user_id_user')),
