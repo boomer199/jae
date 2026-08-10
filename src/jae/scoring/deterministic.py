@@ -1,14 +1,17 @@
 """Deterministic scoring aggregator: weighted sum of the registered dimension raw scores into
 (deterministic_score, breakdown), the required-dimension gate that bands the score into 60-100
 (pass) / 0-59 (fail) when the profile marks any dimension `config.required`, the per-user batch
-runner, and the pure re-weight helper that mirrors the frontend's free, instant live re-rank
-preview math.
+runner that scores catalog jobs into the caller's job_user_state overlay, and the pure re-weight
+helper that mirrors the frontend's free, instant live re-rank preview math.
 """
 
 from typing import Any
 
-from jae.core.models import Job, ScoringDimension, ScoringProfile
+from sqlalchemy import or_
+
+from jae.core.models import Job, JobUserState, ScoringDimension, ScoringProfile
 from jae.extensions import db
+from jae.jobs.overlay import get_or_create_job_user_state
 from jae.scoring import registry
 from jae.scoring.defaults import NEUTRAL
 from jae.scoring.profile import build_context, get_or_create_default_profile
@@ -17,6 +20,12 @@ from jae.scoring.registry import ScoreContext
 # Default floor a required dimension's raw must clear to pass the gate, when the dimension's
 # own config doesn't specify `min_raw`.
 DEFAULT_MIN_RAW = 50
+
+# Safety cap on one score_user_jobs call: the SCORE_BATCH_CAP most-recently-discovered
+# (still-unscored, for this user) active catalog jobs, so a single lazy-scoring call (e.g. on
+# inbox load) stays fast even against a large shared catalog; the rest catch up on the next
+# call/worker tick.
+SCORE_BATCH_CAP = 2000
 
 # When at least one dimension is required: a passing job's quality base (0-100, averaged over
 # the non-required "scoring" dims) is rescaled into this band...
@@ -81,9 +90,15 @@ def score_job(
     return _gate_band(base, gate_pass), breakdown
 
 
-def score_user_jobs(user_id: int, *, only_unscored: bool = False) -> int:
-    """Score (and persist) a user's jobs deterministically. Loads profile+dims+ctx once, writes
-    `deterministic_score`/`deterministic_breakdown`, commits, returns the number of jobs scored."""
+def score_user_jobs(user_id: int, *, only_unscored: bool = True) -> int:
+    """Score (and persist) this user's overlay for active catalog jobs. Loads profile+dims+ctx
+    once. Target set: active `job` LEFT JOIN `job_user_state` (this user), bounded to the
+    `SCORE_BATCH_CAP` most-recently-discovered jobs. `only_unscored=True` (the default, lazy
+    incremental scoring) restricts that set to jobs with no overlay row yet or an overlay row
+    whose `deterministic_score` is still NULL; `only_unscored=False` re-scores every active job
+    in the capped set regardless. For each job, `get_or_create_job_user_state` and write
+    `deterministic_score`/`deterministic_breakdown` onto that overlay row (never onto the shared
+    `Job` row). Commits, returns the number of jobs scored."""
     profile = get_or_create_default_profile(user_id)
     dims = (
         db.session.query(ScoringDimension)
@@ -93,15 +108,25 @@ def score_user_jobs(user_id: int, *, only_unscored: bool = False) -> int:
     )
     ctx = build_context(user_id)
 
-    query = db.session.query(Job).filter(Job.user_id == user_id)
+    query = (
+        db.session.query(Job)
+        .outerjoin(
+            JobUserState,
+            (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id),
+        )
+        .filter(Job.is_active.is_(True))
+    )
     if only_unscored:
-        query = query.filter(Job.deterministic_score.is_(None))
-    jobs = query.all()
+        query = query.filter(
+            or_(JobUserState.id.is_(None), JobUserState.deterministic_score.is_(None))
+        )
+    jobs = query.order_by(Job.discovered_at.desc()).limit(SCORE_BATCH_CAP).all()
 
     for job in jobs:
         score, breakdown = score_job(job, profile, dims, ctx)
-        job.deterministic_score = score
-        job.deterministic_breakdown = breakdown
+        state = get_or_create_job_user_state(user_id, job.id)
+        state.deterministic_score = score
+        state.deterministic_breakdown = breakdown
     db.session.commit()
     return len(jobs)
 

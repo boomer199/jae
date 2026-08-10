@@ -1,7 +1,8 @@
 """Gated AI-scoring background run: resolves the user's key + profile, scores the capped
-eligible set via a bounded worker pool (serial DB writes), logs a SpendLog row for whatever
-was actually scored, and exposes the threaded-run + progress-registry pattern the scoring API
-polls (mirrors scraping/background.py).
+eligible set (read from the job_user_state overlay) via a bounded worker pool (serial DB
+writes onto that same overlay), logs a SpendLog row for whatever was actually scored, and
+exposes the threaded-run + progress-registry pattern the scoring API polls (mirrors
+scraping/background.py).
 """
 
 import threading
@@ -15,6 +16,7 @@ from flask import Flask
 from jae.core import crypto
 from jae.core.models import ScoringDimension, SpendLog, UserSettings
 from jae.extensions import db
+from jae.jobs.overlay import get_or_create_job_user_state
 from jae.scoring import ai
 from jae.scoring.defaults import MODEL_PRICES
 from jae.scoring.estimate import eligible_jobs
@@ -68,9 +70,11 @@ def run_ai_scoring(
     expected_count: int | None = None,
     max_jobs: int | None = None,
 ) -> int:
-    """Resolve profile + key, score the capped eligible set, persist ai_* fields, and write a
-    SpendLog row covering whatever was actually scored. Per-job failures are isolated
-    (ai_flags=["scoring_error: ..."]) and never abort the batch. `expected_count`, when given,
+    """Resolve profile + key, score the capped eligible set, persist ai_*/scored_at onto each
+    job's job_user_state overlay row for this user (via get_or_create_job_user_state, never onto
+    the shared Job row), and write a SpendLog row covering whatever was actually scored. Per-job
+    failures are isolated (ai_flags=["scoring_error: ..."]) and never abort the batch.
+    `expected_count`, when given,
     clamps the run to at most that many jobs — the count the user confirmed at estimate time —
     so a growing eligible set between estimate and run can never silently score more than was
     shown in the cost-confirm dialog. `max_jobs`, when given, is a second independent cap (the
@@ -121,8 +125,8 @@ def run_ai_scoring(
     # Snapshot plain data the workers need BEFORE submitting to the pool — the workers must
     # never read a Job ORM instance directly (expire_on_commit expires it after every commit()
     # below, and a cross-thread lazy-load on an expired instance through the shared Session is
-    # unsafe). jobs_by_id lets the main thread map results back for the serial DB writes.
-    jobs_by_id = {job.id: job for job in jobs}
+    # unsafe). The serial write-back loop below re-derives each job's overlay row from job_id
+    # alone, so no Job/JobUserState mapping needs to survive the pool submission.
     work = [(job.id, ai.build_user_content(job)) for job in jobs]
 
     client = ai.make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
@@ -140,16 +144,16 @@ def run_ai_scoring(
             ]
             for i, future in enumerate(futures):
                 job_id, result, usage, error = future.result()
-                job = jobs_by_id[job_id]
+                state = get_or_create_job_user_state(user_id, job_id)
                 if error is not None or result is None or usage is None:
-                    job.ai_flags = [f"scoring_error: {(error or 'unknown error')[:500]}"]
+                    state.ai_flags = [f"scoring_error: {(error or 'unknown error')[:500]}"]
                 else:
-                    job.ai_score = result.score
-                    job.ai_explanation = result.explanation
-                    job.ai_strengths = result.strengths
-                    job.ai_concerns = result.concerns
-                    job.ai_flags = result.flags
-                    job.scored_at = datetime.now(UTC)
+                    state.ai_score = result.score
+                    state.ai_explanation = result.explanation
+                    state.ai_strengths = result.strengths
+                    state.ai_concerns = result.concerns
+                    state.ai_flags = result.flags
+                    state.scored_at = datetime.now(UTC)
                     total_in += usage[0]
                     total_out += usage[1]
                     scored += 1

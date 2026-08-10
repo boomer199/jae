@@ -105,7 +105,7 @@ def test_score_job_computes_exact_weighted_sum(app: Flask, monkeypatch: Any) -> 
     monkeypatch.setattr(deterministic.registry, "get", fake_get)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0),
@@ -137,7 +137,7 @@ def test_score_job_all_zero_weight_falls_back_to_neutral_but_keeps_breakdown(
     monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: 99)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [ScoringDimension(profile_id=1, key="role_match", weight=0, config={}, position=0)]
 
@@ -170,7 +170,7 @@ def test_score_job_excludes_none_dims_so_lone_signal_dominates(
     monkeypatch.setattr(deterministic.registry, "get", fake_get)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0),
@@ -200,7 +200,7 @@ def test_score_job_all_none_dims_falls_back_to_neutral(app: Flask, monkeypatch: 
     monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: None)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0),
@@ -229,7 +229,7 @@ def test_score_job_no_required_dims_is_unbanded_full_range(app: Flask, monkeypat
     monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: 10)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [ScoringDimension(profile_id=1, key="role_match", weight=20, config={}, position=0)]
 
@@ -253,7 +253,7 @@ def test_score_job_required_dim_pass_bands_score_into_60_100(app: Flask, monkeyp
     monkeypatch.setattr(deterministic.registry, "get", fake_get)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(
@@ -296,7 +296,7 @@ def test_score_job_required_dim_fail_caps_score_at_59(app: Flask, monkeypatch: A
     monkeypatch.setattr(deterministic.registry, "get", fake_get)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(
@@ -327,7 +327,7 @@ def test_score_job_required_dim_with_no_signal_fails_the_gate(app: Flask, monkey
     monkeypatch.setattr(deterministic.registry, "get", lambda key: lambda j, c, x: None)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(
@@ -381,15 +381,15 @@ def test_score_job_required_role_and_seniority_gate_only_lets_swe_interns_throug
         ]
         ctx = ScoreContext()
 
-        swe_intern = Job(user_id=1, dedup_hash="h1", company="A", title="Software Engineer Intern")
+        swe_intern = Job(dedup_hash="h1", company="A", title="Software Engineer Intern")
         score, _ = deterministic.score_job(swe_intern, profile, dims, ctx)
         assert score >= 60
 
-        senior_swe = Job(user_id=1, dedup_hash="h2", company="A", title="Senior Software Engineer")
+        senior_swe = Job(dedup_hash="h2", company="A", title="Senior Software Engineer")
         score, _ = deterministic.score_job(senior_swe, profile, dims, ctx)
         assert score < 60
 
-        non_swe_intern = Job(user_id=1, dedup_hash="h3", company="A", title="Marketing Intern")
+        non_swe_intern = Job(dedup_hash="h3", company="A", title="Marketing Intern")
         score, _ = deterministic.score_job(non_swe_intern, profile, dims, ctx)
         assert score < 60
 
@@ -481,7 +481,7 @@ def test_recompute_from_breakdown_round_trips_score_job_exactly(
     monkeypatch.setattr(deterministic.registry, "get", fake_get)
 
     with app.app_context():
-        job = Job(user_id=1, dedup_hash="h", company="A", title="T")
+        job = Job(dedup_hash="h", company="A", title="T")
         profile = ScoringProfile(user_id=1)
         dims = [
             ScoringDimension(
@@ -501,27 +501,17 @@ def test_recompute_from_breakdown_round_trips_score_job_exactly(
 
 
 def test_score_user_jobs_writes_scores_and_respects_only_unscored(app: Flask) -> None:
-    from jae.core.models import Job
+    """Scores catalog jobs into this user's job_user_state overlay -- never onto the shared
+    Job row, which no longer even has a deterministic_score column."""
+    from jae.core.models import Job, JobUserState
     from jae.scoring.deterministic import score_user_jobs
 
     with app.app_context():
         user = _make_user("d@example.com")
         db.session.add_all(
             [
-                Job(
-                    user_id=user.id,
-                    dedup_hash="h1",
-                    company="Acme",
-                    title="Backend Engineer",
-                    source_key="greenhouse",
-                ),
-                Job(
-                    user_id=user.id,
-                    dedup_hash="h2",
-                    company="Acme",
-                    title="Frontend Engineer",
-                    source_key="greenhouse",
-                ),
+                Job(dedup_hash="h1", company="Acme", title="Backend Engineer", source_key="gh"),
+                Job(dedup_hash="h2", company="Acme", title="Frontend Engineer", source_key="gh"),
             ]
         )
         db.session.commit()
@@ -529,26 +519,101 @@ def test_score_user_jobs_writes_scores_and_respects_only_unscored(app: Flask) ->
         scored = score_user_jobs(user.id)
         assert scored == 2
 
-        jobs = db.session.query(Job).filter_by(user_id=user.id).all()
+        jobs = db.session.query(Job).order_by(Job.dedup_hash).all()
+        states = {
+            s.job_id: s for s in db.session.query(JobUserState).filter_by(user_id=user.id).all()
+        }
+        assert len(states) == 2
         for job in jobs:
-            assert job.deterministic_score is not None
-            assert 0 <= job.deterministic_score <= 100
-            assert job.deterministic_breakdown is not None
+            state = states[job.id]
+            assert state.deterministic_score is not None
+            assert 0 <= state.deterministic_score <= 100
+            assert state.deterministic_breakdown is not None
             # 9 dims + the top-level "_gate" entry (no required dims on the default profile, so
             # it's a no-op: {"passed": True, "required_keys": []}).
-            assert len(job.deterministic_breakdown) == 10
-            assert job.deterministic_breakdown["_gate"] == {"passed": True, "required_keys": []}
+            assert len(state.deterministic_breakdown) == 10
+            assert state.deterministic_breakdown["_gate"] == {"passed": True, "required_keys": []}
 
-        db.session.add(
-            Job(
-                user_id=user.id,
-                dedup_hash="h3",
-                company="Acme",
-                title="New Role",
-                source_key="greenhouse",
-            )
-        )
+        db.session.add(Job(dedup_hash="h3", company="Acme", title="New Role", source_key="gh"))
         db.session.commit()
 
         scored_again = score_user_jobs(user.id, only_unscored=True)
         assert scored_again == 1
+
+
+def test_score_user_jobs_only_unscored_includes_a_row_with_a_null_score(app: Flask) -> None:
+    """The target set is "overlay row missing OR deterministic_score IS NULL" -- a job that
+    already has an overlay row (e.g. from triage) but hasn't been scored yet must still be
+    picked up by only_unscored=True, not just brand-new (no-overlay-row-at-all) jobs."""
+    from jae.core.models import Job
+    from jae.jobs.overlay import get_or_create_job_user_state
+    from jae.scoring.deterministic import score_user_jobs
+
+    with app.app_context():
+        user = _make_user("e@example.com")
+        job = Job(dedup_hash="h1", company="Acme", title="Backend Engineer", source_key="gh")
+        db.session.add(job)
+        db.session.commit()
+
+        state = get_or_create_job_user_state(user.id, job.id)
+        state.review_status = "shortlisted"
+        db.session.commit()
+        assert state.deterministic_score is None
+
+        scored = score_user_jobs(user.id, only_unscored=True)
+        assert scored == 1
+        db.session.refresh(state)
+        assert state.deterministic_score is not None
+        # triage state set before scoring survives the write.
+        assert state.review_status == "shortlisted"
+
+
+def test_score_user_jobs_is_scoped_per_user(app: Flask) -> None:
+    """Scoring for one user must never create or touch another user's overlay rows on the
+    same shared catalog job."""
+    from jae.core.models import Job, JobUserState
+    from jae.scoring.deterministic import score_user_jobs
+
+    with app.app_context():
+        user_a = _make_user("f@example.com")
+        user_b = _make_user("g@example.com")
+        job = Job(dedup_hash="h1", company="Acme", title="Backend Engineer", source_key="gh")
+        db.session.add(job)
+        db.session.commit()
+
+        scored = score_user_jobs(user_a.id)
+        assert scored == 1
+
+        assert (
+            db.session.query(JobUserState).filter_by(user_id=user_a.id, job_id=job.id).one()
+        ).deterministic_score is not None
+        assert (
+            db.session.query(JobUserState).filter_by(user_id=user_b.id, job_id=job.id).one_or_none()
+        ) is None
+
+
+def test_score_user_jobs_only_unscored_false_rescores_everything_in_the_cap(
+    app: Flask, monkeypatch: Any
+) -> None:
+    """only_unscored=False re-scores every active job in the (still-capped) target set, even
+    ones whose overlay already carries a deterministic_score."""
+    from jae.core.models import Job
+    from jae.scoring import deterministic
+    from jae.scoring.deterministic import score_user_jobs
+
+    with app.app_context():
+        user = _make_user("h@example.com")
+        db.session.add_all(
+            [
+                Job(dedup_hash="h1", company="Acme", title="Backend Engineer", source_key="gh"),
+                Job(dedup_hash="h2", company="Acme", title="Frontend Engineer", source_key="gh"),
+            ]
+        )
+        db.session.commit()
+
+        assert score_user_jobs(user.id, only_unscored=True) == 2
+        # Nothing left unscored for this user...
+        assert score_user_jobs(user.id, only_unscored=True) == 0
+        # ...but a full re-score still visits both, bounded by SCORE_BATCH_CAP.
+        monkeypatch.setattr(deterministic, "SCORE_BATCH_CAP", 1)
+        assert score_user_jobs(user.id, only_unscored=False) == 1

@@ -1,9 +1,9 @@
 """Tests for Task 8 AI-scoring background run: gated key resolution, threaded scoring with
-serial DB writes, per-job failure isolation, spend audit (incl. mid-batch crashes), the
-safety cap, the estimate->run confirmed-count clamp, the atomic start_run guard, and the
-money-safety hardening from the Phase 3 whole-branch review (workers never touch ORM Job
-instances; an unpriced model refuses to run before any paid call). The Anthropic SDK seam
-(ai.make_client / ai.score_content) is patched throughout; no network calls.
+serial DB writes onto the job_user_state overlay, per-job failure isolation, spend audit
+(incl. mid-batch crashes), the safety cap, the estimate->run confirmed-count clamp, the atomic
+start_run guard, and the money-safety hardening from the Phase 3 whole-branch review (workers
+never touch ORM Job instances; an unpriced model refuses to run before any paid call). The
+Anthropic SDK seam (ai.make_client / ai.score_content) is patched throughout; no network calls.
 """
 
 import threading
@@ -13,8 +13,9 @@ import pytest
 from flask import Flask
 
 from jae.core import crypto
-from jae.core.models import Job, SpendLog, UserSettings
+from jae.core.models import Job, JobUserState, SpendLog, UserSettings
 from jae.extensions import db
+from jae.jobs.overlay import get_or_create_job_user_state
 from jae.scoring import ai, background
 from jae.scoring.profile import get_or_create_default_profile
 
@@ -38,32 +39,37 @@ def _add_settings(user_id: int, *, with_key: bool) -> None:
 
 def _add_job(user_id: int, dedup_hash: str, score: int) -> Job:
     # description embeds dedup_hash so build_user_content(job) is distinct per job -- tests key
-    # off that to identify "which job" a worker call was for without touching the Job ORM.
+    # off that to identify "which job" a worker call was for without touching the Job ORM. The
+    # deterministic_score lives on this user's overlay row, never on the catalog Job itself.
     job = Job(
-        user_id=user_id,
         dedup_hash=dedup_hash,
         company="Acme",
         title="Backend Engineer",
         description=f"Great role {dedup_hash}",
         source_key="greenhouse",
-        deterministic_score=score,
     )
     db.session.add(job)
+    db.session.flush()
+    state = get_or_create_job_user_state(user_id, job.id)
+    state.deterministic_score = score
     return job
+
+
+def _state(user_id: int, job_id: int) -> JobUserState:
+    return db.session.query(JobUserState).filter_by(user_id=user_id, job_id=job_id).one()
 
 
 def test_run_ai_scoring_raises_without_api_key_and_writes_nothing(app: Flask) -> None:
     with app.app_context():
         user = _make_user("nokey@example.com")
         _add_settings(user.id, with_key=False)
-        _add_job(user.id, "h1", 90)
+        job = _add_job(user.id, "h1", 90)
         db.session.commit()
 
         with pytest.raises(background.NoApiKeyError):
             background.run_ai_scoring(user.id)
 
-        job = db.session.query(Job).filter_by(user_id=user.id).one()
-        assert job.ai_score is None
+        assert _state(user.id, job.id).ai_score is None
         assert db.session.query(SpendLog).filter_by(user_id=user.id).count() == 0
 
 
@@ -74,8 +80,8 @@ def test_run_ai_scoring_persists_scores_and_writes_one_spendlog(
         user = _make_user("ok@example.com")
         _add_settings(user.id, with_key=True)
         get_or_create_default_profile(user.id)
-        _add_job(user.id, "h1", 95)
-        _add_job(user.id, "h2", 90)
+        job1 = _add_job(user.id, "h1", 95)
+        job2 = _add_job(user.id, "h2", 90)
         db.session.commit()
 
         monkeypatch.setattr(background.ai, "make_client", lambda key: object())
@@ -93,14 +99,14 @@ def test_run_ai_scoring_persists_scores_and_writes_one_spendlog(
         scored = background.run_ai_scoring(user.id)
         assert scored == 2
 
-        jobs = db.session.query(Job).filter_by(user_id=user.id).order_by(Job.dedup_hash).all()
-        for job in jobs:
-            assert job.ai_score == 80
-            assert job.ai_explanation == "ok"
-            assert job.ai_strengths == ["a"]
-            assert job.ai_concerns == ["b"]
-            assert job.ai_flags == []
-            assert job.scored_at is not None
+        for job in (job1, job2):
+            state = _state(user.id, job.id)
+            assert state.ai_score == 80
+            assert state.ai_explanation == "ok"
+            assert state.ai_strengths == ["a"]
+            assert state.ai_concerns == ["b"]
+            assert state.ai_flags == []
+            assert state.scored_at is not None
 
         logs = db.session.query(SpendLog).filter_by(user_id=user.id).all()
         assert len(logs) == 1
@@ -141,13 +147,13 @@ def test_run_ai_scoring_isolates_per_job_failure_and_still_logs_spend(
         scored = background.run_ai_scoring(user.id)
         assert scored == 1
 
-        good_job = db.session.get(Job, good_id)
-        bad_job = db.session.get(Job, bad_id)
-        assert good_job is not None and good_job.ai_score == 70
-        assert bad_job is not None and bad_job.ai_score is None
-        assert bad_job.ai_flags is not None
-        assert bad_job.ai_flags[0].startswith("scoring_error:")
-        assert "boom" in bad_job.ai_flags[0]
+        good_state = _state(user.id, good_id)
+        bad_state = _state(user.id, bad_id)
+        assert good_state.ai_score == 70
+        assert bad_state.ai_score is None
+        assert bad_state.ai_flags is not None
+        assert bad_state.ai_flags[0].startswith("scoring_error:")
+        assert "boom" in bad_state.ai_flags[0]
 
         logs = db.session.query(SpendLog).filter_by(user_id=user.id).all()
         assert len(logs) == 1
@@ -179,10 +185,13 @@ def test_run_ai_scoring_respects_the_safety_cap(app: Flask, monkeypatch: Any) ->
         scored = background.run_ai_scoring(user.id)
         assert scored == 1
 
-        scored_jobs = (
-            db.session.query(Job).filter_by(user_id=user.id).filter(Job.ai_score.isnot(None)).all()
+        scored_states = (
+            db.session.query(JobUserState)
+            .filter_by(user_id=user.id)
+            .filter(JobUserState.ai_score.isnot(None))
+            .all()
         )
-        assert len(scored_jobs) == 1
+        assert len(scored_states) == 1
 
 
 def test_run_ai_scoring_clamps_to_expected_count_confirmed_at_estimate_time(
@@ -212,10 +221,13 @@ def test_run_ai_scoring_clamps_to_expected_count_confirmed_at_estimate_time(
         scored = background.run_ai_scoring(user.id, expected_count=3)
         assert scored == 3
 
-        scored_jobs = (
-            db.session.query(Job).filter_by(user_id=user.id).filter(Job.ai_score.isnot(None)).all()
+        scored_states = (
+            db.session.query(JobUserState)
+            .filter_by(user_id=user.id)
+            .filter(JobUserState.ai_score.isnot(None))
+            .all()
         )
-        assert len(scored_jobs) == 3
+        assert len(scored_states) == 3
 
 
 def test_run_ai_scoring_fails_fast_for_unpriced_model_before_any_paid_call(
@@ -228,7 +240,7 @@ def test_run_ai_scoring_fails_fast_for_unpriced_model_before_any_paid_call(
         _add_settings(user.id, with_key=True)
         profile = get_or_create_default_profile(user.id)
         profile.ai_model = "some-unpriced-model"
-        _add_job(user.id, "h1", 90)
+        job = _add_job(user.id, "h1", 90)
         db.session.commit()
 
         make_client_calls: list[str] = []
@@ -243,8 +255,7 @@ def test_run_ai_scoring_fails_fast_for_unpriced_model_before_any_paid_call(
 
         assert make_client_calls == []
         assert db.session.query(SpendLog).filter_by(user_id=user.id).count() == 0
-        job = db.session.query(Job).filter_by(user_id=user.id).one()
-        assert job.ai_score is None
+        assert _state(user.id, job.id).ai_score is None
 
 
 class _CrashingProgress(dict[str, Any]):
@@ -273,7 +284,7 @@ def test_run_ai_scoring_still_records_spend_for_successful_calls_after_a_mid_bat
         get_or_create_default_profile(user.id)
         _add_job(user.id, "h1", 95)
         _add_job(user.id, "h2", 90)
-        _add_job(user.id, "h3", 85)
+        job3 = _add_job(user.id, "h3", 85)
         db.session.commit()
 
         monkeypatch.setattr(background.ai, "make_client", lambda key: object())
@@ -302,12 +313,14 @@ def test_run_ai_scoring_still_records_spend_for_successful_calls_after_a_mid_bat
         assert logs[0].input_tokens == 80
         assert logs[0].output_tokens == 16
 
-        scored_jobs = (
-            db.session.query(Job).filter_by(user_id=user.id).filter(Job.ai_score.isnot(None)).all()
+        scored_states = (
+            db.session.query(JobUserState)
+            .filter_by(user_id=user.id)
+            .filter(JobUserState.ai_score.isnot(None))
+            .all()
         )
-        assert len(scored_jobs) == 2
-        unscored = db.session.query(Job).filter_by(user_id=user.id, dedup_hash="h3").one()
-        assert unscored.ai_score is None
+        assert len(scored_states) == 2
+        assert _state(user.id, job3.id).ai_score is None
 
 
 def test_workers_receive_plain_data_not_orm_jobs_and_scoring_persists_across_many_jobs(
@@ -353,10 +366,9 @@ def test_workers_receive_plain_data_not_orm_jobs_and_scoring_persists_across_man
         assert {job_id for job_id, _ in seen} == job_ids
 
         for job_id in job_ids:
-            job = db.session.get(Job, job_id)
-            assert job is not None
-            assert job.ai_score == 77
-            assert job.scored_at is not None
+            state = _state(user.id, job_id)
+            assert state.ai_score == 77
+            assert state.scored_at is not None
 
         logs = db.session.query(SpendLog).filter_by(user_id=user.id).all()
         assert len(logs) == 1

@@ -1,5 +1,6 @@
 """Tests for Task 6 AI-scoring cost estimator: the chars/4 token heuristic, eligible-set
-selection + safety cap, and the local cost math — no Anthropic call anywhere here.
+selection (read from the job_user_state overlay) + safety cap, and the local cost math — no
+Anthropic call anywhere here.
 """
 
 import math
@@ -19,6 +20,28 @@ def _make_user(email: str) -> Any:
     return user
 
 
+def _add_scored_job(
+    user_id: int, dedup_hash: str, *, deterministic_score: int, description: str = ""
+) -> Any:
+    """A catalog Job plus this user's overlay row carrying `deterministic_score`, ai_score
+    still NULL -- the shape `eligible_jobs` selects on."""
+    from jae.core.models import Job
+    from jae.jobs.overlay import get_or_create_job_user_state
+
+    job = Job(
+        dedup_hash=dedup_hash,
+        company="A",
+        title=dedup_hash,
+        description=description,
+        source_key="greenhouse",
+    )
+    db.session.add(job)
+    db.session.flush()
+    state = get_or_create_job_user_state(user_id, job.id)
+    state.deterministic_score = deterministic_score
+    return job
+
+
 def test_tokens_for_is_chars_over_four() -> None:
     from jae.scoring.estimate import tokens_for
 
@@ -28,7 +51,6 @@ def test_tokens_for_is_chars_over_four() -> None:
 
 
 def test_estimate_run_eligible_capped_and_cost(app: Flask, monkeypatch: Any) -> None:
-    from jae.core.models import Job
     from jae.scoring import estimate
     from jae.scoring.defaults import MODEL_PRICES, OUTPUT_BUDGET
     from jae.scoring.profile import get_or_create_default_profile
@@ -40,37 +62,9 @@ def test_estimate_run_eligible_capped_and_cost(app: Flask, monkeypatch: Any) -> 
         profile = get_or_create_default_profile(user.id)
         profile.ai_model = "claude-haiku-4-5"
         profile.per_run_cap = 2
-        db.session.add_all(
-            [
-                Job(
-                    user_id=user.id,
-                    dedup_hash="h1",
-                    company="A",
-                    title="T1",
-                    description="d" * 40,
-                    deterministic_score=90,
-                    source_key="greenhouse",
-                ),
-                Job(
-                    user_id=user.id,
-                    dedup_hash="h2",
-                    company="A",
-                    title="T2",
-                    description="d" * 80,
-                    deterministic_score=85,
-                    source_key="greenhouse",
-                ),
-                Job(
-                    user_id=user.id,
-                    dedup_hash="h3",
-                    company="A",
-                    title="T3",
-                    description="d" * 120,
-                    deterministic_score=80,
-                    source_key="greenhouse",
-                ),
-            ]
-        )
+        _add_scored_job(user.id, "h1", deterministic_score=90, description="d" * 40)
+        _add_scored_job(user.id, "h2", deterministic_score=85, description="d" * 80)
+        _add_scored_job(user.id, "h3", deterministic_score=80, description="d" * 120)
         db.session.commit()
 
         result = estimate.estimate_run(user.id, profile)
@@ -117,7 +111,6 @@ def test_estimate_run_does_not_crash_for_an_unpriced_model(app: Flask, monkeypat
     """A legacy/unpriced profile.ai_model (e.g. data written before OneOf validation was
     added) must not 500 the dry-run estimate endpoint -- it's a local computation, no paid
     call is made here, so a fallback price keeps it a plain 200."""
-    from jae.core.models import Job
     from jae.scoring import estimate
     from jae.scoring.profile import get_or_create_default_profile
 
@@ -127,17 +120,7 @@ def test_estimate_run_does_not_crash_for_an_unpriced_model(app: Flask, monkeypat
         user = _make_user("unpriced@example.com")
         profile = get_or_create_default_profile(user.id)
         profile.ai_model = "some-unpriced-model"
-        db.session.add(
-            Job(
-                user_id=user.id,
-                dedup_hash="h1",
-                company="A",
-                title="T1",
-                description="d" * 40,
-                deterministic_score=90,
-                source_key="greenhouse",
-            )
-        )
+        _add_scored_job(user.id, "h1", deterministic_score=90, description="d" * 40)
         db.session.commit()
 
         result = estimate.estimate_run(user.id, profile)
@@ -163,3 +146,30 @@ def test_estimate_run_falls_back_to_default_model_when_profile_has_none(
 
         result = estimate.estimate_run(user.id, profile)
         assert result["model"] == "claude-haiku-4-5"
+
+
+def test_eligible_jobs_filters_by_threshold_ai_score_active_and_user(app: Flask) -> None:
+    """eligible_jobs joins job to this user's job_user_state overlay: only active catalog jobs
+    whose overlay row clears ai_threshold AND has no ai_score yet, scoped to this user alone."""
+    from jae.jobs.overlay import get_or_create_job_user_state
+    from jae.scoring import estimate
+    from jae.scoring.profile import get_or_create_default_profile
+
+    with app.app_context():
+        user = _make_user("thresh@example.com")
+        other = _make_user("other@example.com")
+        profile = get_or_create_default_profile(user.id)
+        profile.ai_threshold = 70
+
+        _add_scored_job(user.id, "above", deterministic_score=80)
+        _add_scored_job(user.id, "below", deterministic_score=50)
+        already_ai_scored = _add_scored_job(user.id, "already", deterministic_score=90)
+        get_or_create_job_user_state(user.id, already_ai_scored.id).ai_score = 77
+        inactive = _add_scored_job(user.id, "inactive", deterministic_score=95)
+        inactive.is_active = False
+        # Scored highly for `other`; `user` has no overlay row on this job at all.
+        _add_scored_job(other.id, "other-only", deterministic_score=99)
+        db.session.commit()
+
+        eligible = estimate.eligible_jobs(user.id, profile)
+        assert [job.dedup_hash for job in eligible] == ["above"]

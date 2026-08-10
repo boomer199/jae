@@ -1,12 +1,13 @@
-"""AI-scoring cost estimator: eligible-job selection ordered by deterministic score, a coarse
-chars/4 token heuristic, and the local (no-Anthropic-call) dry-run estimate the run endpoint
-returns before the cost-confirm gate.
+"""AI-scoring cost estimator: eligible-job selection (active catalog jobs joined to this user's
+job_user_state overlay) ordered by deterministic score, a coarse chars/4 token heuristic, and
+the local (no-Anthropic-call) dry-run estimate the run endpoint returns before the cost-confirm
+gate.
 """
 
 import math
 from typing import Any
 
-from jae.core.models import Job, ScoringDimension, ScoringProfile, UserSettings
+from jae.core.models import Job, JobUserState, ScoringDimension, ScoringProfile, UserSettings
 from jae.extensions import db
 from jae.scoring import ai
 from jae.scoring.defaults import MODEL_PRICES, OUTPUT_BUDGET
@@ -16,12 +17,18 @@ _DEFAULT_MODEL = "claude-haiku-4-5"
 
 
 def eligible_jobs(user_id: int, profile: ScoringProfile) -> list[Job]:
+    """Active catalog jobs whose overlay row for this user has cleared the deterministic
+    threshold but hasn't been AI-scored yet, ranked by deterministic score descending."""
     return (
         db.session.query(Job)
-        .filter(Job.user_id == user_id)
-        .filter(Job.deterministic_score >= profile.ai_threshold)
-        .filter(Job.ai_score.is_(None))
-        .order_by(Job.deterministic_score.desc())
+        .join(
+            JobUserState,
+            (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id),
+        )
+        .filter(Job.is_active.is_(True))
+        .filter(JobUserState.deterministic_score >= profile.ai_threshold)
+        .filter(JobUserState.ai_score.is_(None))
+        .order_by(JobUserState.deterministic_score.desc())
         .all()
     )
 
