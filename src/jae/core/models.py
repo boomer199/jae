@@ -134,11 +134,11 @@ class JobSource(db.Model):  # type: ignore[name-defined, misc]
 
 
 class ImportRun(db.Model):  # type: ignore[name-defined, misc]
-    """One discovery run for a user; parent of RawJobs and per-source stat rows."""
+    """One global discovery run; parent of RawJobs and per-source stat rows. The crawl is global
+    (shared catalog) so no user scoping — triggered_by stays (scheduled/manual)."""
 
     __tablename__ = "import_run"
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
     started_at: Mapped[datetime] = mapped_column(default=_utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     triggered_by: Mapped[str] = mapped_column(String(16), default="manual")
@@ -172,37 +172,23 @@ class RawJob(db.Model):  # type: ignore[name-defined, misc]
 
 
 class Job(db.Model):  # type: ignore[name-defined, misc]
-    """A discovered job posting, user-scoped; score columns stay null until Phase 3.
-    job_source_id is the source that produced the row; is_active/last_seen_at back stale-job
-    delisting (runner._delist_stale_jobs) — a job stops surfacing in the inbox once its
-    owning source stops returning it, without ever touching tracked/rejected rows."""
+    """One row per unique posting in the shared global catalog (deduped globally on dedup_hash).
+    Per-user triage/scores now live on JobUserState; job_source_id is the source that produced the
+    row; is_active/last_seen_at back global stale-job delisting (runner._delist_stale_jobs) — a job
+    stops surfacing once every owning source stops returning it. location_is_us is a posting
+    property (AI-verified once, shared)."""
 
     __tablename__ = "job"
-    # Composite indexes for the inbox/dashboard hot path: equality-filter (user_id, review_status,
-    # is_active) then order by recency or a score. Turns the full 103MB heap seq-scan (count +
-    # sort over ~72k rows) into an index scan — critical on the 1GB RDS. Plain columns suffice:
-    # Postgres scans backward for the DESC orders and reads the sort key straight from the index.
+    # Catalog constraints/indexes: dedup_hash is now globally unique (correctness-critical across
+    # users); ix_job_active_discovered backs the global discovery read path, ix_job_source_key the
+    # per-source lookups. The per-user ranked-inbox composite indexes moved to job_user_state.
     __table_args__ = (
-        UniqueConstraint("user_id", "dedup_hash"),
-        Index(
-            "ix_job_user_status_active_recent",
-            "user_id",
-            "review_status",
-            "is_active",
-            "discovered_at",
-        ),
-        Index("ix_job_user_status_active_ai", "user_id", "review_status", "is_active", "ai_score"),
-        Index(
-            "ix_job_user_status_active_det",
-            "user_id",
-            "review_status",
-            "is_active",
-            "deterministic_score",
-        ),
+        UniqueConstraint("dedup_hash", name="uq_job_dedup_hash"),
+        Index("ix_job_active_discovered", "is_active", "discovered_at"),
+        Index("ix_job_source_key", "source_key"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
-    dedup_hash: Mapped[str] = mapped_column(String(64), index=True)
+    dedup_hash: Mapped[str] = mapped_column(String(64))
     company: Mapped[str] = mapped_column(Text)
     title: Mapped[str] = mapped_column(String(512))
     location: Mapped[str] = mapped_column(Text, default="")
@@ -215,12 +201,32 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     date_posted: Mapped[str | None] = mapped_column(String(32), default=None)
     discovered_at: Mapped[datetime] = mapped_column(default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
-    review_status: Mapped[str] = mapped_column(String(16), default="new")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     job_source_id: Mapped[int | None] = mapped_column(
         ForeignKey("job_source.id"), index=True, default=None
     )
+    # None = not yet AI-verified for a US-only watch rule; set once by
+    # notifications.location_ai.verify_us_location and cached from then on (see
+    # notifications.engine._notify_after_run and notifications.match.location_ok).
+    location_is_us: Mapped[bool | None] = mapped_column(Boolean, default=None)
+
+
+class JobUserState(db.Model):  # type: ignore[name-defined, misc]
+    """Per-user overlay on the shared job catalog: triage state + deterministic/AI scores for
+    (user, catalog job). Rows created lazily on first score/triage. Replaces the per-user
+    columns that used to live on Job."""
+
+    __tablename__ = "job_user_state"
+    __table_args__ = (
+        UniqueConstraint("user_id", "job_id", name="uq_job_user_state_user_job"),
+        Index("ix_jus_user_status_det", "user_id", "review_status", "deterministic_score"),
+        Index("ix_jus_user_status_ai", "user_id", "review_status", "ai_score"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("job.id"), index=True)
+    review_status: Mapped[str] = mapped_column(String(16), default="new", server_default="new")
     role_type_id: Mapped[int | None] = mapped_column(ForeignKey("role_type.id"), default=None)
     deterministic_score: Mapped[int | None] = mapped_column(Integer, default=None)
     deterministic_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
@@ -230,10 +236,8 @@ class Job(db.Model):  # type: ignore[name-defined, misc]
     ai_concerns: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     ai_flags: Mapped[list[Any] | None] = mapped_column(JSON, default=None)
     scored_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    # None = not yet AI-verified for a US-only watch rule; set once by
-    # notifications.location_ai.verify_us_location and cached from then on (see
-    # notifications.engine._notify_after_run and notifications.match.location_ok).
-    location_is_us: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
 
 
 class ScoringProfile(db.Model):  # type: ignore[name-defined, misc]
