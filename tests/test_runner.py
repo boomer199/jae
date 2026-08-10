@@ -1,5 +1,7 @@
-"""Tests for the discovery runner: staging -> normalize/filter -> dedup -> enrich -> persist
--> stale-job delisting, fully offline via a fake adapter (no network)."""
+"""Tests for the global discovery runner (run_global_discovery): staging -> normalize/filter
+-> dedup -> enrich -> persist to the shared catalog -> stale-job delisting, fully offline via
+a fake adapter (no network). Discovery has no user in scope: sources are global, Job rows
+carry no user_id, and cross-source dedup is against the whole catalog."""
 
 from typing import Any
 
@@ -8,8 +10,8 @@ from flask import Flask
 from jae.extensions import db
 
 
-def test_run_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None:
-    from jae.core.models import ImportRun, ImportRunSource, Job, JobSource, RawJob, User
+def test_run_global_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None:
+    from jae.core.models import ImportRun, ImportRunSource, Job, JobSource, RawJob
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -42,82 +44,25 @@ def test_run_discovery_stages_and_persists(app: Flask, monkeypatch: Any) -> None
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="a@example.com", password_hash="x", display_name="A")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
         db.session.commit()
 
-        run_id = runner.run_discovery(u.id)
+        run_id = runner.run_global_discovery()
 
         run = db.session.get(ImportRun, run_id)
         assert run is not None
-        assert run.status == "done" and run.user_id == u.id
-        jobs = db.session.query(Job).filter_by(user_id=u.id).all()
+        assert run.status == "done"
+        jobs = db.session.query(Job).all()
         titles = {j.title for j in jobs}
         assert len(jobs) == 2 and titles == {"SWE Intern", "Senior Engineer"}
         assert db.session.query(RawJob).filter_by(import_run_id=run_id).count() == 2
         stat = db.session.query(ImportRunSource).filter_by(import_run_id=run_id).one()
         assert stat.fetched == 2 and stat.added == 2
 
-        # Phase 3: the run's tail scores every newly discovered job deterministically.
-        for job in jobs:
-            assert job.deterministic_score is not None
-            assert 0 <= job.deterministic_score <= 100
-            assert job.deterministic_breakdown is not None
-            # 9 dims + the top-level "_gate" entry (no required dims on the default profile).
-            assert len(job.deterministic_breakdown) == 10
 
-
-def test_run_discovery_survives_a_deterministic_scoring_failure(
-    app: Flask, monkeypatch: Any
-) -> None:
-    """A scoring bug must never take down an otherwise-successful discovery run."""
-    from jae.core.models import ImportRun, JobSource, User
-    from jae.scoring import deterministic
-    from jae.scraping import runner
-    from jae.scraping.base import RawJobData, SourceAdapter
-
-    class FakeAdapter(SourceAdapter):
-        source_type = "greenhouse"
-
-        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
-            return [
-                RawJobData(
-                    company="Acme",
-                    title="SWE Intern",
-                    location="SF",
-                    apply_url="https://acme/1",
-                    source_key="greenhouse",
-                )
-            ]
-
-        def health_check(self, source: Any) -> bool:
-            return True
-
-    def boom(user_id: int, *, only_unscored: bool = False) -> int:
-        raise RuntimeError("scoring exploded")
-
-    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
-    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
-    monkeypatch.setattr(deterministic, "score_user_jobs", boom)
-
-    with app.app_context():
-        u = User(email="e@example.com", password_hash="x", display_name="E")
-        db.session.add(u)
-        db.session.flush()
-        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
-        db.session.commit()
-
-        run_id = runner.run_discovery(u.id)
-
-        run = db.session.get(ImportRun, run_id)
-        assert run is not None
-        assert run.status == "done"
-
-
-def test_second_run_dedupes_against_existing(app: Flask, monkeypatch: Any) -> None:
-    from jae.core.models import Job, JobSource, User
+def test_second_run_dedupes_against_catalog(app: Flask, monkeypatch: Any) -> None:
+    """A job already in the shared catalog from a prior run isn't re-persisted."""
+    from jae.core.models import Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -142,14 +87,11 @@ def test_second_run_dedupes_against_existing(app: Flask, monkeypatch: Any) -> No
     monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
     with app.app_context():
-        u = User(email="b@example.com", password_hash="x", display_name="B")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
         db.session.commit()
-        runner.run_discovery(u.id)
-        runner.run_discovery(u.id)
-        assert db.session.query(Job).filter_by(user_id=u.id).count() == 1  # no duplicate
+        runner.run_global_discovery()
+        runner.run_global_discovery()
+        assert db.session.query(Job).count() == 1  # no duplicate
 
 
 def test_max_items_per_source_config_override_and_fallback(app: Flask, monkeypatch: Any) -> None:
@@ -158,7 +100,7 @@ def test_max_items_per_source_config_override_and_fallback(app: Flask, monkeypat
 
     Fetches now run concurrently across sources, so results are captured keyed by source
     (rather than an ordered list) — the assertion is order-independent by construction."""
-    from jae.core.models import JobSource, User
+    from jae.core.models import JobSource
     from jae.scraping import runner
     from jae.scraping.base import DEFAULT_MAX_ITEMS, RawJobData, SourceAdapter
 
@@ -177,9 +119,6 @@ def test_max_items_per_source_config_override_and_fallback(app: Flask, monkeypat
     monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
 
     with app.app_context():
-        u = User(email="c@example.com", password_hash="x", display_name="C")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(
             JobSource(
                 key="s-override",
@@ -199,7 +138,7 @@ def test_max_items_per_source_config_override_and_fallback(app: Flask, monkeypat
         )
         db.session.commit()
 
-        runner.run_discovery(u.id)
+        runner.run_global_discovery()
 
         assert captured_max_items == {
             "s-override": 50,
@@ -208,13 +147,15 @@ def test_max_items_per_source_config_override_and_fallback(app: Flask, monkeypat
         }
 
 
-def test_run_discovery_fetches_multiple_sources_concurrently(app: Flask, monkeypatch: Any) -> None:
+def test_run_global_discovery_fetches_multiple_sources_concurrently(
+    app: Flask, monkeypatch: Any
+) -> None:
     """Each source's jobs persist regardless of which order fetches complete in.
 
     Companies/titles/descriptions are all distinct across sources on purpose — this test is
     about the fetch/process plumbing, not dedup, so nothing here should trip the fuzzy-dedup
     gates (see test_dedup_spans_concurrently_fetched_sources for that behavior)."""
-    from jae.core.models import ImportRunSource, Job, JobSource, User
+    from jae.core.models import ImportRunSource, Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -246,17 +187,14 @@ def test_run_discovery_fetches_multiple_sources_concurrently(app: Flask, monkeyp
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="d@example.com", password_hash="x", display_name="D")
-        db.session.add(u)
-        db.session.flush()
         keys = [f"s{i}" for i in range(len(companies))]
         for key in keys:
             db.session.add(JobSource(key=key, source_type="greenhouse", config={"slug": key}))
         db.session.commit()
 
-        run_id = runner.run_discovery(u.id)
+        run_id = runner.run_global_discovery()
 
-        jobs = db.session.query(Job).filter_by(user_id=u.id).all()
+        jobs = db.session.query(Job).all()
         persisted_companies = {j.company for j in jobs}
         assert len(jobs) == len(keys)
         assert persisted_companies == set(companies)
@@ -265,10 +203,12 @@ def test_run_discovery_fetches_multiple_sources_concurrently(app: Flask, monkeyp
         assert all(s.errors == 0 and s.added == 1 for s in stats)
 
 
-def test_run_discovery_isolates_a_fetch_error_per_source(app: Flask, monkeypatch: Any) -> None:
+def test_run_global_discovery_isolates_a_fetch_error_per_source(
+    app: Flask, monkeypatch: Any
+) -> None:
     """A source whose fetch raises is recorded as an ImportRunSource error and does not stop
     the other sources from being fetched, processed, and persisted."""
-    from jae.core.models import ImportRun, ImportRunSource, Job, JobSource, User
+    from jae.core.models import ImportRun, ImportRunSource, Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -304,20 +244,17 @@ def test_run_discovery_isolates_a_fetch_error_per_source(app: Flask, monkeypatch
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="f@example.com", password_hash="x", display_name="F")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="good", source_type="greenhouse", config={}))
         db.session.add(JobSource(key="bad", source_type="lever", config={}))
         db.session.commit()
 
-        run_id = runner.run_discovery(u.id)
+        run_id = runner.run_global_discovery()
 
         run = db.session.get(ImportRun, run_id)
         assert run is not None
         assert run.status == "done"
 
-        jobs = db.session.query(Job).filter_by(user_id=u.id).all()
+        jobs = db.session.query(Job).all()
         assert len(jobs) == 1 and jobs[0].title == "Engineer"
 
         stats = db.session.query(ImportRunSource).filter_by(import_run_id=run_id).all()
@@ -336,10 +273,10 @@ def test_run_discovery_isolates_a_fetch_error_per_source(app: Flask, monkeypatch
 
 
 def test_dedup_spans_concurrently_fetched_sources(app: Flask, monkeypatch: Any) -> None:
-    """An identical job (same company/title/location) returned by two different sources
-    still dedupes down to a single persisted Job, even though the sources' fetches now run
+    """An identical job (same company/title/location) returned by two different sources still
+    dedupes down to a single catalog-wide Job row, even though the sources' fetches now run
     on different worker threads — RunDeduper's cross-source state lives on the main thread."""
-    from jae.core.models import Job, JobSource, User
+    from jae.core.models import Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -365,17 +302,14 @@ def test_dedup_spans_concurrently_fetched_sources(app: Flask, monkeypatch: Any) 
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="g@example.com", password_hash="x", display_name="G")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="board-a", source_type="greenhouse", config={}))
         db.session.add(JobSource(key="board-b", source_type="greenhouse", config={}))
         db.session.commit()
 
-        runner.run_discovery(u.id)
+        runner.run_global_discovery()
 
-        jobs = db.session.query(Job).filter_by(user_id=u.id).all()
-        assert len(jobs) == 1
+        jobs = db.session.query(Job).all()
+        assert len(jobs) == 1  # one catalog row, not one per source
 
 
 def test_fetch_receives_a_plain_snapshot_not_a_live_jobsource(app: Flask, monkeypatch: Any) -> None:
@@ -383,7 +317,7 @@ def test_fetch_receives_a_plain_snapshot_not_a_live_jobsource(app: Flask, monkey
     plain-data snapshot, never the live ORM JobSource — touching an expired ORM attribute
     from a worker thread would lazy-load through the shared Session and race the main
     thread's own session use."""
-    from jae.core.models import JobSource, User
+    from jae.core.models import JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -402,13 +336,10 @@ def test_fetch_receives_a_plain_snapshot_not_a_live_jobsource(app: Flask, monkey
     monkeypatch.setattr(runner, "get_adapter", lambda st: CapturingAdapter())
 
     with app.app_context():
-        u = User(email="h@example.com", password_hash="x", display_name="H")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
         db.session.commit()
 
-        runner.run_discovery(u.id)
+        runner.run_global_discovery()
 
         assert len(captured) == 1
         snapshot = captured[0]
@@ -421,7 +352,7 @@ def test_fetch_receives_a_plain_snapshot_not_a_live_jobsource(app: Flask, monkey
 def test_stale_job_delisted_when_source_stops_returning_it(app: Flask, monkeypatch: Any) -> None:
     """Run 1: source S returns jobs A and B. Run 2: source S returns only A. B should drop
     out (is_active False); A stays active with a bumped last_seen_at."""
-    from jae.core.models import Job, JobSource, User
+    from jae.core.models import Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -460,85 +391,30 @@ def test_stale_job_delisted_when_source_stops_returning_it(app: Flask, monkeypat
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="stale@example.com", password_hash="x", display_name="Stale")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
         db.session.commit()
 
-        runner.run_discovery(u.id)
-        a1 = db.session.query(Job).filter_by(user_id=u.id, title="SWE Intern A").one()
-        b1 = db.session.query(Job).filter_by(user_id=u.id, title="Backend Engineer B").one()
+        runner.run_global_discovery()
+        a1 = db.session.query(Job).filter_by(title="SWE Intern A").one()
+        b1 = db.session.query(Job).filter_by(title="Backend Engineer B").one()
         assert a1.is_active is True and b1.is_active is True
         assert a1.last_seen_at is not None
         last_seen_after_run1 = a1.last_seen_at
 
-        runner.run_discovery(u.id)
+        runner.run_global_discovery()
 
-        a2 = db.session.query(Job).filter_by(user_id=u.id, title="SWE Intern A").one()
-        b2 = db.session.query(Job).filter_by(user_id=u.id, title="Backend Engineer B").one()
+        a2 = db.session.query(Job).filter_by(title="SWE Intern A").one()
+        b2 = db.session.query(Job).filter_by(title="Backend Engineer B").one()
         assert a2.is_active is True
         assert a2.last_seen_at is not None and a2.last_seen_at >= last_seen_after_run1
         assert b2.is_active is False
-
-
-def test_tracked_job_not_delisted_when_source_stops_returning_it(
-    app: Flask, monkeypatch: Any
-) -> None:
-    """A job the user has already tracked must never be delisted, even once its source stops
-    returning it — the review_status == 'new' guard keeps it out of the delist query."""
-    from jae.core.models import Job, JobSource, User
-    from jae.scraping import runner
-    from jae.scraping.base import RawJobData, SourceAdapter
-
-    def tracked_job() -> RawJobData:
-        return RawJobData(
-            company="Acme",
-            title="Tracked Role",
-            location="SF",
-            apply_url="https://acme/t",
-            source_key="greenhouse",
-            description="x" * 200,
-        )
-
-    responses = [[tracked_job()], []]
-
-    class FakeAdapter(SourceAdapter):
-        source_type = "greenhouse"
-
-        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
-            return responses.pop(0)
-
-        def health_check(self, source: Any) -> bool:
-            return True
-
-    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
-    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
-
-    with app.app_context():
-        u = User(email="tracked@example.com", password_hash="x", display_name="Tracked")
-        db.session.add(u)
-        db.session.flush()
-        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
-        db.session.commit()
-
-        runner.run_discovery(u.id)
-        job = db.session.query(Job).filter_by(user_id=u.id, title="Tracked Role").one()
-        job.review_status = "tracked"
-        db.session.commit()
-
-        runner.run_discovery(u.id)
-
-        refreshed = db.session.query(Job).filter_by(user_id=u.id, title="Tracked Role").one()
-        assert refreshed.review_status == "tracked"
-        assert refreshed.is_active is True
 
 
 def test_job_not_delisted_when_owning_source_errors_this_run(app: Flask, monkeypatch: Any) -> None:
     """A source that errors on a later run must not be able to delist the jobs it owns —
     succeeded_source_ids only includes sources whose fetch didn't error, so a partial/failed
     run can't wrongly nuke a source's previously-discovered jobs."""
-    from jae.core.models import Job, JobSource, User
+    from jae.core.models import Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -569,19 +445,16 @@ def test_job_not_delisted_when_owning_source_errors_this_run(app: Flask, monkeyp
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="flaky@example.com", password_hash="x", display_name="Flaky")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
         db.session.commit()
 
-        runner.run_discovery(u.id)
-        job = db.session.query(Job).filter_by(user_id=u.id, title="Flaky Role").one()
+        runner.run_global_discovery()
+        job = db.session.query(Job).filter_by(title="Flaky Role").one()
         assert job.is_active is True
 
-        runner.run_discovery(u.id)  # source errors this time
+        runner.run_global_discovery()  # source errors this time
 
-        refreshed = db.session.query(Job).filter_by(user_id=u.id, title="Flaky Role").one()
+        refreshed = db.session.query(Job).filter_by(title="Flaky Role").one()
         assert refreshed.is_active is True
 
 
@@ -589,7 +462,7 @@ def test_raw_job_staging_records_all_fetched_items(app: Flask, monkeypatch: Any)
     """RawJob staging is now one bulk_insert_mappings call (see runner._process_fetched)
     instead of one db.session.add() per item; it must still record every fetched item,
     including ones that later get deduped away -- RawJob staging happens before dedup."""
-    from jae.core.models import JobSource, RawJob, User
+    from jae.core.models import JobSource, RawJob
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -618,13 +491,10 @@ def test_raw_job_staging_records_all_fetched_items(app: Flask, monkeypatch: Any)
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="bulk@example.com", password_hash="x", display_name="Bulk")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="bulkco", source_type="greenhouse", config={}))
         db.session.commit()
 
-        run_id = runner.run_discovery(u.id)
+        run_id = runner.run_global_discovery()
 
         rows = db.session.query(RawJob).filter_by(import_run_id=run_id).all()
         assert len(rows) == n
@@ -637,7 +507,7 @@ def test_enrichment_is_capped_per_source(app: Flask, monkeypatch: Any) -> None:
     a network fetch (the enrich seam) on the first _ENRICH_CAP of them -- the rest still
     persist (with their existing, empty description) so a big description-less source (e.g.
     Workday, which withholds descriptions from its list API) can't stall the run."""
-    from jae.core.models import Job, JobSource, User
+    from jae.core.models import Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -672,16 +542,13 @@ def test_enrichment_is_capped_per_source(app: Flask, monkeypatch: Any) -> None:
     monkeypatch.setattr(runner, "enrich_job_dict", counting_enrich)
 
     with app.app_context():
-        u = User(email="cap@example.com", password_hash="x", display_name="Cap")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="capco", source_type="workday", config={}))
         db.session.commit()
 
-        runner.run_discovery(u.id)
+        runner.run_global_discovery()
 
         assert call_count["n"] == runner._ENRICH_CAP
-        jobs = db.session.query(Job).filter_by(user_id=u.id).all()
+        jobs = db.session.query(Job).all()
         assert len(jobs) == n  # every distinct role still persisted, just not all enriched
 
 
@@ -689,7 +556,7 @@ def test_job_still_returned_by_another_source_stays_active(app: Flask, monkeypat
     """A job stops being returned by its owning source but an unrelated, successfully-fetched
     source returns the identical (company, title, location) this run: the job's dedup_hash
     lands in seen_hashes_this_run regardless of who contributed it, so it stays active."""
-    from jae.core.models import Job, JobSource, User
+    from jae.core.models import Job, JobSource
     from jae.scraping import runner
     from jae.scraping.base import RawJobData, SourceAdapter
 
@@ -723,20 +590,17 @@ def test_job_still_returned_by_another_source_stays_active(app: Flask, monkeypat
     monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
 
     with app.app_context():
-        u = User(email="shared@example.com", password_hash="x", display_name="Shared")
-        db.session.add(u)
-        db.session.flush()
         db.session.add(JobSource(key="board-a", source_type="greenhouse", config={}))
         db.session.add(JobSource(key="board-b", source_type="greenhouse", config={}))
         db.session.commit()
 
-        runner.run_discovery(u.id)
-        job = db.session.query(Job).filter_by(user_id=u.id, title="Shared Role").one()
+        runner.run_global_discovery()
+        job = db.session.query(Job).filter_by(title="Shared Role").one()
         assert job.is_active is True
         owning_source_id = job.job_source_id
 
-        runner.run_discovery(u.id)
+        runner.run_global_discovery()
 
-        refreshed = db.session.query(Job).filter_by(user_id=u.id, title="Shared Role").one()
+        refreshed = db.session.query(Job).filter_by(title="Shared Role").one()
         assert refreshed.is_active is True
         assert refreshed.job_source_id == owning_source_id  # ownership doesn't change

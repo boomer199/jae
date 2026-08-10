@@ -29,9 +29,10 @@ def test_to_candidate_hashes() -> None:
         apply_url="u",
         source_key="greenhouse",
     )
-    c = to_candidate(raw, user_id=1)
-    assert c["user_id"] == 1 and len(c["dedup_hash"]) == 64
-    assert c["company"] == "Stripe Inc." and c["review_status"] == "new"
+    c = to_candidate(raw)
+    assert len(c["dedup_hash"]) == 64
+    assert c["company"] == "Stripe Inc."
+    assert "user_id" not in c and "review_status" not in c
 
 
 def test_keep_stores_any_structurally_valid_role() -> None:

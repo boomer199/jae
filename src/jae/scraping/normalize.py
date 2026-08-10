@@ -1,8 +1,9 @@
 """RawJobData -> Job candidate normalizer: builds the dedup hash and applies keep().
 
-`to_candidate` returns a plain dict of Job constructor kwargs (minus user-set score fields);
-`keep` only drops structurally-empty rows — role/industry/seniority/geography relevance is
-deferred to Phase-3 scoring (see jae.scraping.filters for those signals).
+`to_candidate` returns a plain dict of Job constructor kwargs for the shared global catalog
+(no user_id, no per-user triage/score fields -- those live on JobUserState, set later, per
+user); `keep` only drops structurally-empty rows — role/industry/seniority/geography relevance
+is deferred to Phase-3 scoring (see jae.scraping.filters for those signals).
 """
 
 import hashlib
@@ -24,9 +25,8 @@ def keep(raw: RawJobData) -> bool:
     return bool(raw.title.strip()) and bool(raw.company.strip())
 
 
-def to_candidate(raw: RawJobData, user_id: int) -> dict[str, Any]:
+def to_candidate(raw: RawJobData) -> dict[str, Any]:
     return {
-        "user_id": user_id,
         "dedup_hash": dedup_hash(raw.company, raw.title, raw.location),
         "company": raw.company,
         "title": raw.title,
@@ -38,5 +38,4 @@ def to_candidate(raw: RawJobData, user_id: int) -> dict[str, Any]:
         "source_key": raw.source_key,
         "source_job_id": raw.source_job_id,
         "date_posted": raw.posted_date,
-        "review_status": "new",
     }

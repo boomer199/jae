@@ -22,7 +22,7 @@ def _cand(
         source_key=src,
         description=desc,
     )
-    return to_candidate(raw, user_id=1)
+    return to_candidate(raw)
 
 
 def test_exact_dedup_against_seen() -> None:
