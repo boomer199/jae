@@ -24,24 +24,36 @@ def _user_id(app: Any, email: str) -> int:
 
 
 def _make_job(app: Any, user_id: int, dedup_hash: str, **overrides: Any) -> int:
+    """Creates a catalog Job plus (unless the job stays untouched/"new") this user's overlay
+    row carrying the per-user bits (`review_status`, `deterministic_score`, `ai_score`) that
+    used to live on Job itself. Catalog-only overrides (e.g. `is_active`, `discovered_at`) are
+    passed straight to Job; overlay overrides are popped off and written to job_user_state."""
     from jae.core.models import Job
     from jae.extensions import db
+    from jae.jobs.overlay import get_or_create_job_user_state
 
-    defaults: dict[str, Any] = dict(
-        user_id=user_id,
+    overlay_keys = {"review_status", "deterministic_score", "ai_score"}
+    overlay_overrides = {k: v for k, v in overrides.items() if k in overlay_keys}
+    job_overrides = {k: v for k, v in overrides.items() if k not in overlay_keys}
+
+    job_defaults: dict[str, Any] = dict(
         dedup_hash=dedup_hash,
         company="Acme",
         title="Engineer",
         source_key="greenhouse",
         location="US, CA",
         apply_url="https://example.com/apply",
-        review_status="new",
     )
-    defaults.update(overrides)
+    job_defaults.update(job_overrides)
     with app.app_context():
-        job = Job(**defaults)
+        job = Job(**job_defaults)
         db.session.add(job)
         db.session.commit()
+        if overlay_overrides:
+            state = get_or_create_job_user_state(user_id, job.id)
+            for key, value in overlay_overrides.items():
+                setattr(state, key, value)
+            db.session.commit()
         return int(job.id)
 
 
@@ -294,23 +306,36 @@ def test_dashboard_has_generated_at(client: FlaskClient, app: Any) -> None:
     assert body["generated_at"] is not None
 
 
-def test_dashboard_isolated_per_user(client: FlaskClient, app: Any) -> None:
+def test_dashboard_applications_are_isolated_but_shared_catalog_is_visible_to_both(
+    client: FlaskClient, app: Any
+) -> None:
+    """Applications/follow-ups/favorites/spend stay genuinely per-user, but `job` is now a
+    shared catalog: a second user with no job_user_state overlay at all sees every one of the
+    first user's catalog jobs -- including the 3 the first user already tracked/rejected -- as
+    "new" too, since "new" is a property of *this user's* overlay row (missing = new), not of
+    the job itself."""
     ctx = _seed_full_scenario(client, app)
 
     h2 = _auth(client, "dash-other@example.com")
     body2 = client.get("/api/dashboard", headers=h2).get_json()
 
+    # j1..j8 (8) + applied_job/interview_job/rejected_job (3, tracked/rejected for user 1 only)
+    # = 11 catalog jobs, all still "new" for user 2.
     assert body2["counts"] == {
-        "new_jobs": 0,
+        "new_jobs": 11,
         "active_applications": 0,
         "followups_due": 0,
         "emails_unread": 0,
         "favorites": 0,
     }
-    assert body2["top_matches"] == []
+    assert len(body2["top_matches"]) == 6
+    assert all(
+        m["ai_score"] is None and m["deterministic_score"] is None for m in body2["top_matches"]
+    )
     assert body2["followups_due"] == []
     assert all(p["count"] == 0 for p in body2["pipeline"])
     assert body2["budget"]["month_to_date_usd"] == 0
 
+    # User 1's own dashboard is unaffected by user 2 registering and viewing the same catalog.
     body1 = client.get("/api/dashboard", headers=ctx["headers"]).get_json()
     assert body1["counts"]["new_jobs"] == 8

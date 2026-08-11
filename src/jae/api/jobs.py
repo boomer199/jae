@@ -1,10 +1,13 @@
-"""Jobs API blueprint — read-only, paginated, user-scoped list of discovered jobs (incl.
-score fields) plus a single-job detail view (breakdown + AI fields), 404 on another user's job.
-The list excludes delisted (is_active=False) jobs by default; ?include_inactive=true opts
-back in. The detail view is never filtered by is_active — a delisted job a user already
-tracked stays reachable."""
+"""Jobs API blueprint — read-only, paginated list of active catalog jobs LEFT JOINed to the
+current user's job_user_state overlay (a missing overlay row reads as review_status="new" with
+null scores), plus a single-job detail view. The list first lazily tops up this user's unscored
+overlay rows so ranking/filtering is always current. The list excludes delisted (is_active=False)
+jobs by default; ?include_inactive=true opts back in. The detail view is never filtered by
+is_active — a delisted job a user already tracked stays reachable — and is not owner-scoped since
+the catalog is shared: any authenticated user can look up any job id, merged with their own
+overlay (or defaults if they've never scored/triaged it)."""
 
-from typing import Any, Protocol
+from typing import Any
 
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
@@ -13,23 +16,40 @@ from sqlalchemy import nulls_last, or_
 from sqlalchemy.orm import load_only
 
 from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuerySchema
-from jae.core.models import Job
+from jae.core.models import Job, JobUserState
 from jae.core.security import current_user_id
 from jae.extensions import db
+from jae.scoring import deterministic
 
 blp = Blueprint("Jobs", __name__, url_prefix="/api/jobs", description="Discovered jobs")
 
 
-class _OwnedRow(Protocol):
-    user_id: int
-
-
-def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
-    row = db.session.get(model, row_id)
-    if row is None or row.user_id != current_user_id():
-        abort(404, message="Not found.")
-    assert row is not None
-    return row
+def job_detail_payload(job: Job, state: JobUserState | None) -> dict[str, Any]:
+    """Merges a catalog job with this user's overlay row (or triage/score defaults when the
+    user has no overlay row yet) into the JobDetailSchema shape. Shared with triage.py so
+    track/reject responses match this same shape."""
+    return {
+        "id": job.id,
+        "company": job.company,
+        "title": job.title,
+        "location": job.location,
+        "description": job.description,
+        "requirements": job.requirements,
+        "compensation": job.compensation,
+        "apply_url": job.apply_url,
+        "source_key": job.source_key,
+        "date_posted": job.date_posted,
+        "discovered_at": job.discovered_at,
+        "review_status": state.review_status if state else "new",
+        "deterministic_score": state.deterministic_score if state else None,
+        "deterministic_breakdown": state.deterministic_breakdown if state else None,
+        "ai_score": state.ai_score if state else None,
+        "ai_explanation": state.ai_explanation if state else None,
+        "ai_strengths": state.ai_strengths if state else None,
+        "ai_concerns": state.ai_concerns if state else None,
+        "ai_flags": state.ai_flags if state else None,
+        "scored_at": state.scored_at if state else None,
+    }
 
 
 @blp.route("")
@@ -39,6 +59,11 @@ class Jobs(MethodView):
     @blp.response(200, JobsPageSchema)
     @jwt_required()
     def get(self, query_args: dict[str, Any]) -> dict[str, Any]:
+        uid = current_user_id()
+        # Lazy top-up: score whatever's still unscored for this user (bounded) before ranking,
+        # so the inbox is correct on every load without a scheduled per-user batch.
+        deterministic.score_user_jobs(uid, only_unscored=True)
+
         page = query_args["page"]
         per_page = query_args["per_page"]
         sort = query_args["sort"]
@@ -49,8 +74,11 @@ class Jobs(MethodView):
         # Load only the columns the list response uses — never the fat description/JSON blobs
         # (descriptions total ~108MB); pulling them per page thrashes the RDS cache.
         query = (
-            db.session.query(Job)
-            .filter_by(user_id=current_user_id())
+            db.session.query(Job, JobUserState)
+            .outerjoin(
+                JobUserState,
+                (JobUserState.job_id == Job.id) & (JobUserState.user_id == uid),
+            )
             .options(
                 load_only(
                     Job.id,
@@ -59,10 +87,7 @@ class Jobs(MethodView):
                     Job.location,
                     Job.source_key,
                     Job.date_posted,
-                    Job.review_status,
                     Job.apply_url,
-                    Job.deterministic_score,
-                    Job.ai_score,
                 )
             )
         )
@@ -73,33 +98,40 @@ class Jobs(MethodView):
         if posted_after:
             query = query.filter(Job.date_posted >= posted_after)
         if review_status != "all":
-            query = query.filter(Job.review_status == review_status)
+            if review_status == "new":
+                query = query.filter(
+                    or_(JobUserState.id.is_(None), JobUserState.review_status == "new")
+                )
+            else:
+                query = query.filter(JobUserState.review_status == review_status)
         if sort == "deterministic_score":
             query = query.order_by(
-                nulls_last(Job.deterministic_score.desc()),
+                nulls_last(JobUserState.deterministic_score.desc()),
                 Job.discovered_at.desc(),
             )
         elif sort == "ai_score":
-            query = query.order_by(nulls_last(Job.ai_score.desc()), Job.discovered_at.desc())
+            query = query.order_by(
+                nulls_last(JobUserState.ai_score.desc()), Job.discovered_at.desc()
+            )
         else:
             query = query.order_by(Job.discovered_at.desc())
         total = query.count()
-        items = query.offset((page - 1) * per_page).limit(per_page).all()
+        rows = query.offset((page - 1) * per_page).limit(per_page).all()
         return {
             "items": [
                 {
-                    "id": j.id,
-                    "company": j.company,
-                    "title": j.title,
-                    "location": j.location,
-                    "source_key": j.source_key,
-                    "date_posted": j.date_posted,
-                    "review_status": j.review_status,
-                    "apply_url": j.apply_url,
-                    "deterministic_score": j.deterministic_score,
-                    "ai_score": j.ai_score,
+                    "id": job.id,
+                    "company": job.company,
+                    "title": job.title,
+                    "location": job.location,
+                    "source_key": job.source_key,
+                    "date_posted": job.date_posted,
+                    "review_status": state.review_status if state else "new",
+                    "apply_url": job.apply_url,
+                    "deterministic_score": state.deterministic_score if state else None,
+                    "ai_score": state.ai_score if state else None,
                 }
-                for j in items
+                for job, state in rows
             ],
             "page": page,
             "per_page": per_page,
@@ -112,5 +144,14 @@ class JobItem(MethodView):
     @blp.doc(operationId="getJob")
     @blp.response(200, JobDetailSchema)
     @jwt_required()
-    def get(self, job_id: int) -> Job:
-        return _owned_or_404(Job, job_id)
+    def get(self, job_id: int) -> dict[str, Any]:
+        job = db.session.get(Job, job_id)
+        if job is None:
+            abort(404, message="Not found.")
+        assert job is not None
+        state = (
+            db.session.query(JobUserState)
+            .filter_by(user_id=current_user_id(), job_id=job_id)
+            .one_or_none()
+        )
+        return job_detail_payload(job, state)

@@ -15,12 +15,13 @@ def _auth(client: FlaskClient, email: str = "a@example.com") -> dict[str, str]:
 
 
 def _add_job(app: Any, user_id: int, *, title: str, dedup_hash: str) -> int:
+    """A catalog job. `user_id` is accepted for call-site symmetry with the old per-user Job
+    but is otherwise unused now — the catalog row itself carries no owner."""
     from jae.core.models import Job
     from jae.extensions import db
 
     with app.app_context():
         job = Job(
-            user_id=user_id,
             dedup_hash=dedup_hash,
             company="Acme",
             title=title,
@@ -28,7 +29,6 @@ def _add_job(app: Any, user_id: int, *, title: str, dedup_hash: str) -> int:
             description="Build things.",
             source_key="greenhouse",
             apply_url="https://example.com/apply",
-            review_status="new",
         )
         db.session.add(job)
         db.session.commit()
@@ -125,12 +125,33 @@ def test_deterministic_run_scores_jobs(client: FlaskClient, app: Any) -> None:
     assert resp.get_json()["scored"] == 2
 
     with app.app_context():
-        from jae.core.models import Job
+        from jae.core.models import Job, JobUserState
         from jae.extensions import db
 
-        jobs = db.session.query(Job).filter_by(user_id=uid).all()
-        assert all(j.deterministic_score is not None for j in jobs)
-        assert all(j.deterministic_breakdown for j in jobs)
+        jobs = db.session.query(Job).all()
+        states = {s.job_id: s for s in db.session.query(JobUserState).filter_by(user_id=uid).all()}
+        assert len(states) == 2
+        for job in jobs:
+            state = states[job.id]
+            assert state.deterministic_score is not None
+            assert state.deterministic_breakdown
+
+
+def test_deterministic_run_is_a_full_rescore_not_just_unscored(
+    client: FlaskClient, app: Any
+) -> None:
+    """The manual endpoint intends a full re-score (e.g. after editing profile weights) --
+    unlike score_user_jobs's only_unscored=True default, a second call must re-visit jobs that
+    already carry a deterministic_score, not report 0 scored."""
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    _add_job(app, uid, title="Backend Engineer", dedup_hash="d3")
+
+    first = client.post("/api/scoring/deterministic/run", headers=h)
+    assert first.get_json()["scored"] == 1
+
+    second = client.post("/api/scoring/deterministic/run", headers=h)
+    assert second.get_json()["scored"] == 1
 
 
 def test_ai_estimate_no_anthropic_call(client: FlaskClient, app: Any) -> None:
@@ -155,12 +176,11 @@ def test_ai_estimate_counts_eligible_jobs(client: FlaskClient, app: Any) -> None
     uid = _user_id(app, "a@example.com")
     job_id = _add_job(app, uid, title="Backend Engineer", dedup_hash="e2")
     with app.app_context():
-        from jae.core.models import Job
         from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
 
-        job = db.session.get(Job, job_id)
-        assert job is not None
-        job.deterministic_score = 90
+        state = get_or_create_job_user_state(uid, job_id)
+        state.deterministic_score = 90
         db.session.commit()
 
     resp = client.get("/api/scoring/ai/estimate", headers=h)

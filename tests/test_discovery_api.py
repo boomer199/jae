@@ -152,29 +152,41 @@ def test_global_source_stats_are_per_user(client: FlaskClient, app: Any) -> None
     assert global_a["latest"]["fetched"] == 99
 
 
-def test_jobs_list_user_scoped(client: FlaskClient, app: Any) -> None:
+def test_jobs_list_visible_to_any_user_but_review_status_is_per_user_overlay(
+    client: FlaskClient, app: Any
+) -> None:
+    """`job` is a shared catalog: the same job shows up in every user's inbox. review_status
+    is per-user (job_user_state overlay) -- tracking it for one user must not affect another
+    user's view of that same job."""
     ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")
     with app.app_context():
-        from jae.core.models import Job, User
+        from jae.core.models import Job
         from jae.extensions import db
 
-        ua = db.session.query(User).filter_by(email="a@example.com").one()
-        db.session.add(
-            Job(
-                user_id=ua.id,
-                dedup_hash="h",
-                company="Acme",
-                title="SWE Intern",
-                location="SF",
-                source_key="greenhouse",
-                apply_url="u",
-                review_status="new",
-            )
+        job = Job(
+            dedup_hash="h",
+            company="Acme",
+            title="SWE Intern",
+            location="SF",
+            source_key="greenhouse",
+            apply_url="u",
         )
+        db.session.add(job)
         db.session.commit()
-    assert len(client.get("/api/jobs", headers=ha).get_json()["items"]) == 1
-    assert client.get("/api/jobs", headers=hb).get_json()["items"] == []
+        job_id = job.id
+
+    items_a = client.get("/api/jobs", headers=ha).get_json()["items"]
+    items_b = client.get("/api/jobs", headers=hb).get_json()["items"]
+    assert [j["id"] for j in items_a] == [job_id]
+    assert [j["id"] for j in items_b] == [job_id]
+
+    client.post(f"/api/jobs/{job_id}/track", headers=ha)
+
+    # Tracked for a -- drops out of a's default "new" filter but is untouched (still "new")
+    # for b, who has no overlay row on this job at all.
+    assert client.get("/api/jobs", headers=ha).get_json()["items"] == []
+    assert [j["id"] for j in client.get("/api/jobs", headers=hb).get_json()["items"]] == [job_id]
 
 
 def test_jobs_list_excludes_inactive_by_default_and_include_inactive_flag_includes_them(
@@ -182,32 +194,27 @@ def test_jobs_list_excludes_inactive_by_default_and_include_inactive_flag_includ
 ) -> None:
     h = _auth(client)
     with app.app_context():
-        from jae.core.models import Job, User
+        from jae.core.models import Job
         from jae.extensions import db
 
-        ua = db.session.query(User).filter_by(email="a@example.com").one()
         db.session.add_all(
             [
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-active",
                     company="Acme",
                     title="Active Role",
                     location="SF",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                     is_active=True,
                 ),
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-inactive",
                     company="Acme",
                     title="Stale Role",
                     location="SF",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                     is_active=False,
                 ),
             ]
@@ -226,22 +233,22 @@ def test_jobs_list_includes_score_fields(client: FlaskClient, app: Any) -> None:
     with app.app_context():
         from jae.core.models import Job, User
         from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
 
         ua = db.session.query(User).filter_by(email="a@example.com").one()
-        db.session.add(
-            Job(
-                user_id=ua.id,
-                dedup_hash="h-scored",
-                company="Acme",
-                title="SWE",
-                location="SF",
-                source_key="greenhouse",
-                apply_url="u",
-                review_status="new",
-                deterministic_score=77,
-                ai_score=88,
-            )
+        job = Job(
+            dedup_hash="h-scored",
+            company="Acme",
+            title="SWE",
+            location="SF",
+            source_key="greenhouse",
+            apply_url="u",
         )
+        db.session.add(job)
+        db.session.commit()
+        state = get_or_create_job_user_state(ua.id, job.id)
+        state.deterministic_score = 77
+        state.ai_score = 88
         db.session.commit()
 
     item = client.get("/api/jobs", headers=ha).get_json()["items"][0]
@@ -255,10 +262,10 @@ def test_job_detail_returns_breakdown_and_ai_fields(client: FlaskClient, app: An
     with app.app_context():
         from jae.core.models import Job, User
         from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
 
         ua = db.session.query(User).filter_by(email="a@example.com").one()
         job = Job(
-            user_id=ua.id,
             dedup_hash="h-detail",
             company="Acme",
             title="SWE",
@@ -266,16 +273,17 @@ def test_job_detail_returns_breakdown_and_ai_fields(client: FlaskClient, app: An
             description="Build stuff.",
             source_key="greenhouse",
             apply_url="u",
-            review_status="new",
-            deterministic_score=77,
-            deterministic_breakdown={"role_match": {"raw": 90, "weight": 20}},
-            ai_score=88,
-            ai_explanation="Great fit.",
-            ai_strengths=["skills"],
-            ai_concerns=["location"],
-            ai_flags=[],
         )
         db.session.add(job)
+        db.session.commit()
+        state = get_or_create_job_user_state(ua.id, job.id)
+        state.deterministic_score = 77
+        state.deterministic_breakdown = {"role_match": {"raw": 90, "weight": 20}}
+        state.ai_score = 88
+        state.ai_explanation = "Great fit."
+        state.ai_strengths = ["skills"]
+        state.ai_concerns = ["location"]
+        state.ai_flags = []
         db.session.commit()
         job_id = job.id
 
@@ -288,73 +296,85 @@ def test_job_detail_returns_breakdown_and_ai_fields(client: FlaskClient, app: An
     assert detail["ai_concerns"] == ["location"]
     assert detail["ai_flags"] == []
 
-    assert client.get(f"/api/jobs/{job_id}", headers=hb).status_code == 404
+    # The catalog is shared: a second user can still look up the same job id, but sees their
+    # own (empty) overlay -- default review_status/null scores, not a 404.
+    detail_b = client.get(f"/api/jobs/{job_id}", headers=hb).get_json()
+    assert detail_b["review_status"] == "new"
+    assert detail_b["deterministic_score"] is None
+    assert detail_b["ai_score"] is None
+    assert detail_b["description"] == "Build stuff."
 
 
 def test_jobs_list_sort(client: FlaskClient, app: Any) -> None:
+    """`sort=deterministic_score`/`ai_score` order by this user's overlay, nulls last. "Unscored"
+    is left delisted (is_active=False) and queried with include_inactive=true so its
+    deterministic_score genuinely stays NULL -- an *active* job would instead get picked up
+    and scored for real by the list endpoint's own lazy top-up (score_user_jobs) before ranking,
+    making a predictable null-vs-scored ordering impossible to assert on a live job."""
     ha = _auth(client, "a@example.com")
     with app.app_context():
         from datetime import UTC, datetime
 
         from jae.core.models import Job, User
         from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
 
         ua = db.session.query(User).filter_by(email="a@example.com").one()
         high_det = Job(
-            user_id=ua.id,
             dedup_hash="h-high-det",
             company="HighDet",
             title="SWE",
             location="SF",
             source_key="greenhouse",
             apply_url="u",
-            review_status="new",
-            deterministic_score=90,
-            ai_score=None,
             discovered_at=datetime(2026, 1, 1, tzinfo=UTC),
         )
         low_det_ai = Job(
-            user_id=ua.id,
             dedup_hash="h-low-det-ai",
             company="LowDetAI",
             title="SWE",
             location="SF",
             source_key="greenhouse",
             apply_url="u",
-            review_status="new",
-            deterministic_score=40,
-            ai_score=77,
             discovered_at=datetime(2026, 1, 2, tzinfo=UTC),
         )
         unscored = Job(
-            user_id=ua.id,
             dedup_hash="h-unscored",
             company="Unscored",
             title="SWE",
             location="SF",
             source_key="greenhouse",
             apply_url="u",
-            review_status="new",
-            deterministic_score=None,
-            ai_score=None,
             discovered_at=datetime(2026, 1, 3, tzinfo=UTC),
+            is_active=False,
         )
         db.session.add_all([high_det, low_det_ai, unscored])
         db.session.commit()
+        get_or_create_job_user_state(ua.id, high_det.id).deterministic_score = 90
+        state_low = get_or_create_job_user_state(ua.id, low_det_ai.id)
+        state_low.deterministic_score = 40
+        state_low.ai_score = 77
+        db.session.commit()
 
-    by_det = client.get("/api/jobs?sort=deterministic_score", headers=ha).get_json()["items"]
+    by_det = client.get(
+        "/api/jobs?sort=deterministic_score&include_inactive=true", headers=ha
+    ).get_json()["items"]
     assert [j["company"] for j in by_det] == ["HighDet", "LowDetAI", "Unscored"]
 
-    by_ai = client.get("/api/jobs?sort=ai_score", headers=ha).get_json()["items"]
+    by_ai = client.get("/api/jobs?sort=ai_score&include_inactive=true", headers=ha).get_json()[
+        "items"
+    ]
     assert by_ai[0]["company"] == "LowDetAI"
     assert {j["company"] for j in by_ai[1:]} == {"HighDet", "Unscored"}
     # Secondary tiebreak among null ai_score rows: discovered_at desc.
     assert [j["company"] for j in by_ai] == ["LowDetAI", "Unscored", "HighDet"]
 
-    by_recent = client.get("/api/jobs?sort=recent", headers=ha).get_json()["items"]
+    by_recent = client.get("/api/jobs?sort=recent&include_inactive=true", headers=ha).get_json()[
+        "items"
+    ]
     assert [j["company"] for j in by_recent] == ["Unscored", "LowDetAI", "HighDet"]
 
-    default_sort = client.get("/api/jobs", headers=ha).get_json()["items"]
+    default_sort = client.get("/api/jobs?include_inactive=true", headers=ha).get_json()["items"]
     assert [j["company"] for j in default_sort] == ["Unscored", "LowDetAI", "HighDet"]
 
     assert client.get("/api/jobs?sort=bogus", headers=ha).status_code == 422
@@ -365,41 +385,34 @@ def test_jobs_list_search_q_matches_company_or_title_case_insensitive(
 ) -> None:
     h = _auth(client)
     with app.app_context():
-        from jae.core.models import Job, User
+        from jae.core.models import Job
         from jae.extensions import db
 
-        ua = db.session.query(User).filter_by(email="a@example.com").one()
         db.session.add_all(
             [
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-stripe-co",
                     company="Stripe",
                     title="Backend Engineer",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                 ),
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-stripe-title",
                     company="Acme",
                     title="Stripe Integrations Engineer",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                 ),
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-other",
                     company="OtherCo",
                     title="SWE",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                 ),
             ]
         )
@@ -414,54 +427,45 @@ def test_jobs_list_search_q_matches_company_or_title_case_insensitive(
 def test_jobs_list_posted_after_excludes_null_and_older(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     with app.app_context():
-        from jae.core.models import Job, User
+        from jae.core.models import Job
         from jae.extensions import db
 
-        ua = db.session.query(User).filter_by(email="a@example.com").one()
         db.session.add_all(
             [
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-new",
                     company="New",
                     title="SWE",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                     date_posted="2026-02-01",
                 ),
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-boundary",
                     company="Boundary",
                     title="SWE",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                     date_posted="2026-01-01",
                 ),
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-old",
                     company="Old",
                     title="SWE",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                     date_posted="2025-12-01",
                 ),
                 Job(
-                    user_id=ua.id,
                     dedup_hash="h-null",
                     company="Undated",
                     title="SWE",
                     location="Remote",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                     date_posted=None,
                 ),
             ]
@@ -480,60 +484,51 @@ def test_jobs_list_search_and_date_filter_combine_with_sort_and_pagination(
     with app.app_context():
         from jae.core.models import Job, User
         from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
 
         ua = db.session.query(User).filter_by(email="a@example.com").one()
-        db.session.add_all(
-            [
-                Job(
-                    user_id=ua.id,
-                    dedup_hash="h-match-1",
-                    company="Stripe",
-                    title="SWE",
-                    location="Remote",
-                    source_key="greenhouse",
-                    apply_url="u",
-                    review_status="new",
-                    date_posted="2026-02-01",
-                    deterministic_score=50,
-                ),
-                Job(
-                    user_id=ua.id,
-                    dedup_hash="h-match-2",
-                    company="Stripe",
-                    title="Data Eng",
-                    location="Remote",
-                    source_key="greenhouse",
-                    apply_url="u",
-                    review_status="new",
-                    date_posted="2026-03-01",
-                    deterministic_score=90,
-                ),
-                Job(
-                    user_id=ua.id,
-                    dedup_hash="h-old-date",
-                    company="Stripe",
-                    title="Old Role",
-                    location="Remote",
-                    source_key="greenhouse",
-                    apply_url="u",
-                    review_status="new",
-                    date_posted="2025-01-01",
-                    deterministic_score=99,
-                ),
-                Job(
-                    user_id=ua.id,
-                    dedup_hash="h-nomatch",
-                    company="OtherCo",
-                    title="SWE",
-                    location="Remote",
-                    source_key="greenhouse",
-                    apply_url="u",
-                    review_status="new",
-                    date_posted="2026-02-01",
-                    deterministic_score=100,
-                ),
-            ]
+        match_1 = Job(
+            dedup_hash="h-match-1",
+            company="Stripe",
+            title="SWE",
+            location="Remote",
+            source_key="greenhouse",
+            apply_url="u",
+            date_posted="2026-02-01",
         )
+        match_2 = Job(
+            dedup_hash="h-match-2",
+            company="Stripe",
+            title="Data Eng",
+            location="Remote",
+            source_key="greenhouse",
+            apply_url="u",
+            date_posted="2026-03-01",
+        )
+        old_date = Job(
+            dedup_hash="h-old-date",
+            company="Stripe",
+            title="Old Role",
+            location="Remote",
+            source_key="greenhouse",
+            apply_url="u",
+            date_posted="2025-01-01",
+        )
+        nomatch = Job(
+            dedup_hash="h-nomatch",
+            company="OtherCo",
+            title="SWE",
+            location="Remote",
+            source_key="greenhouse",
+            apply_url="u",
+            date_posted="2026-02-01",
+        )
+        db.session.add_all([match_1, match_2, old_date, nomatch])
+        db.session.commit()
+        get_or_create_job_user_state(ua.id, match_1.id).deterministic_score = 50
+        get_or_create_job_user_state(ua.id, match_2.id).deterministic_score = 90
+        get_or_create_job_user_state(ua.id, old_date.id).deterministic_score = 99
+        get_or_create_job_user_state(ua.id, nomatch.id).deterministic_score = 100
         db.session.commit()
 
     body = client.get(
@@ -560,21 +555,18 @@ def test_jobs_list_posted_after_garbage_is_422(client: FlaskClient) -> None:
 def test_jobs_bad_page_is_422_not_500(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     with app.app_context():
-        from jae.core.models import Job, User
+        from jae.core.models import Job
         from jae.extensions import db
 
-        ua = db.session.query(User).filter_by(email="a@example.com").one()
         for i in range(7):
             db.session.add(
                 Job(
-                    user_id=ua.id,
                     dedup_hash=f"h{i}",
                     company="Acme",
                     title=f"SWE {i}",
                     location="SF",
                     source_key="greenhouse",
                     apply_url="u",
-                    review_status="new",
                 )
             )
         db.session.commit()

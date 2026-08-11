@@ -1,6 +1,7 @@
 """Dashboard API blueprint -- the single-request "morning briefing" aggregate backing
 GET /api/dashboard: counts, per-stage pipeline stats, top matches, due follow-ups, and the
-reused spend-status budget summary. Every sub-aggregate is one bounded, user-scoped query."""
+reused spend-status budget summary. new_jobs/top_matches read the shared catalog LEFT JOINed
+to this user's job_user_state overlay (missing overlay row = "new"/null scores)."""
 
 from datetime import UTC, datetime, tzinfo
 from typing import Any
@@ -9,12 +10,20 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from jae.api.emails import unread_email_count
 from jae.api.schemas.dashboard import DashboardSchema
 from jae.api.spend import spend_status_payload
-from jae.core.models import Application, FavoriteCompany, FollowUp, Job, Stage, UserSettings
+from jae.core.models import (
+    Application,
+    FavoriteCompany,
+    FollowUp,
+    Job,
+    JobUserState,
+    Stage,
+    UserSettings,
+)
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.pipeline.stages import get_or_create_default_stages
@@ -63,23 +72,32 @@ def _start_of_today_utc(tz_name: str) -> datetime:
     return local_midnight.astimezone(UTC).replace(tzinfo=None)
 
 
+def _is_new() -> Any:
+    """Filter expression for "new/unreviewed": a job whose overlay row for the already-joined
+    user is missing entirely, or exists with review_status still "new"."""
+    return or_(JobUserState.id.is_(None), JobUserState.review_status == "new")
+
+
 def _top_matches(user_id: int) -> list[dict[str, Any]]:
     # Only jobs discovered *today* in the user's timezone — the dashboard is a daily briefing.
     settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
     since = _start_of_today_utc(settings.timezone if settings else "UTC")
-    jobs = (
-        db.session.query(Job)
+    rows = (
+        db.session.query(Job, JobUserState)
+        .outerjoin(
+            JobUserState,
+            (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id),
+        )
         .filter(
-            Job.user_id == user_id,
-            Job.review_status == "new",
+            _is_new(),
             Job.is_active.is_(True),
             Job.discovered_at >= since,
         )
         .order_by(
-            Job.ai_score.is_(None),
-            Job.ai_score.desc(),
-            Job.deterministic_score.is_(None),
-            Job.deterministic_score.desc(),
+            JobUserState.ai_score.is_(None),
+            JobUserState.ai_score.desc(),
+            JobUserState.deterministic_score.is_(None),
+            JobUserState.deterministic_score.desc(),
         )
         .limit(6)
         .all()
@@ -89,12 +107,12 @@ def _top_matches(user_id: int) -> list[dict[str, Any]]:
             "job_id": job.id,
             "company": job.company,
             "title": job.title,
-            "ai_score": job.ai_score,
-            "deterministic_score": job.deterministic_score,
+            "ai_score": state.ai_score if state else None,
+            "deterministic_score": state.deterministic_score if state else None,
             "location": job.location,
             "apply_url": job.apply_url,
         }
-        for job in jobs
+        for job, state in rows
     ]
 
 
@@ -125,7 +143,11 @@ class Dashboard(MethodView):
         due_rows = _due_follow_up_rows(uid)
         new_jobs = (
             db.session.query(Job)
-            .filter_by(user_id=uid, review_status="new", is_active=True)
+            .outerjoin(
+                JobUserState,
+                (JobUserState.job_id == Job.id) & (JobUserState.user_id == uid),
+            )
+            .filter(_is_new(), Job.is_active.is_(True))
             .count()
         )
         active_applications = (

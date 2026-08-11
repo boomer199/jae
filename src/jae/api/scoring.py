@@ -100,7 +100,10 @@ class DeterministicRun(MethodView):
     @blp.response(200, DeterministicRunResultSchema)
     @jwt_required()
     def post(self) -> dict[str, Any]:
-        scored = deterministic.score_user_jobs(current_user_id())
+        # Explicit manual trigger (distinct from the inbox's automatic lazy top-up): a full
+        # re-score of the capped active-catalog set, e.g. after the user edits dimension
+        # weights and wants every job re-ranked under the new profile, not just new arrivals.
+        scored = deterministic.score_user_jobs(current_user_id(), only_unscored=False)
         return {"scored": scored}
 
 

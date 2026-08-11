@@ -17,13 +17,14 @@ def _auth(client: FlaskClient, email: str = "a@example.com") -> dict[str, str]:
 
 
 def _make_job(app: Any, email: str, dedup_hash: str = "h1") -> int:
-    from jae.core.models import Job, User
+    """A shared-catalog job. `email` is kept as a parameter for call-site continuity (most
+    callers still read as "make a job for this user's flow") but no longer sets an owner --
+    the catalog row itself is unowned; only the per-user job_user_state overlay is."""
+    from jae.core.models import Job
     from jae.extensions import db
 
     with app.app_context():
-        user = db.session.query(User).filter_by(email=email).one()
         job = Job(
-            user_id=user.id,
             dedup_hash=dedup_hash,
             company="Acme",
             title="Engineer",
@@ -140,13 +141,32 @@ def test_track_survives_racing_duplicate_insert(client: FlaskClient, app: Any) -
         assert db.session.query(Application).filter_by(job_id=job_id).count() == 1
 
 
-def test_track_and_reject_cross_user_404(client: FlaskClient, app: Any) -> None:
-    _auth(client, "a@example.com")
+def test_track_and_reject_act_on_any_catalog_job_independently_per_user(
+    client: FlaskClient, app: Any
+) -> None:
+    """Jobs are a shared catalog with no owner: user b tracking/rejecting the same job id
+    user a created must succeed (200), and each user's triage state is isolated to their own
+    job_user_state overlay row -- one doesn't see or overwrite the other's."""
+    ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")
     job_id = _make_job(app, "a@example.com")
 
-    assert client.post(f"/api/jobs/{job_id}/track", headers=hb).status_code == 404
-    assert client.post(f"/api/jobs/{job_id}/reject", headers=hb).status_code == 404
+    track = client.post(f"/api/jobs/{job_id}/track", headers=hb)
+    assert track.status_code == 200
+
+    reject = client.post(f"/api/jobs/{job_id}/reject", headers=ha)
+    assert reject.status_code == 200
+    assert reject.get_json()["review_status"] == "rejected"
+
+    # a's rejection didn't touch b's independent tracked state.
+    b_detail = client.get(f"/api/jobs/{job_id}", headers=hb).get_json()
+    assert b_detail["review_status"] == "tracked"
+
+
+def test_track_and_reject_404_on_a_nonexistent_job(client: FlaskClient) -> None:
+    h = _auth(client)
+    assert client.post("/api/jobs/999999/track", headers=h).status_code == 404
+    assert client.post("/api/jobs/999999/reject", headers=h).status_code == 404
 
 
 def test_jobs_review_status_filter(client: FlaskClient, app: Any) -> None:
