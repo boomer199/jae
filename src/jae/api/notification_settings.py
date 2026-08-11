@@ -1,5 +1,6 @@
 """Per-user notification-settings API: GET/PUT the discrete notify cadence
-(notify_interval_minutes) and the urgent-email Slack toggle (notify_urgent_emails)."""
+(notify_interval_minutes), the urgent-email Slack toggle (notify_urgent_emails), and the daily
+watch-heartbeat opt-in (heartbeat_enabled/heartbeat_hour)."""
 
 from typing import Any
 
@@ -28,6 +29,8 @@ def _serialize(row: NotificationSettings) -> dict[str, Any]:
     return {
         "notify_interval_minutes": row.notify_interval_minutes,
         "notify_urgent_emails": row.notify_urgent_emails,
+        "heartbeat_enabled": row.heartbeat_enabled,
+        "heartbeat_hour": row.heartbeat_hour,
     }
 
 
@@ -49,5 +52,9 @@ class NotificationSettingsItem(MethodView):
             row.notify_interval_minutes = data["notify_interval_minutes"]
         if "notify_urgent_emails" in data:
             row.notify_urgent_emails = data["notify_urgent_emails"]
+        if "heartbeat_enabled" in data:
+            row.heartbeat_enabled = data["heartbeat_enabled"]
+        if "heartbeat_hour" in data:
+            row.heartbeat_hour = data["heartbeat_hour"]
         db.session.commit()
         return _serialize(row)

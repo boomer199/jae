@@ -1,7 +1,15 @@
 """Tests for the notification-settings API: GET/PUT the per-user discrete notify cadence
-(notify_interval_minutes); jwt + user-scoped, lazy get-or-create, OneOf(15..120) validation."""
+(notify_interval_minutes) and the daily watch-heartbeat opt-in (heartbeat_enabled/
+heartbeat_hour); jwt + user-scoped, lazy get-or-create, OneOf(15..120)/Range(0..23) validation."""
 
 from flask.testing import FlaskClient
+
+_DEFAULTS = {
+    "notify_interval_minutes": 30,
+    "notify_urgent_emails": True,
+    "heartbeat_enabled": False,
+    "heartbeat_hour": 18,
+}
 
 
 def _auth(client: FlaskClient, email: str = "a@example.com") -> dict[str, str]:
@@ -16,7 +24,7 @@ def test_get_lazily_creates_default_30(client: FlaskClient) -> None:
     h = _auth(client)
     resp = client.get("/api/notification-settings", headers=h)
     assert resp.status_code == 200
-    assert resp.get_json() == {"notify_interval_minutes": 30, "notify_urgent_emails": True}
+    assert resp.get_json() == _DEFAULTS
 
 
 def test_put_updates_notify_interval_minutes(client: FlaskClient) -> None:
@@ -25,11 +33,48 @@ def test_put_updates_notify_interval_minutes(client: FlaskClient) -> None:
 
     resp = client.put("/api/notification-settings", headers=h, json={"notify_interval_minutes": 15})
     assert resp.status_code == 200
-    assert resp.get_json() == {"notify_interval_minutes": 15, "notify_urgent_emails": True}
+    assert resp.get_json() == {**_DEFAULTS, "notify_interval_minutes": 15}
 
     # persisted
     after = client.get("/api/notification-settings", headers=h).get_json()
-    assert after == {"notify_interval_minutes": 15, "notify_urgent_emails": True}
+    assert after == {**_DEFAULTS, "notify_interval_minutes": 15}
+
+
+def test_put_updates_heartbeat_enabled_and_hour(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.put(
+        "/api/notification-settings",
+        headers=h,
+        json={"heartbeat_enabled": True, "heartbeat_hour": 9},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json() == {**_DEFAULTS, "heartbeat_enabled": True, "heartbeat_hour": 9}
+
+    after = client.get("/api/notification-settings", headers=h).get_json()
+    assert after == {**_DEFAULTS, "heartbeat_enabled": True, "heartbeat_hour": 9}
+
+
+def test_put_rejects_heartbeat_hour_above_23(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.put("/api/notification-settings", headers=h, json={"heartbeat_hour": 24})
+    assert resp.status_code == 422
+
+
+def test_put_rejects_heartbeat_hour_below_0(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.put("/api/notification-settings", headers=h, json={"heartbeat_hour": -1})
+    assert resp.status_code == 422
+
+
+def test_put_accepts_heartbeat_hour_boundaries_0_and_23(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.put("/api/notification-settings", headers=h, json={"heartbeat_hour": 0})
+    assert resp.status_code == 200
+    assert resp.get_json()["heartbeat_hour"] == 0
+
+    resp = client.put("/api/notification-settings", headers=h, json={"heartbeat_hour": 23})
+    assert resp.status_code == 200
+    assert resp.get_json()["heartbeat_hour"] == 23
 
 
 def test_put_accepts_min_15(client: FlaskClient) -> None:
@@ -74,10 +119,10 @@ def test_put_omitting_field_leaves_value_unchanged(client: FlaskClient) -> None:
 
     resp = client.put("/api/notification-settings", headers=h, json={})
     assert resp.status_code == 200
-    assert resp.get_json() == {"notify_interval_minutes": 45, "notify_urgent_emails": True}
+    assert resp.get_json() == {**_DEFAULTS, "notify_interval_minutes": 45}
 
     after = client.get("/api/notification-settings", headers=h).get_json()
-    assert after == {"notify_interval_minutes": 45, "notify_urgent_emails": True}
+    assert after == {**_DEFAULTS, "notify_interval_minutes": 45}
 
 
 def test_settings_isolated_per_user(client: FlaskClient) -> None:
@@ -86,4 +131,4 @@ def test_settings_isolated_per_user(client: FlaskClient) -> None:
 
     client.put("/api/notification-settings", headers=ha, json={"notify_interval_minutes": 60})
     b_after = client.get("/api/notification-settings", headers=hb).get_json()
-    assert b_after == {"notify_interval_minutes": 30, "notify_urgent_emails": True}
+    assert b_after == _DEFAULTS

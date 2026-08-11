@@ -1,9 +1,11 @@
 """Tests for the shared-catalog scheduler: jobs.run_global_discovery_job (best-effort global
-crawl), jobs.run_user_notify (score-into-overlay + notify, best-effort), the four ticks
-(_global_discovery_tick, _notify_tick cadence-gating, _email_poll_tick, _ghosting_tick) and
-their shared _tick_lock, and start_scheduler/init_scheduler (ENABLE_SCHEDULER gate,
-dev-reloader guard, double-start guard). No scraping adapters/JobSource rows exist here, so a
-global discovery run just finalizes an empty ImportRun; the notify path never makes a paid call.
+crawl), jobs.run_user_notify (score-into-overlay + notify, best-effort),
+jobs.run_user_heartbeat (best-effort daily watch-heartbeat), the four ticks
+(_global_discovery_tick, _notify_tick cadence-gating + heartbeat tz/once-a-day gating,
+_email_poll_tick, _ghosting_tick) and their shared _tick_lock, and
+start_scheduler/init_scheduler (ENABLE_SCHEDULER gate, dev-reloader guard, double-start guard).
+No scraping adapters/JobSource rows exist here, so a global discovery run just finalizes an
+empty ImportRun; the notify path never makes a paid call.
 """
 
 import sys
@@ -21,6 +23,7 @@ from jae.core.models import (
     Job,
     NotificationChannel,
     NotificationLog,
+    NotificationSettings,
     User,
     WatchRule,
 )
@@ -414,6 +417,297 @@ def test_notify_tick_runs_a_user_with_no_prior_last_notify_at(
     scheduler_module._notify_tick(app)
 
     assert calls == [user_id]
+
+
+# ---------------------------------------------------------------------------
+# scheduler._heartbeat_due -- pure tz/once-a-day gating logic
+# ---------------------------------------------------------------------------
+
+
+def test_heartbeat_due_false_before_the_configured_hour(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(heartbeat_hour=9, last_heartbeat_at=None)
+    now_utc = datetime(2026, 8, 11, 8, 30, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "UTC", now_utc) is False
+
+
+def test_heartbeat_due_true_at_the_configured_hour_when_never_sent(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(heartbeat_hour=9, last_heartbeat_at=None)
+    now_utc = datetime(2026, 8, 11, 9, 0, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "UTC", now_utc) is True
+
+
+def test_heartbeat_due_true_after_the_configured_hour_when_never_sent(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(heartbeat_hour=9, last_heartbeat_at=None)
+    now_utc = datetime(2026, 8, 11, 20, 0, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "UTC", now_utc) is True
+
+
+def test_heartbeat_due_false_when_already_sent_later_the_same_day(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(
+        heartbeat_hour=9, last_heartbeat_at=datetime(2026, 8, 11, 9, 5, tzinfo=UTC)
+    )
+    now_utc = datetime(2026, 8, 11, 18, 0, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "UTC", now_utc) is False
+
+
+def test_heartbeat_due_true_when_last_sent_was_a_prior_calendar_day(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(
+        heartbeat_hour=9, last_heartbeat_at=datetime(2026, 8, 10, 9, 5, tzinfo=UTC)
+    )
+    now_utc = datetime(2026, 8, 11, 9, 0, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "UTC", now_utc) is True
+
+
+def test_heartbeat_due_tolerates_a_naive_last_heartbeat_at(app: Flask) -> None:
+    """A naive datetime read back from SQLite must be treated as UTC (mirrors _aware elsewhere)."""
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(heartbeat_hour=9, last_heartbeat_at=datetime(2026, 8, 10, 9, 5))
+    now_utc = datetime(2026, 8, 11, 9, 0, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "UTC", now_utc) is True
+
+
+def test_heartbeat_due_converts_now_and_last_sent_into_the_users_timezone(app: Flask) -> None:
+    """heartbeat_hour=8 in America/New_York (EDT, UTC-4 in August): 11:00 UTC is 07:00 NY (not
+    yet due), 13:00 UTC is 09:00 NY (due)."""
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(heartbeat_hour=8, last_heartbeat_at=None)
+
+    not_yet = datetime(2026, 8, 11, 11, 0, tzinfo=UTC)
+    assert scheduler_module._heartbeat_due(ns, "America/New_York", not_yet) is False
+
+    due = datetime(2026, 8, 11, 13, 0, tzinfo=UTC)
+    assert scheduler_module._heartbeat_due(ns, "America/New_York", due) is True
+
+
+def test_heartbeat_due_falls_back_to_utc_for_an_unknown_timezone(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    ns = NotificationSettings(heartbeat_hour=9, last_heartbeat_at=None)
+    now_utc = datetime(2026, 8, 11, 9, 0, tzinfo=UTC)
+
+    assert scheduler_module._heartbeat_due(ns, "Not/AZone", now_utc) is True
+
+
+# ---------------------------------------------------------------------------
+# scheduler._users_eligible_for_heartbeat
+# ---------------------------------------------------------------------------
+
+
+def test_users_eligible_for_heartbeat_requires_enabled_and_a_channel(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        enabled_only = _make_user("heartbeat-enabled-only@example.com")
+        channel_only = _make_user("heartbeat-channel-only@example.com")
+        both = _make_user("heartbeat-both@example.com")
+        db.session.flush()
+
+        get_or_create_notification_settings(enabled_only.id).heartbeat_enabled = True
+        _make_channel(channel_only.id)  # heartbeat not enabled -> not eligible
+        get_or_create_notification_settings(both.id).heartbeat_enabled = True
+        _make_channel(both.id)
+        db.session.commit()
+
+        assert scheduler_module._users_eligible_for_heartbeat() == [both.id]
+
+
+def test_users_eligible_for_heartbeat_empty_when_no_one_has_it_enabled(app: Flask) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("heartbeat-disabled@example.com")
+        db.session.flush()
+        _make_channel(user.id)
+        db.session.commit()
+
+        assert scheduler_module._users_eligible_for_heartbeat() == []
+
+
+# ---------------------------------------------------------------------------
+# scheduler._notify_tick -- daily watch-heartbeat wiring (run_user_heartbeat + stamping)
+# ---------------------------------------------------------------------------
+
+
+def test_notify_tick_runs_heartbeat_for_a_due_user_and_stamps_last_heartbeat_at(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("heartbeat-due@example.com")
+        db.session.flush()
+        _make_channel(user.id)
+        ns = get_or_create_notification_settings(user.id)
+        ns.heartbeat_enabled = True
+        ns.heartbeat_hour = 0  # always past due, whatever real time the test runs at
+        db.session.commit()
+        user_id = user.id
+
+    calls: list[int] = []
+    monkeypatch.setattr(scheduler_module, "run_user_heartbeat", lambda a, uid: calls.append(uid))
+
+    before = datetime.now(UTC)
+    scheduler_module._notify_tick(app)
+    after = datetime.now(UTC)
+
+    assert calls == [user_id]
+    with app.app_context():
+        ns = get_or_create_notification_settings(user_id)
+        stamped = ns.last_heartbeat_at
+        assert stamped is not None
+        stamped_aware = stamped if stamped.tzinfo is not None else stamped.replace(tzinfo=UTC)
+        assert before <= stamped_aware <= after
+
+
+def test_notify_tick_does_not_run_heartbeat_twice_the_same_day(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("heartbeat-once@example.com")
+        db.session.flush()
+        _make_channel(user.id)
+        ns = get_or_create_notification_settings(user.id)
+        ns.heartbeat_enabled = True
+        ns.heartbeat_hour = 0
+        db.session.commit()
+
+    calls: list[int] = []
+    monkeypatch.setattr(scheduler_module, "run_user_heartbeat", lambda a, uid: calls.append(uid))
+
+    scheduler_module._notify_tick(app)  # first tick: fires and stamps
+    scheduler_module._notify_tick(app)  # second tick, same day: must not fire again
+
+    assert len(calls) == 1
+
+
+def test_notify_tick_skips_heartbeat_for_a_user_with_it_disabled(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("heartbeat-off@example.com")
+        db.session.flush()
+        _make_channel(user.id)
+        db.session.commit()  # heartbeat_enabled left at its False default
+
+    heartbeat_spy = Mock()
+    monkeypatch.setattr(scheduler_module, "run_user_heartbeat", heartbeat_spy)
+
+    scheduler_module._notify_tick(app)
+
+    heartbeat_spy.assert_not_called()
+
+
+def test_notify_tick_skips_heartbeat_before_the_configured_hour(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("heartbeat-not-yet@example.com")
+        db.session.flush()
+        _make_channel(user.id)
+        ns = get_or_create_notification_settings(user.id)
+        ns.heartbeat_enabled = True
+        ns.heartbeat_hour = 18
+        db.session.commit()
+
+    monkeypatch.setattr(scheduler_module, "_now", lambda: datetime(2026, 8, 11, 8, 0, tzinfo=UTC))
+    heartbeat_spy = Mock()
+    monkeypatch.setattr(scheduler_module, "run_user_heartbeat", heartbeat_spy)
+
+    scheduler_module._notify_tick(app)
+
+    heartbeat_spy.assert_not_called()
+
+
+def test_notify_tick_runs_both_match_notify_and_heartbeat_for_the_same_due_user(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The heartbeat wiring must not break the existing match-notify path when a user is due
+    for both in the same tick."""
+    from jae import scheduler as scheduler_module
+
+    with app.app_context():
+        user = _make_user("heartbeat-and-notify@example.com")
+        db.session.flush()
+        channel = _make_channel(user.id)
+        _make_rule(user.id, [channel.id])
+        ns = get_or_create_notification_settings(user.id)
+        ns.heartbeat_enabled = True
+        ns.heartbeat_hour = 0
+        db.session.commit()
+        user_id = user.id
+
+    notify_calls: list[int] = []
+    heartbeat_calls: list[int] = []
+    monkeypatch.setattr(
+        scheduler_module, "run_user_notify", lambda a, uid: notify_calls.append(uid)
+    )
+    monkeypatch.setattr(
+        scheduler_module, "run_user_heartbeat", lambda a, uid: heartbeat_calls.append(uid)
+    )
+
+    scheduler_module._notify_tick(app)
+
+    assert notify_calls == [user_id]
+    assert heartbeat_calls == [user_id]
+
+
+# ---------------------------------------------------------------------------
+# jobs.run_user_heartbeat -- best-effort, own app context
+# ---------------------------------------------------------------------------
+
+
+def test_run_user_heartbeat_calls_send_heartbeat(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(jobs_module.heartbeat, "send_heartbeat", lambda uid: calls.append(uid) or 0)
+
+    with app.app_context():
+        user = _make_user("run-user-heartbeat@example.com")
+        db.session.commit()
+        user_id = user.id
+
+    jobs_module.run_user_heartbeat(app, user_id)
+
+    assert calls == [user_id]
+
+
+def test_run_user_heartbeat_swallows_errors(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _boom(uid: int) -> int:
+        raise RuntimeError("heartbeat blew up")
+
+    monkeypatch.setattr(jobs_module.heartbeat, "send_heartbeat", _boom)
+
+    with app.app_context():
+        user = _make_user("run-user-heartbeat-boom@example.com")
+        db.session.commit()
+        user_id = user.id
+
+    jobs_module.run_user_heartbeat(app, user_id)  # must not raise
 
 
 # ---------------------------------------------------------------------------

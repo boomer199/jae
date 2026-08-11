@@ -1,11 +1,13 @@
 """In-process APScheduler wiring: `start_scheduler` starts the BackgroundScheduler with four
-ticks (global-discovery crawl, per-user match/notify, IMAP email-poll, ghosting-staleness
-sweep); `init_scheduler` (dev) and `flask run-scheduler` (prod) are its callers."""
+ticks (global-discovery crawl, per-user match/notify + daily watch-heartbeat, IMAP email-poll,
+ghosting-staleness sweep); `init_scheduler` (dev) and `flask run-scheduler` (prod) are its
+callers."""
 
 import os
 import sys
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -15,7 +17,9 @@ from flask import Flask
 from jae.core.models import (
     EmailIntakeSettings,
     NotificationChannel,
+    NotificationSettings,
     PipelineAutomationSettings,
+    UserSettings,
     WatchRule,
 )
 from jae.extensions import db
@@ -24,6 +28,7 @@ from jae.scheduler.jobs import (
     run_email_poll,
     run_ghosting_sweep,
     run_global_discovery_job,
+    run_user_heartbeat,
     run_user_notify,
 )
 
@@ -59,6 +64,12 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
+def _now() -> datetime:
+    """Seam tests patch to make cadence/heartbeat due-checks deterministic (mirrors
+    notifications.engine._now)."""
+    return datetime.now(UTC)
+
+
 def _global_discovery_tick(app: Flask) -> None:
     with _tick_lock:
         structlog.get_logger("jae.scheduler").info("global_discovery_tick_running")
@@ -90,11 +101,58 @@ def _users_eligible_for_notify() -> list[int]:
     return sorted(rule_user_ids & channel_user_ids)
 
 
+def _users_eligible_for_heartbeat() -> list[int]:
+    """Users worth a daily watch-heartbeat pass: heartbeat_enabled AND at least one active
+    NotificationChannel -- without a channel, a heartbeat has nowhere to send."""
+    heartbeat_user_ids = {
+        user_id
+        for (user_id,) in db.session.query(NotificationSettings.user_id)
+        .filter_by(heartbeat_enabled=True)
+        .distinct()
+        .all()
+    }
+    if not heartbeat_user_ids:
+        return []
+    channel_user_ids = {
+        user_id
+        for (user_id,) in db.session.query(NotificationChannel.user_id)
+        .filter_by(is_active=True)
+        .distinct()
+        .all()
+    }
+    return sorted(heartbeat_user_ids & channel_user_ids)
+
+
+def _user_timezone(user_id: int) -> str:
+    """The user's UserSettings.timezone, or UTC if they have no settings row (mirrors
+    api/dashboard.py's same fallback)."""
+    settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
+    return settings.timezone if settings is not None else "UTC"
+
+
+def _heartbeat_due(ns: NotificationSettings, tz_name: str, now_utc: datetime) -> bool:
+    """True once per calendar day, no earlier than heartbeat_hour, both in the user's own
+    timezone: `now_utc` converted to tz_name must have reached heartbeat_hour, AND
+    last_heartbeat_at (converted to the same tz) must fall on an earlier calendar day than
+    `now_utc` there (or never have run at all) -- so a user can't be double-pinged in one day."""
+    try:
+        tz: tzinfo = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
+        tz = UTC
+    local_now = now_utc.astimezone(tz)
+    if local_now.hour < ns.heartbeat_hour:
+        return False
+    if ns.last_heartbeat_at is None:
+        return True
+    local_last = _aware(ns.last_heartbeat_at).astimezone(tz)
+    return local_last.date() < local_now.date()
+
+
 def _notify_tick(app: Flask) -> None:
     with _tick_lock:
         log = structlog.get_logger("jae.scheduler")
         with app.app_context():
-            now = datetime.now(UTC)
+            now = _now()
             due_user_ids = []
             for user_id in _users_eligible_for_notify():
                 ns = get_or_create_notification_settings(user_id)
@@ -102,6 +160,11 @@ def _notify_tick(app: Flask) -> None:
                     minutes=ns.notify_interval_minutes
                 ):
                     due_user_ids.append(user_id)
+            due_heartbeat_user_ids = []
+            for user_id in _users_eligible_for_heartbeat():
+                ns = get_or_create_notification_settings(user_id)
+                if _heartbeat_due(ns, _user_timezone(user_id), now):
+                    due_heartbeat_user_ids.append(user_id)
         # Sequentially, each in its own app context (run_user_notify pushes one) -- one SQLite
         # writer at a time, never two notify passes racing each other.
         for user_id in due_user_ids:
@@ -109,7 +172,16 @@ def _notify_tick(app: Flask) -> None:
             run_user_notify(app, user_id)
             with app.app_context():
                 ns = get_or_create_notification_settings(user_id)
-                ns.last_notify_at = datetime.now(UTC)
+                ns.last_notify_at = _now()
+                db.session.commit()
+        # Same pattern for the daily watch-heartbeat, sequentially after the match/notify pass so
+        # the two never race each other on the shared SQLite writer either.
+        for user_id in due_heartbeat_user_ids:
+            log.info("heartbeat_tick_running_user", user_id=user_id)
+            run_user_heartbeat(app, user_id)
+            with app.app_context():
+                ns = get_or_create_notification_settings(user_id)
+                ns.last_heartbeat_at = _now()
                 db.session.commit()
 
 

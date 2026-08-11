@@ -124,8 +124,12 @@ NOTIFY_INTERVAL_CHOICES = [15, 30, 45, 60, 75, 90, 105, 120]
 class NotificationSettingsSchema(Schema):
     notify_interval_minutes = fields.Integer(dump_only=True)
     notify_urgent_emails = fields.Boolean(dump_only=True)
+    heartbeat_enabled = fields.Boolean(dump_only=True)
+    heartbeat_hour = fields.Integer(dump_only=True)
 
 
 class NotificationSettingsUpdateSchema(Schema):
     notify_interval_minutes = fields.Integer(validate=validate.OneOf(NOTIFY_INTERVAL_CHOICES))
     notify_urgent_emails = fields.Boolean()
+    heartbeat_enabled = fields.Boolean()
+    heartbeat_hour = fields.Integer(validate=validate.Range(min=0, max=23))

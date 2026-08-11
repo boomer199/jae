@@ -533,7 +533,11 @@ class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
 class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
     """A user's live notification cadence prefs; notify_interval_minutes/last_notify_at drive
     the scheduler's per-user notify cadence gate (one of a discrete {15..120} set of minutes).
-    Lazily seeded via notifications.settings.get_or_create_notification_settings."""
+    heartbeat_enabled/heartbeat_hour/last_heartbeat_at drive the opt-in daily watch heartbeat
+    (notifications.heartbeat) -- a per-favorite Slack status sent once a day at heartbeat_hour
+    (in the user's UserSettings.timezone) even when there are 0 new matches, so a stalled watch
+    never fails silently. Lazily seeded via
+    notifications.settings.get_or_create_notification_settings."""
 
     __tablename__ = "notification_settings"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -541,6 +545,9 @@ class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
     notify_interval_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
     last_notify_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     notify_urgent_emails: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    heartbeat_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    heartbeat_hour: Mapped[int] = mapped_column(Integer, default=18, server_default="18")
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
 
 

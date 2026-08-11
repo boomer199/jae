@@ -1,6 +1,7 @@
 """Scheduler job bodies, each in its own app context and best-effort (never raises): the global
-discovery crawl, the per-user match/notify pass, the IMAP email poll, and the ghosting-staleness
-sweep. A failure is logged and swallowed so it can never kill the scheduler's tick loop.
+discovery crawl, the per-user match/notify pass, the per-user daily watch-heartbeat pass, the
+IMAP email poll, and the ghosting-staleness sweep. A failure is logged and swallowed so it can
+never kill the scheduler's tick loop.
 """
 
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from jae.core.models import EmailMessage
 from jae.email_intake import mailbox, pipeline
 from jae.extensions import db
+from jae.notifications import heartbeat
 from jae.notifications.engine import notify_after_run
 from jae.pipeline.ghosting import sweep_ghosted
 from jae.scoring import background as scoring_background
@@ -46,6 +48,20 @@ def run_user_notify(app: Flask, user_id: int) -> None:
         except Exception:
             db.session.rollback()
             _log.warning("user_notify_error", user_id=user_id, exc_info=True)
+
+
+def run_user_heartbeat(app: Flask, user_id: int) -> None:
+    """Per-user daily watch-heartbeat pass, in its own app context: sends a per-favorite Slack
+    status digest even when there are 0 new matches (heartbeat.send_heartbeat), so a stalled or
+    misconfigured watch never fails silently. Best-effort: rolled back, logged, swallowed on any
+    failure so the notify tick can't die on one bad user -- the caller stamps last_heartbeat_at
+    regardless, same as run_user_notify/last_notify_at."""
+    with app.app_context():
+        try:
+            heartbeat.send_heartbeat(user_id)
+        except Exception:
+            db.session.rollback()
+            _log.warning("user_heartbeat_error", user_id=user_id, exc_info=True)
 
 
 def run_email_poll(app: Flask, user_id: int) -> int:
