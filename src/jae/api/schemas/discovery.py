@@ -27,15 +27,6 @@ class SourceSchema(Schema):
     is_global = fields.Boolean(dump_only=True)
 
 
-class SourceUpdateSchema(Schema):
-    key = fields.String()
-    config = fields.Dict()
-
-
-class SourceActiveSchema(Schema):
-    is_active = fields.Boolean(required=True)
-
-
 class RunTokenSchema(Schema):
     token = fields.String()
 

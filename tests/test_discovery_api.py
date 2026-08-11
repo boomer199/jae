@@ -25,18 +25,22 @@ def test_sources_list_includes_seeded_global(client: FlaskClient, app: Any) -> N
     assert any(s["is_global"] for s in body)
 
 
-def test_add_source_validates_type(client: FlaskClient) -> None:
+def test_sources_write_routes_are_gone(client: FlaskClient) -> None:
+    """Sources are a fixed global catalog now -- no user ever adds, edits, deletes, or
+    toggles one, so only GET remains on these routes."""
     h = _auth(client)
-    ok = client.post(
+    post = client.post(
         "/api/sources",
         headers=h,
         json={"key": "mine", "source_type": "greenhouse", "config": {"slug": "mine"}},
     )
-    assert ok.status_code == 201
-    bad = client.post(
-        "/api/sources", headers=h, json={"key": "x", "source_type": "not_a_type", "config": {}}
-    )
-    assert bad.status_code == 422
+    assert post.status_code == 405
+    put = client.put("/api/sources/1", headers=h, json={"key": "x"})
+    assert put.status_code == 404
+    delete = client.delete("/api/sources/1", headers=h)
+    assert delete.status_code == 404
+    active = client.put("/api/sources/1/active", headers=h, json={"is_active": True})
+    assert active.status_code == 404
 
 
 def test_run_returns_token_and_progress(client: FlaskClient) -> None:
