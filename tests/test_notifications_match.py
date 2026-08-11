@@ -271,6 +271,45 @@ def test_preview_count_excludes_foreign_job_for_us_only_rule(app: Flask) -> None
         assert preview_count(user.id, rule) == 1
 
 
+def test_preview_count_sql_prefilter_matches_naive_python_over_all_jobs(app: Flask) -> None:
+    """Proves the SQL keyword pre-filter (_keyword_prefiltered) is a SUPERSET of matches(): a
+    naive count computed by loading every active job as a full Python object and running
+    matches()/in_scope()/location_ok() directly (no SQL narrowing at all) must equal
+    preview_count()'s pre-filtered result on the same fixture. The fixture deliberately
+    includes near-misses (title keyword present but not description, description keyword
+    present but not title, keyword absent from both, keyword only inside another word) so a
+    prefilter that wrongly excluded a qualifying row -- or wrongly included the "neither"
+    case in the final count -- would be caught."""
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust", "golang"], ["distributed", "kubernetes"])
+        _make_job(user.id, title="Senior Rust Engineer", description="distributed systems")
+        _make_job(user.id, title="Golang Developer", description="runs on kubernetes")
+        _make_job(user.id, title="Rust Engineer", description="no relevant hits here")
+        _make_job(user.id, title="Backend Engineer", description="distributed tracing")
+        _make_job(user.id, title="Frontend Engineer", description="React and CSS")
+        _make_job(user.id, title="Crustacean Researcher", description="marine biology")
+        _make_job(
+            user.id,
+            title="Rust Engineer",
+            description="distributed",
+            company="Inactive Co",
+            is_active=False,
+        )
+
+        naive_jobs = db.session.query(Job).filter_by(is_active=True).all()
+        naive_count = sum(
+            1
+            for job in naive_jobs
+            if matches(job, rule)
+            and in_scope(job, rule, favorite_source_ids=set(), favorite_companies=set())
+            and location_ok(job, rule)
+        )
+
+        assert preview_count(user.id, rule) == naive_count
+        assert naive_count == 2  # only the first two jobs hit both a title AND description kw
+
+
 # -- is_us_location() / is_foreign_location() truth table ---------------------
 
 

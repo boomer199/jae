@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from sqlalchemy.orm import load_only
 
 from jae.core.models import (
     FavoriteCompany,
@@ -20,6 +21,20 @@ from jae.extensions import db
 from jae.notifications import location_ai, match, notifier
 
 _log = structlog.get_logger("jae.notifications")
+
+# The catalog is global (~87K rows at prod scale; descriptions alone total ~108MB) -- the 48h-
+# window query below must never materialize full Job rows. Column-selects the fields the
+# matcher (match.matches/in_scope/location_ok) and the digest (_digest_text) actually touch.
+_NOTIFY_COLUMNS = (
+    Job.id,
+    Job.title,
+    Job.description,
+    Job.company,
+    Job.location,
+    Job.apply_url,
+    Job.job_source_id,
+    Job.location_is_us,
+)
 
 # How far back a pass looks for "new" jobs, beyond run_started_at itself. A job matched but
 # skipped for quiet hours writes no NotificationLog, so without a lookback it is never seen
@@ -127,6 +142,7 @@ def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
         .outerjoin(
             JobUserState, (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id)
         )
+        .options(load_only(*_NOTIFY_COLUMNS))
         .filter(
             Job.is_active.is_(True),
             Job.discovered_at >= run_started_at - timedelta(hours=_LOOKBACK_HOURS),

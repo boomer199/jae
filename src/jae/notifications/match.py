@@ -5,8 +5,24 @@ lenient US-only location filter (is_us_location / is_foreign_location / location
 import re
 import unicodedata
 
+from sqlalchemy import or_
+from sqlalchemy.orm import Query, load_only
+
 from jae.core.models import FavoriteCompany, Job, WatchRule
 from jae.extensions import db
+
+# The catalog is global (~87K rows at prod scale; descriptions alone total ~108MB) --
+# preview_count must never materialize full Job rows. This is the same field list matches()/
+# in_scope()/location_ok() actually touch.
+_PREVIEW_COLUMNS = (
+    Job.id,
+    Job.title,
+    Job.description,
+    Job.company,
+    Job.location,
+    Job.job_source_id,
+    Job.location_is_us,
+)
 
 # -- US-only location filter --------------------------------------------------
 #
@@ -199,15 +215,44 @@ def in_scope(
     return job.job_source_id in favorite_source_ids or job.company.lower() in favorite_companies
 
 
+def _keyword_prefiltered(query: "Query[Job]", rule: WatchRule) -> "Query[Job]":
+    """Coarse SQL pre-filter that shrinks the active-job candidate set before the exact
+    matches() check runs in Python: keeps any row whose title OR description ILIKE-contains
+    any of the rule's title OR description keywords (an OR-chain across the union of both
+    keyword lists, checked against both columns). This is a deliberate superset of matches() --
+    a job that matches() must contain at least one of its own title keywords in title (and one
+    description keyword in description), so it necessarily also satisfies this looser OR-chain
+    -- Python then does the precise AND/scope/location filtering on the now-small candidate
+    set. `ilike` is portable: Postgres has it natively, SQLite maps it to a case-insensitive
+    LIKE. Callers must skip this pre-filter (not call it) when either keyword list is empty,
+    since matches() defines an empty list on either side as "matches nothing" -- a case this
+    OR-chain can't safely represent as a superset filter."""
+    keywords = [*rule.title_keywords, *rule.description_keywords]
+    conditions = [
+        cond
+        for kw in keywords
+        for cond in (Job.title.ilike(f"%{kw}%"), Job.description.ilike(f"%{kw}%"))
+    ]
+    return query.filter(or_(*conditions))
+
+
 def preview_count(user_id: int, rule: WatchRule) -> int:
     """How many currently-active catalog jobs would match this rule right now. The catalog is
     shared across all users (see jobs/overlay.py), so only the favorites-scope lookup below is
     user-scoped -- matches()/in_scope()/location_ok() all operate on catalog-only job fields, so
-    no job_user_state join is needed here."""
+    no job_user_state join is needed here. Never materializes full Job rows (the catalog is
+    ~87K rows / ~108MB of descriptions at prod scale): column-selects only the fields the
+    matcher touches (_PREVIEW_COLUMNS), and -- when the rule has keywords on both sides --
+    pre-filters in SQL with _keyword_prefiltered before the exact Python match/scope/location
+    checks run on the (now-small) candidate set."""
     favorites = db.session.query(FavoriteCompany).filter_by(user_id=user_id).all()
     favorite_source_ids = {f.job_source_id for f in favorites if f.job_source_id is not None}
     favorite_companies = {f.company.lower() for f in favorites}
-    jobs = db.session.query(Job).filter_by(is_active=True).all()
+
+    query = db.session.query(Job).filter_by(is_active=True).options(load_only(*_PREVIEW_COLUMNS))
+    if rule.title_keywords and rule.description_keywords:
+        query = _keyword_prefiltered(query, rule)
+    jobs = query.all()
     return sum(
         1
         for job in jobs
