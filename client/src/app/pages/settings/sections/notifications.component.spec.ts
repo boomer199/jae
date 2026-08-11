@@ -1,6 +1,6 @@
-/** Unit tests for NotificationsSectionComponent — loads channels + watch rules + the favorites
+/** Unit tests for NotificationsSectionComponent — loads channels + watch rules + the notify
  * cadence on init, exercises connect/test-ping/delete for channels and the add/edit/delete/preview
- * flows for watch rules, and the favorites-watch-minutes control (min 5) against
+ * flows for watch rules, and the discrete notify-interval-minutes select against
  * ChannelsService/WatchRulesService/NotificationSettingsService. */
 import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
@@ -8,7 +8,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { NotificationsSectionComponent } from './notifications.component';
 
-const NOTIFICATION_SETTINGS = { favorites_watch_minutes: 30, notify_urgent_emails: false };
+const NOTIFICATION_SETTINGS = { notify_interval_minutes: 30, notify_urgent_emails: false };
 
 const CHANNEL_SLACK = {
   id: 1,
@@ -45,6 +45,13 @@ function setup(
   http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'GET').flush(rules);
   http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'GET').flush(notificationSettings);
   return { fixture, http };
+}
+
+function selectByLabel(root: HTMLElement, label: string): HTMLSelectElement {
+  const span = Array.from(root.querySelectorAll('label > span')).find((s) => s.textContent?.trim() === label);
+  const el = span?.parentElement?.querySelector('select');
+  if (!el) throw new Error(`No select found for label "${label}"`);
+  return el as HTMLSelectElement;
 }
 
 function findButton(el: HTMLElement, text: string): HTMLButtonElement {
@@ -372,61 +379,44 @@ describe('NotificationsSectionComponent', () => {
     }
   });
 
-  it('loads and renders the favorites-watch cadence', async () => {
-    const { fixture } = setup([CHANNEL_SLACK], [RULE_NVIDIA], { favorites_watch_minutes: 45 });
+  it('loads and renders the notify-interval cadence as a select of the 8 discrete options', async () => {
+    const { fixture } = setup([CHANNEL_SLACK], [RULE_NVIDIA], { notify_interval_minutes: 45 });
     await fixture.whenStable();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    const cadenceInput = el.querySelector('input[aria-label="Favorites watch minutes"]') as HTMLInputElement;
-    expect(cadenceInput).toBeTruthy();
-    expect(cadenceInput.value).toBe('45');
-    expect(cadenceInput.min).toBe('5');
+    const cadenceSelect = selectByLabel(el, 'Check every');
+    expect(cadenceSelect).toBeTruthy();
+    expect(cadenceSelect.value).toBe('45');
+    const options = Array.from(cadenceSelect.options).map((o) => o.value);
+    expect(options).toEqual(['15', '30', '45', '60', '75', '90', '105', '120']);
   });
 
-  it('saving the cadence calls updateNotificationSettings with the entered minutes', async () => {
+  it('saving the cadence calls updateNotificationSettings with the selected minutes', async () => {
     const { fixture, http } = setup();
     await fixture.whenStable();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    const cadenceInput = el.querySelector('input[aria-label="Favorites watch minutes"]') as HTMLInputElement;
-    cadenceInput.value = '15';
-    cadenceInput.dispatchEvent(new Event('input'));
+    const cadenceSelect = selectByLabel(el, 'Check every');
+    cadenceSelect.value = '15';
+    cadenceSelect.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
     findButton(el, 'Save cadence').dispatchEvent(new Event('click'));
 
     const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
-    expect(req.request.body).toEqual({ favorites_watch_minutes: 15 });
-    req.flush({ favorites_watch_minutes: 15 });
+    expect(req.request.body).toEqual({ notify_interval_minutes: 15 });
+    req.flush({ notify_interval_minutes: 15 });
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(el.textContent).toContain('Saved.');
   });
 
-  it('clamps a below-minimum cadence to 5 before saving', async () => {
-    const { fixture, http } = setup();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    const el = fixture.nativeElement as HTMLElement;
-    const cadenceInput = el.querySelector('input[aria-label="Favorites watch minutes"]') as HTMLInputElement;
-    cadenceInput.value = '2';
-    cadenceInput.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-
-    findButton(el, 'Save cadence').dispatchEvent(new Event('click'));
-
-    const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
-    expect(req.request.body).toEqual({ favorites_watch_minutes: 5 });
-    req.flush({ favorites_watch_minutes: 5 });
-  });
-
   it('toggles notify_urgent_emails and saves it', async () => {
     const { fixture, http } = setup([CHANNEL_SLACK], [RULE_NVIDIA], {
-      favorites_watch_minutes: 30,
+      notify_interval_minutes: 30,
       notify_urgent_emails: false,
     });
     await fixture.whenStable();
@@ -447,6 +437,6 @@ describe('NotificationsSectionComponent', () => {
 
     const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
     expect(req.request.body.notify_urgent_emails).toBe(true);
-    req.flush({ favorites_watch_minutes: 30, notify_urgent_emails: true });
+    req.flush({ notify_interval_minutes: 30, notify_urgent_emails: true });
   });
 });

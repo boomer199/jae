@@ -43,7 +43,6 @@ const DASHBOARD = {
     hard_stop: true,
     alert_threshold_pct: 80,
     over_threshold: false,
-    scheduling_enabled: true,
   },
 };
 
