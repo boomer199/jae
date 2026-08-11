@@ -1,17 +1,25 @@
 """Favorites API blueprint — star/unstar companies; job_source_id (when given) must be a
-global or the user's own JobSource (422 otherwise); (user, company) is unique (409 on dup)."""
+global or the user's own JobSource (422 otherwise); (user, company) is unique (409 on dup).
+company-search returns distinct catalog companies (case-insensitive) for the picker."""
 
 from typing import Any, Protocol
 
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from jae.api.schemas.notifications import FavoriteCompanySchema
-from jae.core.models import FavoriteCompany, JobSource
+from jae.api.schemas.notifications import (
+    CompanySearchQuerySchema,
+    CompanySearchResultSchema,
+    FavoriteCompanySchema,
+)
+from jae.core.models import FavoriteCompany, Job, JobSource
 from jae.core.security import current_user_id
 from jae.extensions import db
+
+COMPANY_SEARCH_LIMIT = 20
 
 blp = Blueprint(
     "Favorites", __name__, url_prefix="/api/favorites", description="Favorite companies"
@@ -65,6 +73,31 @@ class Favorites(MethodView):
             db.session.rollback()
             abort(409, message="Already favorited.")
         return item
+
+
+@blp.route("/company-search")
+class FavoriteCompanySearch(MethodView):
+    @blp.doc(operationId="searchFavoriteCompanies")
+    @blp.arguments(CompanySearchQuerySchema, location="query")
+    @blp.response(200, CompanySearchResultSchema(many=True))
+    @jwt_required()
+    def get(self, query_args: dict[str, Any]) -> list[dict[str, Any]]:
+        # Catalog-wide, no user scoping -- jobs are global. Column-select only company +
+        # job_source_id (mirrors api/jobs.py's discipline); never load full Job rows. `q` is
+        # matched with a plain ILIKE (portable, per api/jobs.py's own q-search) -- literal
+        # `%`/`_` in `q` act as SQL wildcards rather than being escaped, same as jobs search.
+        q = query_args["q"]
+        rows = (
+            db.session.query(Job.company, func.max(Job.job_source_id).label("job_source_id"))
+            .filter(Job.is_active.is_(True), Job.company.ilike(f"%{q}%"))
+            .group_by(Job.company)
+            .order_by(Job.company)
+            .limit(COMPANY_SEARCH_LIMIT)
+            .all()
+        )
+        return [
+            {"company": company, "job_source_id": job_source_id} for company, job_source_id in rows
+        ]
 
 
 @blp.route("/<int:favorite_id>")

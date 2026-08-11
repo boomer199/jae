@@ -42,6 +42,18 @@ class FavoriteCompanySchema(Schema):
     created_at = UTCDateTime(dump_only=True)
 
 
+class CompanySearchQuerySchema(Schema):
+    q = fields.String(required=True, validate=validate.Length(min=2))
+
+
+class CompanySearchResultSchema(Schema):
+    """One distinct catalog company match; job_source_id is a representative source
+    (an active job of theirs), for pre-filling favorite-with-source on add."""
+
+    company = fields.String(dump_only=True)
+    job_source_id = fields.Integer(dump_only=True, allow_none=True)
+
+
 class WatchRuleSchema(Schema):
     id = fields.Integer(dump_only=True)
     name = fields.String(required=True, validate=validate.Length(min=1))
