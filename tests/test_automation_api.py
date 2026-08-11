@@ -1,5 +1,5 @@
-"""Tests for the Phase 5a automation API: GET/PUT /api/budget, GET/PUT /api/schedule
-(validated run_times/timezone), and GET /api/spend/status; all jwt + user-scoped.
+"""Tests for the Phase 5a automation API: GET/PUT /api/budget and GET /api/spend/status;
+all jwt + user-scoped. /api/schedule is gone (ScheduleSettings deleted, T6) -- 404.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -100,66 +100,18 @@ def test_budget_is_isolated_per_user(client: FlaskClient) -> None:
 
 
 # ---------------------------------------------------------------------------
-# GET/PUT /api/schedule
+# /api/schedule (removed, T6)
 # ---------------------------------------------------------------------------
 
 
-def test_get_schedule_lazily_creates_with_defaults(client: FlaskClient) -> None:
+def test_schedule_get_is_404(client: FlaskClient) -> None:
     h = _auth(client)
-    body = client.get("/api/schedule", headers=h).get_json()
-    assert body["enabled"] is False
-    assert body["run_times"] == ["07:00", "19:00"]
-    assert body["timezone"] == "UTC"
-    assert body["last_run_at"] is None
-    assert body["last_status"] is None
+    assert client.get("/api/schedule", headers=h).status_code == 404
 
 
-def test_put_schedule_updates_fields(client: FlaskClient) -> None:
+def test_schedule_put_is_404(client: FlaskClient) -> None:
     h = _auth(client)
-    client.get("/api/schedule", headers=h)  # lazily create first
-    resp = client.put(
-        "/api/schedule",
-        headers=h,
-        json={"enabled": True, "run_times": ["06:30", "22:00"], "timezone": "America/New_York"},
-    )
-    assert resp.status_code == 200
-    body = resp.get_json()
-    assert body["enabled"] is True
-    assert body["run_times"] == ["06:30", "22:00"]
-    assert body["timezone"] == "America/New_York"
-
-
-def test_put_schedule_rejects_malformed_run_time(client: FlaskClient) -> None:
-    h = _auth(client)
-    resp = client.put("/api/schedule", headers=h, json={"run_times": ["7:00"]})
-    assert resp.status_code == 422
-
-
-def test_put_schedule_rejects_out_of_range_run_time(client: FlaskClient) -> None:
-    h = _auth(client)
-    resp = client.put("/api/schedule", headers=h, json={"run_times": ["99:99"]})
-    assert resp.status_code == 422
-
-
-def test_put_schedule_rejects_unknown_timezone(client: FlaskClient) -> None:
-    h = _auth(client)
-    resp = client.put("/api/schedule", headers=h, json={"timezone": "Not/AZone"})
-    assert resp.status_code == 422
-
-
-def test_schedule_requires_auth(client: FlaskClient) -> None:
-    assert client.get("/api/schedule").status_code == 401
-
-
-def test_schedule_is_isolated_per_user(client: FlaskClient) -> None:
-    h1 = _auth(client, "sched-user-1@example.com")
-    h2 = _auth(client, "sched-user-2@example.com")
-    client.put("/api/schedule", headers=h1, json={"enabled": True})
-
-    body1 = client.get("/api/schedule", headers=h1).get_json()
-    body2 = client.get("/api/schedule", headers=h2).get_json()
-    assert body1["enabled"] is True
-    assert body2["enabled"] is False
+    assert client.put("/api/schedule", headers=h, json={"enabled": True}).status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -207,14 +159,6 @@ def test_spend_status_over_threshold_flag(client: FlaskClient, app: Any) -> None
 
     body = client.get("/api/spend/status", headers=h).get_json()
     assert body["over_threshold"] is True
-
-
-def test_spend_status_reflects_scheduling_state(client: FlaskClient) -> None:
-    h = _auth(client, "status-sched@example.com")
-    client.put("/api/schedule", headers=h, json={"enabled": True})
-
-    body = client.get("/api/spend/status", headers=h).get_json()
-    assert body["scheduling_enabled"] is True
 
 
 def test_spend_status_requires_auth(client: FlaskClient) -> None:

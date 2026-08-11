@@ -1,5 +1,5 @@
-"""Per-user NotificationSettings — live cadence prefs (favorites_watch_minutes) that gate the
-Phase 5d scheduler's per-user favorites-watch tick."""
+"""Per-user NotificationSettings — live cadence prefs (notify_interval_minutes) that gate the
+scheduler's per-user notify tick."""
 
 from jae.core.models import NotificationSettings
 from jae.extensions import db

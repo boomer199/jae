@@ -1,5 +1,5 @@
-"""Per-user notification-settings API (Phase 5d/B2): GET/PUT the live favorites-watch cadence
-(favorites_watch_minutes) and the urgent-email Slack toggle (notify_urgent_emails)."""
+"""Per-user notification-settings API: GET/PUT the discrete notify cadence
+(notify_interval_minutes) and the urgent-email Slack toggle (notify_urgent_emails)."""
 
 from typing import Any
 
@@ -26,7 +26,7 @@ blp = Blueprint(
 
 def _serialize(row: NotificationSettings) -> dict[str, Any]:
     return {
-        "favorites_watch_minutes": row.favorites_watch_minutes,
+        "notify_interval_minutes": row.notify_interval_minutes,
         "notify_urgent_emails": row.notify_urgent_emails,
     }
 
@@ -45,8 +45,8 @@ class NotificationSettingsItem(MethodView):
     @jwt_required()
     def put(self, data: dict[str, Any]) -> dict[str, Any]:
         row = get_or_create_notification_settings(current_user_id())
-        if "favorites_watch_minutes" in data:
-            row.favorites_watch_minutes = data["favorites_watch_minutes"]
+        if "notify_interval_minutes" in data:
+            row.notify_interval_minutes = data["notify_interval_minutes"]
         if "notify_urgent_emails" in data:
             row.notify_urgent_emails = data["notify_urgent_emails"]
         db.session.commit()

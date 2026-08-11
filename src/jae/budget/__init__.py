@@ -1,9 +1,9 @@
-"""Budget module — lazy BudgetSettings/ScheduleSettings, and the month-to-date spend + remaining
-math that gates Phase 5a's scheduled AI scoring."""
+"""Budget module — lazy BudgetSettings, and the month-to-date spend + remaining math that gates
+Phase 5a's scheduled AI scoring."""
 
 from datetime import UTC, datetime
 
-from jae.core.models import BudgetSettings, ScheduleSettings, SpendLog
+from jae.core.models import BudgetSettings, SpendLog
 from jae.extensions import db
 
 
@@ -13,17 +13,6 @@ def get_or_create_budget(user_id: int) -> BudgetSettings:
     row = db.session.query(BudgetSettings).filter_by(user_id=user_id).one_or_none()
     if row is None:
         row = BudgetSettings(user_id=user_id)
-        db.session.add(row)
-        db.session.commit()
-    return row
-
-
-def get_or_create_schedule(user_id: int) -> ScheduleSettings:
-    """Return the user's ScheduleSettings row, lazily creating the disabled default if
-    missing. Idempotent."""
-    row = db.session.query(ScheduleSettings).filter_by(user_id=user_id).one_or_none()
-    if row is None:
-        row = ScheduleSettings(user_id=user_id)
         db.session.add(row)
         db.session.commit()
     return row

@@ -363,25 +363,6 @@ class BudgetSettings(db.Model):  # type: ignore[name-defined, misc]
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
 
 
-def _default_run_times() -> list[str]:
-    return ["07:00", "19:00"]
-
-
-class ScheduleSettings(db.Model):  # type: ignore[name-defined, misc]
-    """A user's auto-run schedule (discovery + budget-gated AI scoring); disabled by default.
-    Lazily seeded via budget.get_or_create_schedule; last_run_at/last_status are written by
-    the Phase 5a scheduler's tick job."""
-
-    __tablename__ = "schedule_settings"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    run_times: Mapped[list[str]] = mapped_column(JSON, default=_default_run_times)
-    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
-    last_run_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    last_status: Mapped[str | None] = mapped_column(String(16), default=None)
-
-
 class FollowUp(db.Model):  # type: ignore[name-defined, misc]
     """A due/pending/done/dismissed follow-up action on an Application; rule_id is NULL for
     manually-added follow-ups. draft_subject/draft_body are filled in by Phase 4b's later
@@ -550,15 +531,15 @@ class EmailIntakeSettings(db.Model):  # type: ignore[name-defined, misc]
 
 
 class NotificationSettings(db.Model):  # type: ignore[name-defined, misc]
-    """A user's live notification cadence prefs (Phase 5d); favorites_watch_minutes/
-    favorites_watch_last_at drive the scheduler's per-user favorites-watch cadence gate.
+    """A user's live notification cadence prefs; notify_interval_minutes/last_notify_at drive
+    the scheduler's per-user notify cadence gate (one of a discrete {15..120} set of minutes).
     Lazily seeded via notifications.settings.get_or_create_notification_settings."""
 
     __tablename__ = "notification_settings"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
-    favorites_watch_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
-    favorites_watch_last_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    notify_interval_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    last_notify_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     notify_urgent_emails: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
 

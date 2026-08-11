@@ -10,7 +10,7 @@ from flask import Flask
 
 from jae import budget
 from jae.core import crypto
-from jae.core.models import BudgetSettings, Job, ScheduleSettings, SpendLog, UserSettings
+from jae.core.models import BudgetSettings, Job, SpendLog, UserSettings
 from jae.extensions import db
 from jae.scoring import ai, background
 from jae.scoring.profile import get_or_create_default_profile
@@ -37,20 +37,6 @@ def test_get_or_create_budget_is_idempotent(app: Flask) -> None:
         assert db.session.query(BudgetSettings).filter_by(user_id=user.id).count() == 1
         assert first.monthly_budget_usd == 0
         assert first.hard_stop is True
-
-
-def test_get_or_create_schedule_is_idempotent(app: Flask) -> None:
-    with app.app_context():
-        user = _make_user("sched-idem@example.com")
-        db.session.commit()
-
-        first = budget.get_or_create_schedule(user.id)
-        second = budget.get_or_create_schedule(user.id)
-
-        assert first.id == second.id
-        assert db.session.query(ScheduleSettings).filter_by(user_id=user.id).count() == 1
-        assert first.enabled is False
-        assert first.run_times == ["07:00", "19:00"]
 
 
 def test_month_to_date_spend_sums_only_this_months_rows(app: Flask) -> None:

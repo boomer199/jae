@@ -16,12 +16,10 @@ from jae.core.models import (
     EmailIntakeSettings,
     NotificationChannel,
     PipelineAutomationSettings,
-    ScheduleSettings,
     WatchRule,
 )
 from jae.extensions import db
 from jae.notifications.settings import get_or_create_notification_settings
-from jae.scheduler.due import is_due
 from jae.scheduler.jobs import (
     run_email_poll,
     run_favorites_watch,
@@ -66,13 +64,10 @@ def _aware(moment: datetime) -> datetime:
 def _tick(app: Flask) -> None:
     with _tick_lock:
         log = structlog.get_logger("jae.scheduler")
-        with app.app_context():
-            now = datetime.now(UTC)
-            due_user_ids = [
-                row.user_id
-                for row in db.session.query(ScheduleSettings).filter_by(enabled=True).all()
-                if is_due(now, row, tick_minutes=_TICK_MINUTES)
-            ]
+        # T6 deleted ScheduleSettings (see jae.scheduler.due, jae.budget.get_or_create_schedule);
+        # Tier-B's due-check + this tick are rewritten in T5 (global-discovery + notify-cadence
+        # ticks) -- inert until then.
+        due_user_ids: list[int] = []
         # Sequentially, each in its own app context (run_scheduled_batch pushes one) -- one
         # SQLite writer at a time, never two scheduled batches racing each other.
         for user_id in due_user_ids:

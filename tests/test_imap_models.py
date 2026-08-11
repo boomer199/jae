@@ -177,8 +177,8 @@ def test_get_or_create_notification_settings_creates_default(app: Flask) -> None
 
         row = get_or_create_notification_settings(user.id)
         assert row.user_id == user.id
-        assert row.favorites_watch_minutes == 30
-        assert row.favorites_watch_last_at is None
+        assert row.notify_interval_minutes == 30
+        assert row.last_notify_at is None
         assert row.updated_at is not None
 
 
@@ -229,12 +229,12 @@ def test_notification_settings_explicit_values_roundtrip(app: Flask) -> None:
         db.session.add(
             NotificationSettings(
                 user_id=user.id,
-                favorites_watch_minutes=15,
-                favorites_watch_last_at=watch_at,
+                notify_interval_minutes=15,
+                last_notify_at=watch_at,
             )
         )
         db.session.commit()
 
         loaded = db.session.query(NotificationSettings).filter_by(user_id=user.id).one()
-        assert loaded.favorites_watch_minutes == 15
-        assert loaded.favorites_watch_last_at is not None
+        assert loaded.notify_interval_minutes == 15
+        assert loaded.last_notify_at is not None
