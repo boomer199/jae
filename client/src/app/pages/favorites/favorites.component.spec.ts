@@ -1,6 +1,8 @@
 /** Unit tests for FavoritesComponent — loads favorites via FavoritesStoreService, renders a
- * count + alphabetically-sorted (case-insensitive) list, filters client-side by substring, and
- * Remove calls DELETE /api/favorites/{id} and drops the row on success. */
+ * count + alphabetically-sorted (case-insensitive) list, filters client-side by substring, Remove
+ * calls DELETE /api/favorites/{id} and drops the row on success, and a debounced company search
+ * (FavoritesService.searchFavoriteCompanies) lets the user add a new favorite from the results. */
+import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -100,5 +102,125 @@ describe('FavoritesComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('No favorites yet');
     expect(rowNames(el)).toEqual([]);
+  });
+
+  it('typing a query (debounced, min 2 chars) flushes a company-search GET and renders results with Add buttons', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const searchInput = el.querySelector('input[aria-label="Search companies to favorite"]') as HTMLInputElement;
+    expect(searchInput).toBeTruthy();
+
+    vi.useFakeTimers();
+    try {
+      searchInput.value = 'nv';
+      searchInput.dispatchEvent(new Event('input'));
+
+      // No request yet -- the debounce hasn't elapsed.
+      http.expectNone((r) => r.url.includes('company-search'));
+
+      await vi.advanceTimersByTimeAsync(250);
+
+      const req = http.expectOne(
+        (r) => r.url.endsWith('/api/favorites/company-search') && r.method === 'GET',
+      );
+      expect(req.request.params.get('q')).toBe('nv');
+      req.flush([
+        { company: 'NVIDIA', job_source_id: 7 },
+        { company: 'Nvidia Robotics', job_source_id: null },
+      ]);
+      fixture.detectChanges();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(el.textContent).toContain('NVIDIA');
+    expect(el.textContent).toContain('Nvidia Robotics');
+    const rows = Array.from(el.querySelectorAll('[data-testid="search-result-row"]'));
+    expect(rows.length).toBe(2);
+    for (const row of rows) {
+      expect(findButton(row as HTMLElement, 'Add')).toBeTruthy();
+    }
+  });
+
+  it('does not search below 2 characters', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const searchInput = el.querySelector('input[aria-label="Search companies to favorite"]') as HTMLInputElement;
+
+    vi.useFakeTimers();
+    try {
+      searchInput.value = 'n';
+      searchInput.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(250);
+      http.expectNone((r) => r.url.includes('company-search'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clicking Add on a search result calls POST /api/favorites with company + job_source_id and hides Add once favorited', async () => {
+    const { fixture, http } = setup();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const searchInput = el.querySelector('input[aria-label="Search companies to favorite"]') as HTMLInputElement;
+
+    vi.useFakeTimers();
+    try {
+      searchInput.value = 'nvidia';
+      searchInput.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(250);
+      http
+        .expectOne((r) => r.url.endsWith('/api/favorites/company-search') && r.method === 'GET')
+        .flush([{ company: 'NVIDIA', job_source_id: 7 }]);
+      fixture.detectChanges();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const row = el.querySelector('[data-testid="search-result-row"]') as HTMLElement;
+    findButton(row, 'Add').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/favorites') && r.method === 'POST');
+    expect(req.request.body).toEqual({ company: 'NVIDIA', job_source_id: 7 });
+    req.flush({ id: 42, company: 'NVIDIA', job_source_id: 7 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row.querySelector('button')).toBeNull();
+    expect(row.textContent).toContain('Added');
+  });
+
+  it('a company already in the favorites list shows no Add button in search results', async () => {
+    const { fixture, http } = setup(); // FAVORITES already includes "Acme Corp"
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const searchInput = el.querySelector('input[aria-label="Search companies to favorite"]') as HTMLInputElement;
+
+    vi.useFakeTimers();
+    try {
+      searchInput.value = 'acme';
+      searchInput.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(250);
+      http
+        .expectOne((r) => r.url.endsWith('/api/favorites/company-search') && r.method === 'GET')
+        .flush([{ company: 'Acme Corp', job_source_id: null }]);
+      fixture.detectChanges();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const row = el.querySelector('[data-testid="search-result-row"]') as HTMLElement;
+    expect(row.querySelector('button')).toBeNull();
+    expect(row.textContent).toContain('Added');
   });
 });

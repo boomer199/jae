@@ -1,6 +1,45 @@
 <h1 class="font-serif text-3xl font-semibold">Favorites</h1>
 <p class="mt-1 max-w-prose text-sm text-muted">Companies you've starred from the inbox or a job's detail page.</p>
 
+<div class="mt-6 max-w-xl">
+  <label class="block">
+    <span class="mb-1.5 block text-xs font-semibold text-muted">Add a favorite</span>
+    <input
+      type="text"
+      aria-label="Search companies to favorite"
+      placeholder="Search companies to favorite…"
+      class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+             focus:outline-2 focus:outline-accent"
+      [value]="companySearchQuery()"
+      (input)="onCompanySearchInput($any($event.target).value)"
+    />
+  </label>
+
+  @if (companySearchLoading()) {
+    <p class="mt-2 text-xs text-muted">Searching…</p>
+  } @else if (companySearchQuery().trim().length >= 1 && companySearchQuery().trim().length < 2) {
+    <p class="mt-2 text-xs text-muted">Keep typing… (2+ characters)</p>
+  } @else if (companySearchQuery().trim().length >= 2 && companySearchResults().length === 0) {
+    <p class="mt-2 text-xs text-muted">No companies match “{{ companySearchQuery().trim() }}”.</p>
+  } @else if (companySearchResults().length > 0) {
+    <div class="mt-2 flex flex-col gap-2" data-testid="search-results">
+      @for (result of companySearchResults(); track result.company) {
+        <div
+          data-testid="search-result-row"
+          class="flex items-center justify-between gap-4 rounded-control border border-line bg-surface px-3 py-2"
+        >
+          <span data-testid="search-result-name" class="text-sm font-medium text-ink">{{ result.company }}</span>
+          @if (!store.isFavorited(result.company)) {
+            <button jae-button variant="primary" (click)="addFromSearch(result)">Add</button>
+          } @else {
+            <span class="text-xs text-muted">Added</span>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>
+
 @if (!store.loaded()) {
   <p class="mt-6 text-sm text-muted">Loading favorites…</p>
 } @else if (totalCount() === 0) {

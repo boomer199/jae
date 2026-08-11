@@ -1,11 +1,18 @@
 /**
- * Favorites page — lists all starred companies (FavoritesStoreService), sorted alphabetically
- * with a client-side substring filter and a Remove action per row; empty state when there are none.
+ * Favorites page — a debounced company search (FavoritesService) to add new favorites, plus the
+ * starred-companies list (FavoritesStoreService) sorted alphabetically with a client-side
+ * substring filter and a Remove action per row; empty state when there are none.
  */
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FavoritesStoreService } from '../favorites-store.service';
+import { FavoritesService } from '../../api/services/favorites.service';
+import { CompanySearchResult } from '../../api/models/company-search-result';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+
+/** Mirrors the backend's `q` minLength on `GET /api/favorites/company-search`. */
+const SEARCH_MIN_CHARS = 2;
+const SEARCH_DEBOUNCE_MS = 250;
 
 @Component({
   selector: 'jae-favorites',
@@ -13,8 +20,9 @@ import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component'
   imports: [ButtonComponent, EmptyStateComponent],
   templateUrl: './favorites.component.html',
 })
-export class FavoritesComponent {
+export class FavoritesComponent implements OnDestroy {
   protected readonly store = inject(FavoritesStoreService);
+  private readonly searchApi = inject(FavoritesService);
 
   readonly query = signal('');
 
@@ -32,11 +40,52 @@ export class FavoritesComponent {
     return this.sorted().filter((f) => f.company.toLowerCase().includes(q));
   });
 
+  // Company search (add flow)
+  readonly companySearchQuery = signal('');
+  readonly companySearchResults = signal<CompanySearchResult[]>([]);
+  readonly companySearchLoading = signal(false);
+  private companySearchTimer: ReturnType<typeof setTimeout> | undefined;
+
   constructor() {
     this.store.ensureLoaded();
   }
 
+  ngOnDestroy(): void {
+    clearTimeout(this.companySearchTimer);
+  }
+
   remove(company: string): void {
     void this.store.toggle(company);
+  }
+
+  onCompanySearchInput(value: string): void {
+    this.companySearchQuery.set(value);
+    clearTimeout(this.companySearchTimer);
+    const q = value.trim();
+    if (q.length < SEARCH_MIN_CHARS) {
+      this.companySearchResults.set([]);
+      this.companySearchLoading.set(false);
+      return;
+    }
+    this.companySearchTimer = setTimeout(() => this.runCompanySearch(q), SEARCH_DEBOUNCE_MS);
+  }
+
+  private runCompanySearch(q: string): void {
+    this.companySearchLoading.set(true);
+    this.searchApi.searchFavoriteCompanies({ q }).subscribe({
+      next: (results) => {
+        this.companySearchResults.set(results);
+        this.companySearchLoading.set(false);
+      },
+      error: () => {
+        this.companySearchResults.set([]);
+        this.companySearchLoading.set(false);
+      },
+    });
+  }
+
+  addFromSearch(result: CompanySearchResult): void {
+    if (!result.company) return;
+    void this.store.toggle(result.company, result.job_source_id ?? undefined);
   }
 }
