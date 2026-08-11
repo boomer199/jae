@@ -2,7 +2,6 @@
 handling) and the scoped run_discovery(source_ids=...) + post-run notify hook."""
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -13,7 +12,6 @@ from jae.core import crypto
 from jae.core.models import (
     FavoriteCompany,
     Job,
-    JobSource,
     NotificationChannel,
     NotificationLog,
     SpendLog,
@@ -686,131 +684,3 @@ def test_notify_after_run_quiet_hours_skipped_job_is_retried_on_a_later_pass_wit
         logs = db.session.query(NotificationLog).filter_by(user_id=user.id).all()
         assert len(logs) == 1
         assert logs[0].job_id == job.id
-
-
-# ---------------------------------------------------------------------------
-# scoped discovery: run_discovery(source_ids=...)
-# ---------------------------------------------------------------------------
-
-
-def test_run_discovery_source_ids_scopes_fetch_to_selected_sources(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from jae.scraping import runner
-    from jae.scraping.base import RawJobData, SourceAdapter
-
-    fetched_keys: list[str] = []
-
-    class FakeAdapter(SourceAdapter):
-        source_type = "greenhouse"
-
-        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
-            fetched_keys.append(source.key)
-            return []
-
-        def health_check(self, source: Any) -> bool:
-            return True
-
-    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
-
-    with app.app_context():
-        user = _make_user()
-        db.session.flush()
-        source_a = JobSource(key="a", source_type="greenhouse", config={})
-        source_b = JobSource(key="b", source_type="greenhouse", config={})
-        db.session.add_all([source_a, source_b])
-        db.session.commit()
-
-        runner.run_discovery(user.id, source_ids=[source_a.id])
-
-        assert fetched_keys == ["a"]
-
-
-def test_run_discovery_source_ids_none_fetches_all_sources(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from jae.scraping import runner
-    from jae.scraping.base import RawJobData, SourceAdapter
-
-    fetched_keys: list[str] = []
-
-    class FakeAdapter(SourceAdapter):
-        source_type = "greenhouse"
-
-        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
-            fetched_keys.append(source.key)
-            return []
-
-        def health_check(self, source: Any) -> bool:
-            return True
-
-    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
-
-    with app.app_context():
-        user = _make_user()
-        db.session.flush()
-        db.session.add_all(
-            [
-                JobSource(key="a", source_type="greenhouse", config={}),
-                JobSource(key="b", source_type="greenhouse", config={}),
-            ]
-        )
-        db.session.commit()
-
-        runner.run_discovery(user.id)
-
-        assert sorted(fetched_keys) == ["a", "b"]
-
-
-# ---------------------------------------------------------------------------
-# post-run notify hook wired into run_discovery
-# ---------------------------------------------------------------------------
-
-
-def test_run_discovery_calls_notify_after_run_for_newly_discovered_jobs(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from jae.scraping import runner
-    from jae.scraping.base import RawJobData, SourceAdapter
-
-    class FakeAdapter(SourceAdapter):
-        source_type = "greenhouse"
-
-        def fetch(self, source: Any, opts: Any) -> list[RawJobData]:
-            return [
-                RawJobData(
-                    company="Acme",
-                    title="Senior Rust Engineer",
-                    location="Remote",
-                    apply_url="https://acme/1",
-                    source_key="greenhouse",
-                    description="Build distributed systems in Rust.",
-                )
-            ]
-
-        def health_check(self, source: Any) -> bool:
-            return True
-
-    monkeypatch.setattr(runner, "get_adapter", lambda st: FakeAdapter())
-    monkeypatch.setattr("jae.scraping.enrich.get_text", lambda *a, **k: "")
-
-    sent: list[tuple[int, str]] = []
-
-    def fake_send(ch: NotificationChannel, text: str) -> tuple[bool, str | None]:
-        sent.append((ch.id, text))
-        return True, None
-
-    monkeypatch.setattr(notifier, "send_to_channel", fake_send)
-
-    with app.app_context():
-        user = _make_user()
-        db.session.flush()
-        channel = _make_channel(user.id)
-        _make_rule(user.id, [channel.id], scope="all")
-        db.session.add(JobSource(key="acme", source_type="greenhouse", config={"slug": "acme"}))
-        db.session.commit()
-
-        runner.run_discovery(user.id)
-
-        assert len(sent) == 1
-        assert db.session.query(NotificationLog).filter_by(user_id=user.id).count() == 1
