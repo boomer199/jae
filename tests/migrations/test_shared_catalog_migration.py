@@ -54,7 +54,7 @@ _LEGACY_DDL = [
     """,
     "CREATE TABLE application (id INTEGER PRIMARY KEY, user_id INTEGER, job_id INTEGER)",
     "CREATE TABLE notification_log (id INTEGER PRIMARY KEY, job_id INTEGER)",
-    'CREATE TABLE job_source ('
+    "CREATE TABLE job_source ("
     'id INTEGER PRIMARY KEY, user_id INTEGER, "key" VARCHAR(128), source_type VARCHAR(32))',
 ]
 
@@ -81,8 +81,17 @@ def _seed(conn: Connection) -> None:
                 "location_is_us) VALUES (:id, :uid, :h, 'Co', 'T', :review, :role, :det, :ai, "
                 ":ts, :ts, :loc)"
             ),
-            {"id": jid, "uid": uid, "h": h, "review": review, "role": role, "det": det,
-             "ai": ai, "ts": ts, "loc": loc},
+            {
+                "id": jid,
+                "uid": uid,
+                "h": h,
+                "review": review,
+                "role": role,
+                "det": det,
+                "ai": ai,
+                "ts": ts,
+                "loc": loc,
+            },
         )
     # An application + notification_log each referencing a NON-canonical job id (2 -> canonical 1),
     # plus ones already on canonical rows (should stay put).
@@ -92,11 +101,13 @@ def _seed(conn: Connection) -> None:
     conn.execute(text("INSERT INTO notification_log (id, job_id) VALUES (2, 4)"))
     # job_source: user-owned promoted/deduped/dropped against a pre-existing global row.
     conn.execute(
-        text('INSERT INTO job_source (id, user_id, "key", source_type) VALUES '
-             "(1, 1, 'acme', 'greenhouse'),"      # promote (no global rival)
-             "(2, 2, 'acme', 'greenhouse'),"      # dup of id 1 -> deleted
-             "(3, NULL, 'globex', 'lever'),"      # already global -> unchanged
-             "(4, 1, 'globex', 'lever')")         # collides with global id 3 -> deleted
+        text(
+            'INSERT INTO job_source (id, user_id, "key", source_type) VALUES '
+            "(1, 1, 'acme', 'greenhouse'),"  # promote (no global rival)
+            "(2, 2, 'acme', 'greenhouse'),"  # dup of id 1 -> deleted
+            "(3, NULL, 'globex', 'lever'),"  # already global -> unchanged
+            "(4, 1, 'globex', 'lever')"
+        )  # collides with global id 3 -> deleted
     )
 
 
@@ -125,8 +136,8 @@ def test_backfill_collapses_repoints_and_is_idempotent() -> None:
             )
         ).all()
         assert [tuple(r) for r in rows] == [
-            (1, 1, "tracked", 80, 90),   # legacy job 1 (user 1, shared -> canonical 1)
-            (1, 3, "new", None, None),   # legacy job 3 (user 1, u1only)
+            (1, 1, "tracked", 80, 90),  # legacy job 1 (user 1, shared -> canonical 1)
+            (1, 3, "new", None, None),  # legacy job 3 (user 1, u1only)
             (2, 1, "rejected", 40, None),  # legacy job 2 (user 2, shared -> canonical 1)
             (2, 4, "tracked", 55, None),  # legacy job 4 (user 2, u2only)
         ]
@@ -142,15 +153,16 @@ def test_backfill_collapses_repoints_and_is_idempotent() -> None:
 
         # 5. No orphans: every referenced job_id exists in the collapsed catalog.
         for tbl in ("application", "notification_log", "job_user_state"):
-            assert _scalar(
-                conn,
-                f"SELECT COUNT(*) FROM {tbl} WHERE job_id NOT IN (SELECT id FROM job)",
-            ) == 0
+            assert (
+                _scalar(
+                    conn,
+                    f"SELECT COUNT(*) FROM {tbl} WHERE job_id NOT IN (SELECT id FROM job)",
+                )
+                == 0
+            )
 
         # 6. job_source promoted to global, deduped on (key, source_type).
-        srcs = conn.execute(
-            text('SELECT id, user_id, "key" FROM job_source ORDER BY id')
-        ).all()
+        srcs = conn.execute(text('SELECT id, user_id, "key" FROM job_source ORDER BY id')).all()
         assert [tuple(s) for s in srcs] == [(1, None, "acme"), (3, None, "globex")]
 
         # 7. Idempotent: a second run changes nothing (no duplicate overlay rows / re-repoints).

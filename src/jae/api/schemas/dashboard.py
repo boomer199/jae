@@ -52,9 +52,6 @@ class DashboardBudgetSchema(Schema):
     hard_stop = fields.Boolean()
     alert_threshold_pct = fields.Integer()
     over_threshold = fields.Boolean()
-    scheduling_enabled = fields.Boolean()
-    last_run_at = UTCDateTime(allow_none=True)
-    last_status = fields.String(allow_none=True)
 
 
 class DashboardSchema(Schema):

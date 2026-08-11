@@ -31,7 +31,6 @@ def _make_job_and_application(
     dedup_hash: str = "hash1",
 ) -> Application:
     job = Job(
-        user_id=user.id,
         dedup_hash=dedup_hash,
         company=company,
         title="Engineer",

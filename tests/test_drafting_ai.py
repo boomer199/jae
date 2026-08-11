@@ -38,7 +38,6 @@ def _seed_application(user_id: int, dedup_hash: str) -> tuple[Application, Job]:
     db.session.add(stage)
     db.session.flush()
     job = Job(
-        user_id=user_id,
         dedup_hash=dedup_hash,
         company="Acme Corp",
         title="Backend Engineer",

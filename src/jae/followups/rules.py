@@ -5,7 +5,7 @@ get-or-create) and apply_rules_on_stage_entry, called by the stage-move endpoint
 from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
-from jae.core.models import Application, FollowUp, FollowUpRule, Job
+from jae.core.models import Application, FollowUp, FollowUpRule, JobUserState
 from jae.extensions import db
 from jae.pipeline.stages import get_or_create_default_stages
 
@@ -63,11 +63,16 @@ def get_or_create_default_rules(user_id: int) -> list[FollowUpRule]:
 
 def apply_rules_on_stage_entry(application: Application, new_stage_id: int) -> int:
     """Create a FollowUp for each of the user's active rules whose trigger_stage_id ==
-    new_stage_id and whose role_type_id is NULL or matches the application's job's
-    role_type_id. Idempotent: skips a rule if a non-dismissed FollowUp already exists for
-    (application_id, rule_id). Returns the number of FollowUps created."""
-    job = db.session.get(Job, application.job_id)
-    job_role_type_id = job.role_type_id if job is not None else None
+    new_stage_id and whose role_type_id is NULL or matches this application's role_type. The
+    role_type is per-user now, so it's read from the (user, job) job_user_state overlay row
+    (a missing row -> no role_type). Idempotent: skips a rule if a non-dismissed FollowUp already
+    exists for (application_id, rule_id). Returns the number of FollowUps created."""
+    state = (
+        db.session.query(JobUserState)
+        .filter_by(user_id=application.user_id, job_id=application.job_id)
+        .one_or_none()
+    )
+    job_role_type_id = state.role_type_id if state is not None else None
 
     rules = (
         db.session.query(FollowUpRule)

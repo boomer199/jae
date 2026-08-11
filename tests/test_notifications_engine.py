@@ -1,5 +1,5 @@
 """Tests for notifications.engine.notify_after_run (dedup digest, quiet hours, failure
-handling) and the scoped run_discovery(source_ids=...) + post-run notify hook."""
+handling) over the shared catalog JOIN per-user overlay."""
 
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock

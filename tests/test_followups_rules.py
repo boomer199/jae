@@ -21,18 +21,20 @@ def _make_user(email: str = "a@example.com") -> User:
 def _make_application(
     user: User, dedup_hash: str = "h1", role_type_id: int | None = None
 ) -> Application:
+    from jae.jobs.overlay import get_or_create_job_user_state
     from jae.pipeline.stages import first_open_stage
 
     job = Job(
-        user_id=user.id,
         dedup_hash=dedup_hash,
         company="Acme",
         title="Engineer",
         source_key="gh",
-        role_type_id=role_type_id,
     )
     db.session.add(job)
     db.session.flush()
+    if role_type_id is not None:
+        state = get_or_create_job_user_state(user.id, job.id)
+        state.role_type_id = role_type_id
     stage = first_open_stage(user.id)
     application = Application(user_id=user.id, job_id=job.id, stage_id=stage.id)
     db.session.add(application)
@@ -236,9 +238,7 @@ def test_stage_move_endpoint_creates_follow_up_via_hook(client: FlaskClient, app
 
         user = db.session.query(User).filter_by(email="a@example.com").one()
         get_or_create_default_rules(user.id)
-        job = Job(
-            user_id=user.id, dedup_hash="h1", company="Acme", title="Engineer", source_key="gh"
-        )
+        job = Job(dedup_hash="h1", company="Acme", title="Engineer", source_key="gh")
         db.session.add(job)
         db.session.commit()
         job_id = job.id
@@ -265,12 +265,9 @@ def test_stage_move_never_fails_when_rule_engine_raises(client: FlaskClient, app
     """A rule-engine error must be swallowed (logged) and the stage move must still succeed."""
     h = _auth(client)
     with app.app_context():
-        from jae.core.models import Job, User
+        from jae.core.models import Job
 
-        user = db.session.query(User).filter_by(email="a@example.com").one()
-        job = Job(
-            user_id=user.id, dedup_hash="h1", company="Acme", title="Engineer", source_key="gh"
-        )
+        job = Job(dedup_hash="h1", company="Acme", title="Engineer", source_key="gh")
         db.session.add(job)
         db.session.commit()
         job_id = job.id

@@ -10,8 +10,9 @@ from flask import Flask
 
 from jae import budget
 from jae.core import crypto
-from jae.core.models import BudgetSettings, Job, SpendLog, UserSettings
+from jae.core.models import BudgetSettings, Job, JobUserState, SpendLog, UserSettings
 from jae.extensions import db
+from jae.jobs.overlay import get_or_create_job_user_state
 from jae.scoring import ai, background
 from jae.scoring.profile import get_or_create_default_profile
 
@@ -122,15 +123,16 @@ def _add_settings(user_id: int, *, with_key: bool) -> None:
 
 def _add_job(user_id: int, dedup_hash: str, score: int) -> Job:
     job = Job(
-        user_id=user_id,
         dedup_hash=dedup_hash,
         company="Acme",
         title="Backend Engineer",
         description=f"Great role {dedup_hash}",
         source_key="greenhouse",
-        deterministic_score=score,
     )
     db.session.add(job)
+    db.session.flush()
+    state = get_or_create_job_user_state(user_id, job.id)
+    state.deterministic_score = score
     return job
 
 
@@ -159,7 +161,10 @@ def test_run_ai_scoring_with_max_jobs_caps_the_run_and_matches_spendlog(
         assert scored == 2
 
         scored_jobs = (
-            db.session.query(Job).filter_by(user_id=user.id).filter(Job.ai_score.isnot(None)).all()
+            db.session.query(JobUserState)
+            .filter_by(user_id=user.id)
+            .filter(JobUserState.ai_score.isnot(None))
+            .all()
         )
         assert len(scored_jobs) == 2
 

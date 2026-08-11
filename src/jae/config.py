@@ -34,14 +34,14 @@ def load_config() -> dict[str, object]:
         # validate.Length caps, which return a 422 well below this) and Phase 7's résumé/cover
         # letter DOCX uploads, which need headroom above the email cap.
         "MAX_CONTENT_LENGTH": int(os.environ.get("MAX_CONTENT_LENGTH", str(10 * 1024 * 1024))),
-        # Phase 5d scheduler tick intervals -- the IMAP email-poll tick and the base
-        # granularity of the favorites-watch tick (the actual per-user cadence is
-        # NotificationSettings.favorites_watch_minutes, checked against this tick).
+        # Scheduler tick intervals -- the hourly global-discovery crawl and the IMAP email-poll
+        # tick. The notify tick's base granularity is a fixed 15 min (the actual per-user cadence
+        # is NotificationSettings.notify_interval_minutes, checked against it in _notify_tick).
+        "GLOBAL_DISCOVERY_MINUTES": int(os.environ.get("GLOBAL_DISCOVERY_MINUTES", "60")),
         "EMAIL_POLL_MINUTES": int(os.environ.get("EMAIL_POLL_MINUTES", "5")),
-        "FAVORITES_TICK_MINUTES": int(os.environ.get("FAVORITES_TICK_MINUTES", "5")),
         # Socket timeout (connect + each read/write) for the IMAP4_SSL client -- without it, a
         # black-holed host or wrong port blocks forever, and since _email_poll_tick holds the
         # shared scheduler _tick_lock across mailbox._connect, a single hung mailbox host would
-        # wedge every scheduler tick (Tier A/B batches, favorites watch) indefinitely.
+        # wedge every scheduler tick indefinitely.
         "IMAP_TIMEOUT_SECONDS": int(os.environ.get("IMAP_TIMEOUT_SECONDS", "20")),
     }

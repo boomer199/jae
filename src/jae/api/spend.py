@@ -22,7 +22,6 @@ def spend_status_payload(user_id: int) -> dict[str, Any]:
     """The budget/spend-status summary for user_id -- shared by GET /api/spend/status and
     GET /api/dashboard so the two figures can never drift."""
     budget_row = budget.get_or_create_budget(user_id)
-    schedule_row = budget.get_or_create_schedule(user_id)
     month_to_date = budget.month_to_date_spend(user_id)
     over_threshold = bool(
         budget_row.monthly_budget_usd > 0
@@ -35,9 +34,6 @@ def spend_status_payload(user_id: int) -> dict[str, Any]:
         "hard_stop": budget_row.hard_stop,
         "alert_threshold_pct": budget_row.alert_threshold_pct,
         "over_threshold": over_threshold,
-        "scheduling_enabled": schedule_row.enabled,
-        "last_run_at": schedule_row.last_run_at,
-        "last_status": schedule_row.last_status,
     }
 
 

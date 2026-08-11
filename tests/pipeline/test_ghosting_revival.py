@@ -18,7 +18,7 @@ def _fixture(email: str = "r@example.com", *, enabled: bool = True) -> tuple[int
     by_key = {s.key: s for s in stages}
     settings = get_or_create_pipeline_automation_settings(user.id)
     settings.ghosting_enabled = enabled
-    job = Job(user_id=user.id, dedup_hash=email, company="Acme", title="Eng", source_key="s")
+    job = Job(dedup_hash=email, company="Acme", title="Eng", source_key="s")
     db.session.add(job)
     db.session.commit()
     app_row = Application(

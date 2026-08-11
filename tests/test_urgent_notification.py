@@ -36,7 +36,7 @@ def _fixture(
             is_active=True,
         )
     )
-    job = Job(user_id=user.id, dedup_hash=email_addr, company="Acme", title="Eng", source_key="s")
+    job = Job(dedup_hash=email_addr, company="Acme", title="Eng", source_key="s")
     db.session.add(job)
     db.session.commit()
     app_row = Application(user_id=user.id, job_id=job.id, stage_id=by_key["applied"].id)

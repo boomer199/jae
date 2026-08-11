@@ -110,7 +110,6 @@ def _seed_source(app: Flask) -> dict[str, str]:
         db.session.add(
             Job(
                 id=101,
-                user_id=user.id,
                 dedup_hash="h-1",
                 company="Acme",
                 title="Sr Engineer",
@@ -120,7 +119,6 @@ def _seed_source(app: Flask) -> dict[str, str]:
         db.session.add(
             Job(
                 id=102,
-                user_id=user.id,
                 dedup_hash="h-2",
                 company="Globex",
                 title="Staff Eng",

@@ -87,15 +87,14 @@ def test_run_returns_409_when_a_run_is_already_in_progress_for_the_user(
         scoring_background._RUNNING_USERS.discard(user_id)
 
 
-def test_global_source_stats_are_per_user(client: FlaskClient, app: Any) -> None:
+def test_global_source_stats_are_shared(client: FlaskClient, app: Any) -> None:
+    """Discovery is global now (ImportRun carries no user_id), so a catalog source's latest yield
+    stats are the same for every user -- not per-user."""
     ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")
     with app.app_context():
-        from jae.core.models import ImportRun, ImportRunSource, JobSource, User
+        from jae.core.models import ImportRun, ImportRunSource, JobSource
         from jae.extensions import db
-
-        ua = db.session.query(User).filter_by(email="a@example.com").one()
-        ub = db.session.query(User).filter_by(email="b@example.com").one()
 
         source = JobSource(
             user_id=None, key="global-src", source_type="greenhouse", config={"slug": "g"}
@@ -103,12 +102,12 @@ def test_global_source_stats_are_per_user(client: FlaskClient, app: Any) -> None
         db.session.add(source)
         db.session.commit()
 
-        run_a = ImportRun(user_id=ua.id, status="done")
-        db.session.add(run_a)
+        run = ImportRun(status="done")
+        db.session.add(run)
         db.session.commit()
         db.session.add(
             ImportRunSource(
-                import_run_id=run_a.id,
+                import_run_id=run.id,
                 job_source_id=source.id,
                 fetched=99,
                 added=10,
@@ -118,38 +117,12 @@ def test_global_source_stats_are_per_user(client: FlaskClient, app: Any) -> None
         )
         db.session.commit()
         source_id = source.id
-        ub_id = ub.id
 
-    body_b = client.get("/api/sources", headers=hb).get_json()
-    global_b = next(s for s in body_b if s["id"] == source_id)
-    assert global_b["latest"] is None
-
-    with app.app_context():
-        from jae.core.models import ImportRun, ImportRunSource
-        from jae.extensions import db
-
-        run_b = ImportRun(user_id=ub_id, status="done")
-        db.session.add(run_b)
-        db.session.commit()
-        db.session.add(
-            ImportRunSource(
-                import_run_id=run_b.id,
-                job_source_id=source_id,
-                fetched=7,
-                added=2,
-                duplicates=0,
-                errors=0,
-            )
-        )
-        db.session.commit()
-
-    body_b2 = client.get("/api/sources", headers=hb).get_json()
-    global_b2 = next(s for s in body_b2 if s["id"] == source_id)
-    assert global_b2["latest"]["fetched"] == 7
-
-    body_a = client.get("/api/sources", headers=ha).get_json()
-    global_a = next(s for s in body_a if s["id"] == source_id)
-    assert global_a["latest"]["fetched"] == 99
+    # Both users see the same global stat for the shared catalog source.
+    for headers in (ha, hb):
+        body = client.get("/api/sources", headers=headers).get_json()
+        global_row = next(s for s in body if s["id"] == source_id)
+        assert global_row["latest"]["fetched"] == 99
 
 
 def test_jobs_list_visible_to_any_user_but_review_status_is_per_user_overlay(

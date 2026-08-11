@@ -25,7 +25,7 @@ def _execute(app: Flask, user_id: int, token: str) -> None:
     state = _RUNS[token]
     with app.app_context():
         try:
-            run_id = runner.run_discovery(user_id, progress=state)
+            run_id = runner.run_global_discovery(progress=state)
             state["run_id"] = run_id
             state["status"] = "done"
         except Exception as exc:
@@ -37,11 +37,10 @@ def _execute(app: Flask, user_id: int, token: str) -> None:
 
 
 def start_run(app: Flask, user_id: int) -> str:
-    """Spawn a daemon thread running the discovery pipeline; return a progress token. Atomically
-    acquires the shared per-user run guard BEFORE spawning the thread (mirroring
-    run_favorites_watch/run_scheduled_batch), raising AlreadyRunningError instead of starting
-    when it's already held -- this closes the race between a caller's own guard check and the
-    thread actually starting."""
+    """Spawn a daemon thread running the (now global) discovery pipeline; return a progress
+    token. Atomically acquires the shared per-user run guard BEFORE spawning the thread, raising
+    AlreadyRunningError instead of starting when it's already held -- this closes the race
+    between a caller's own guard check and the thread actually starting."""
     with scoring_background._RUNNING_USERS_LOCK:
         if user_id in scoring_background._RUNNING_USERS:
             raise AlreadyRunningError(user_id)

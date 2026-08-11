@@ -503,14 +503,12 @@ def test_watch_rule_preview_counts_matching_active_jobs(client: FlaskClient, app
         },
     ).get_json()
 
-    from jae.core.models import Job, User
+    from jae.core.models import Job
     from jae.extensions import db
 
     with app.app_context():
-        user = db.session.query(User).filter_by(email="a@example.com").one()
         db.session.add(
             Job(
-                user_id=user.id,
                 dedup_hash="h1",
                 company="Acme",
                 title="Senior Rust Engineer",
@@ -520,7 +518,6 @@ def test_watch_rule_preview_counts_matching_active_jobs(client: FlaskClient, app
         )
         db.session.add(
             Job(
-                user_id=user.id,
                 dedup_hash="h2",
                 company="Other",
                 title="Python Engineer",

@@ -22,7 +22,6 @@ def _make_user_application(email: str = "a@example.com") -> tuple[User, Applicat
     db.session.add(user)
     db.session.flush()
     job = Job(
-        user_id=user.id,
         dedup_hash="hash1",
         company="Acme",
         title="Engineer",

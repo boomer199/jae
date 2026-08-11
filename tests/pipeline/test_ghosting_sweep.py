@@ -10,7 +10,7 @@ from jae.pipeline.stages import get_or_create_default_stages
 
 
 def _app_in(user_id: int, stage_id: int, *, days_ago: int, job_key: str) -> Application:
-    job = Job(user_id=user_id, dedup_hash=job_key, company="Acme", title="Eng", source_key="s")
+    job = Job(dedup_hash=job_key, company="Acme", title="Eng", source_key="s")
     db.session.add(job)
     db.session.commit()
     row = Application(

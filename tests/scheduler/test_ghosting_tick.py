@@ -17,7 +17,7 @@ def test_tick_ghosts_enabled_user(app):
         by_key = {s.key: s for s in get_or_create_default_stages(user.id)}
         settings = get_or_create_pipeline_automation_settings(user.id)
         settings.ghosting_enabled = True
-        job = Job(user_id=user.id, dedup_hash="j", company="Acme", title="Eng", source_key="s")
+        job = Job(dedup_hash="j", company="Acme", title="Eng", source_key="s")
         db.session.add(job)
         db.session.commit()
         row = Application(

@@ -23,7 +23,6 @@ def _make_user(email: str = "loc-a@example.com") -> User:
 
 def _make_job(user_id: int, *, location: str = "Hybrid", company: str = "Acme") -> Job:
     job = Job(
-        user_id=user_id,
         dedup_hash=f"h-{location}-{company}",
         company=company,
         title="Platform Engineer",
@@ -45,7 +44,6 @@ def _add_settings(user_id: int, *, with_key: bool) -> None:
 
 def test_build_user_content_contains_location_company_and_title() -> None:
     job = Job(
-        user_id=1,
         dedup_hash="h1",
         company="Acme",
         title="Platform Engineer",

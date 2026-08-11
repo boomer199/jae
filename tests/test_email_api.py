@@ -67,7 +67,6 @@ def _make_application(
 ) -> int:
     with app.app_context():
         job = Job(
-            user_id=user_id,
             dedup_hash=dedup_hash,
             company=company,
             title="Engineer",

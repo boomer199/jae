@@ -12,7 +12,6 @@ from jae.scoring.registry import ScoreContext
 
 def _job() -> Job:
     return Job(
-        user_id=1,
         dedup_hash="h",
         company="Acme Corp",
         title="Backend Engineer",

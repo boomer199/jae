@@ -25,9 +25,7 @@ def _make_user(email: str = "classify-a@example.com") -> User:
 def _make_application(
     user: User, *, company: str = "Stripe", title: str = "Platform Engineer"
 ) -> Application:
-    job = Job(
-        user_id=user.id, dedup_hash="h1", company=company, title=title, source_key="greenhouse"
-    )
+    job = Job(dedup_hash="h1", company=company, title=title, source_key="greenhouse")
     stage = Stage(user_id=user.id, key="applied", display_name="Applied", order=0, group_="open")
     db.session.add_all([job, stage])
     db.session.flush()

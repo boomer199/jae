@@ -16,7 +16,6 @@ def _make_user(email: str = "email-a@example.com") -> User:
 
 def _make_application(user: User) -> Application:
     job = Job(
-        user_id=user.id,
         dedup_hash="hash1",
         company="Acme",
         title="Engineer",

@@ -1,6 +1,6 @@
 """In-process APScheduler wiring: `start_scheduler` starts the BackgroundScheduler with four
-ticks (scheduled batch, IMAP email-poll, favorites-watch, ghosting-staleness-sweep);
-`init_scheduler` (dev) and `flask run-scheduler` (prod) are its callers."""
+ticks (global-discovery crawl, per-user match/notify, IMAP email-poll, ghosting-staleness
+sweep); `init_scheduler` (dev) and `flask run-scheduler` (prod) are its callers."""
 
 import os
 import sys
@@ -22,22 +22,20 @@ from jae.extensions import db
 from jae.notifications.settings import get_or_create_notification_settings
 from jae.scheduler.jobs import (
     run_email_poll,
-    run_favorites_watch,
     run_ghosting_sweep,
-    run_scheduled_batch,
+    run_global_discovery_job,
+    run_user_notify,
 )
 
-_TICK_MINUTES = 5
-_TICK_JOB_ID = "jae-scheduler-tick"
+_GLOBAL_DISCOVERY_JOB_ID = "jae-global-discovery-tick"
+
+# The notify tick fires at a fixed 15-min base granularity; the actual per-user cadence is the
+# live NotificationSettings.notify_interval_minutes (a discrete {15..120} value), checked in
+# _notify_tick against last_notify_at.
+_NOTIFY_TICK_MINUTES = 15
+_NOTIFY_JOB_ID = "jae-notify-tick"
 
 _EMAIL_POLL_JOB_ID = "jae-email-poll-tick"
-
-# Tier A: a much tighter intraday cadence than the Tier-B 5-minute due-time tick above, since
-# it only ever does a free (no-AI) sources-scoped discovery pass for users actively watching
-# favorites -- see scheduler.jobs.run_favorites_watch. The tick itself fires at a fixed base
-# granularity (config FAVORITES_TICK_MINUTES); the actual per-user cadence is the live
-# NotificationSettings.favorites_watch_minutes setting, checked in _favorites_tick.
-_FAVORITES_TICK_JOB_ID = "jae-favorites-watch-tick"
 
 _GHOSTING_TICK_JOB_ID = "jae-ghosting-tick"
 
@@ -45,44 +43,38 @@ _GHOSTING_TICK_JOB_ID = "jae-ghosting-tick"
 # create_app() call in the same process, or the Werkzeug reloader's parent process).
 _scheduler: BackgroundScheduler | None = None
 
-# _tick, _email_poll_tick, _favorites_tick, and _ghosting_tick are four independent APScheduler
-# jobs -- each one's own max_instances=1 only stops it from overlapping ITSELF, not the other
-# jobs. All four share one SQLite writer, so all four acquire this lock (blocking) before doing
-# any work: a tick that finds the lock held simply waits its turn rather than skipping the run,
-# so every tick still executes every cycle -- they just serialize instead of running
-# concurrently. max_instances=1 + coalesce=True on each job (see init_scheduler) means a tick
-# can't queue up multiple pending instances of itself while it waits, so the wait can't pile up
-# either.
+# _global_discovery_tick, _notify_tick, _email_poll_tick, and _ghosting_tick are four independent
+# APScheduler jobs -- each one's own max_instances=1 only stops it from overlapping ITSELF, not
+# the other jobs. All four share one SQLite writer, so all four acquire this lock (blocking)
+# before doing any work: a tick that finds the lock held simply waits its turn rather than
+# skipping the run, so every tick still executes every cycle -- they just serialize instead of
+# running concurrently. max_instances=1 + coalesce=True on each job (see start_scheduler) means a
+# tick can't queue up multiple pending instances of itself while it waits, so the wait can't pile
+# up either.
 _tick_lock = threading.Lock()
 
 
 def _aware(moment: datetime) -> datetime:
-    """Tolerates a naive datetime read back from SQLite (mirrors due._aware/budget._aware)."""
+    """Tolerates a naive datetime read back from SQLite (mirrors budget._aware)."""
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
-def _tick(app: Flask) -> None:
+def _global_discovery_tick(app: Flask) -> None:
     with _tick_lock:
-        log = structlog.get_logger("jae.scheduler")
-        # T6 deleted ScheduleSettings (see jae.scheduler.due, jae.budget.get_or_create_schedule);
-        # Tier-B's due-check + this tick are rewritten in T5 (global-discovery + notify-cadence
-        # ticks) -- inert until then.
-        due_user_ids: list[int] = []
-        # Sequentially, each in its own app context (run_scheduled_batch pushes one) -- one
-        # SQLite writer at a time, never two scheduled batches racing each other.
-        for user_id in due_user_ids:
-            log.info("scheduled_tick_running_user", user_id=user_id)
-            run_scheduled_batch(app, user_id)
+        structlog.get_logger("jae.scheduler").info("global_discovery_tick_running")
+        # Own app context is pushed inside run_global_discovery_job -- one global crawl over the
+        # whole shared catalog, no user in scope.
+        run_global_discovery_job(app)
 
 
-def _users_with_active_favorites_watch() -> list[int]:
-    """Users worth an intraday favorites-watch tick: at least one active favorites-scope
-    WatchRule AND at least one active NotificationChannel (mirrors
-    jobs._favorite_source_ids_for_watch's own gate, just at the per-user level here)."""
+def _users_eligible_for_notify() -> list[int]:
+    """Users worth a match/notify pass: at least one active WatchRule AND at least one active
+    NotificationChannel -- without both, nothing could ever be sent, so there's no reason to
+    score/match for them on the notify tick."""
     rule_user_ids = {
         user_id
         for (user_id,) in db.session.query(WatchRule.user_id)
-        .filter_by(is_active=True, scope="favorites")
+        .filter_by(is_active=True)
         .distinct()
         .all()
     }
@@ -98,26 +90,26 @@ def _users_with_active_favorites_watch() -> list[int]:
     return sorted(rule_user_ids & channel_user_ids)
 
 
-def _favorites_tick(app: Flask) -> None:
+def _notify_tick(app: Flask) -> None:
     with _tick_lock:
         log = structlog.get_logger("jae.scheduler")
         with app.app_context():
             now = datetime.now(UTC)
             due_user_ids = []
-            for user_id in _users_with_active_favorites_watch():
+            for user_id in _users_eligible_for_notify():
                 ns = get_or_create_notification_settings(user_id)
-                if ns.favorites_watch_last_at is None or now - _aware(
-                    ns.favorites_watch_last_at
-                ) >= timedelta(minutes=ns.favorites_watch_minutes):
+                if ns.last_notify_at is None or now - _aware(ns.last_notify_at) >= timedelta(
+                    minutes=ns.notify_interval_minutes
+                ):
                     due_user_ids.append(user_id)
-        # Sequentially, same reasoning as _tick: one SQLite writer at a time, never two runs
-        # racing each other (run_favorites_watch also pushes its own app context per user).
+        # Sequentially, each in its own app context (run_user_notify pushes one) -- one SQLite
+        # writer at a time, never two notify passes racing each other.
         for user_id in due_user_ids:
-            log.info("favorites_watch_tick_running_user", user_id=user_id)
-            run_favorites_watch(app, user_id)
+            log.info("notify_tick_running_user", user_id=user_id)
+            run_user_notify(app, user_id)
             with app.app_context():
                 ns = get_or_create_notification_settings(user_id)
-                ns.favorites_watch_last_at = datetime.now(UTC)
+                ns.last_notify_at = datetime.now(UTC)
                 db.session.commit()
 
 
@@ -130,8 +122,8 @@ def _email_poll_tick(app: Flask) -> None:
                 for row in db.session.query(EmailIntakeSettings).filter_by(enabled=True).all()
                 if row.imap_username and row.imap_password_encrypted
             ]
-        # Sequentially, same reasoning as _tick: one SQLite writer at a time (run_email_poll
-        # also pushes its own app context per user).
+        # Sequentially, same reasoning as the other ticks: one SQLite writer at a time
+        # (run_email_poll also pushes its own app context per user).
         for user_id in user_ids:
             log.info("email_poll_tick_running_user", user_id=user_id)
             run_email_poll(app, user_id)
@@ -166,7 +158,7 @@ def _flask_cli_is_serving() -> bool:
 
 
 def start_scheduler(app: Flask) -> None:
-    """Build the BackgroundScheduler, register the three ticks, and start it -- no web/CLI/debug
+    """Build the BackgroundScheduler, register the four ticks, and start it -- no web/CLI/debug
     guards; callers (`init_scheduler` for dev, the `flask run-scheduler` CLI command for the
     single dedicated prod process) decide when that's appropriate. Only guards against a double
     start (e.g. a repeated `create_app()` call, or `init_scheduler` racing `run-scheduler`)."""
@@ -176,10 +168,18 @@ def start_scheduler(app: Flask) -> None:
 
     scheduler = BackgroundScheduler()
     scheduler.add_job(
-        _tick,
-        trigger=IntervalTrigger(minutes=_TICK_MINUTES),
+        _global_discovery_tick,
+        trigger=IntervalTrigger(minutes=app.config.get("GLOBAL_DISCOVERY_MINUTES", 60)),
         args=[app],
-        id=_TICK_JOB_ID,
+        id=_GLOBAL_DISCOVERY_JOB_ID,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _notify_tick,
+        trigger=IntervalTrigger(minutes=_NOTIFY_TICK_MINUTES),
+        args=[app],
+        id=_NOTIFY_JOB_ID,
         max_instances=1,
         coalesce=True,
     )
@@ -188,14 +188,6 @@ def start_scheduler(app: Flask) -> None:
         trigger=IntervalTrigger(minutes=app.config.get("EMAIL_POLL_MINUTES", 5)),
         args=[app],
         id=_EMAIL_POLL_JOB_ID,
-        max_instances=1,
-        coalesce=True,
-    )
-    scheduler.add_job(
-        _favorites_tick,
-        trigger=IntervalTrigger(minutes=app.config.get("FAVORITES_TICK_MINUTES", 5)),
-        args=[app],
-        id=_FAVORITES_TICK_JOB_ID,
         max_instances=1,
         coalesce=True,
     )

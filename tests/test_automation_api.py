@@ -128,9 +128,6 @@ def test_spend_status_defaults_before_any_spend(client: FlaskClient) -> None:
     assert body["hard_stop"] is True
     assert body["alert_threshold_pct"] == 80
     assert body["over_threshold"] is False
-    assert body["scheduling_enabled"] is False
-    assert body["last_run_at"] is None
-    assert body["last_status"] is None
 
 
 def test_spend_status_computes_month_to_date_and_remaining(client: FlaskClient, app: Any) -> None:

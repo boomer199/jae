@@ -1,6 +1,6 @@
 """Tests for scraping.background.start_run -- the manual discovery run guard: start_run must
-atomically acquire scoring.background._RUNNING_USERS for the run's duration (mirroring
-run_favorites_watch/run_scheduled_batch) so a manual run can never race a scheduled tick."""
+atomically acquire scoring.background._RUNNING_USERS for the run's duration so a manual global
+discovery run can never race the scheduler's own discovery/notify ticks for the same user."""
 
 import threading
 import time
@@ -41,12 +41,12 @@ def test_start_run_holds_the_guard_for_the_runs_duration_and_releases_it_when_do
     seen: dict[str, bool] = {}
     proceed = threading.Event()  # holds the thread open so the guard-release race is deterministic
 
-    def _fake_run_discovery(uid: int, *, progress: Any = None) -> int:
-        seen["present_during_run"] = uid in scoring_background._RUNNING_USERS
+    def _fake_run_global_discovery(*, progress: Any = None) -> int:
+        seen["present_during_run"] = user_id in scoring_background._RUNNING_USERS
         proceed.wait(timeout=2.0)
         return 1
 
-    monkeypatch.setattr(background.runner, "run_discovery", _fake_run_discovery)
+    monkeypatch.setattr(background.runner, "run_global_discovery", _fake_run_global_discovery)
 
     token = background.start_run(app, user_id)
     # Held synchronously, before the daemon thread has necessarily even run -- start_run
@@ -81,10 +81,10 @@ def test_start_run_releases_the_guard_even_when_the_run_errors(
     with app.app_context():
         user_id = _make_user("guard-error@example.com").id
 
-    def _boom(uid: int, *, progress: Any = None) -> int:
+    def _boom(*, progress: Any = None) -> int:
         raise RuntimeError("discovery blew up")
 
-    monkeypatch.setattr(background.runner, "run_discovery", _boom)
+    monkeypatch.setattr(background.runner, "run_global_discovery", _boom)
 
     token = background.start_run(app, user_id)
     state = _wait_for_completion(token)

@@ -162,9 +162,8 @@ def test_notification_channel_defaults(app: Flask) -> None:
         assert loaded.is_active is True
 
 
-def _make_job(user_id: int, source: JobSource) -> Job:
+def _make_job(source: JobSource) -> Job:
     job = Job(
-        user_id=user_id,
         dedup_hash="h1",
         company="Acme",
         title="Engineer",
@@ -182,7 +181,7 @@ def test_notification_log_roundtrip(app: Flask) -> None:
         source = JobSource(key="acme-workday", source_type="workday")
         db.session.add(source)
         db.session.flush()
-        job = _make_job(user.id, source)
+        job = _make_job(source)
         channel = NotificationChannel(
             user_id=user.id,
             type="slack",
@@ -224,7 +223,7 @@ def test_notification_log_rule_id_nullable(app: Flask) -> None:
         source = JobSource(key="acme-workday", source_type="workday")
         db.session.add(source)
         db.session.flush()
-        job = _make_job(user.id, source)
+        job = _make_job(source)
         channel = NotificationChannel(
             user_id=user.id,
             type="slack",
@@ -256,7 +255,7 @@ def test_notification_log_unique_per_channel_and_job(app: Flask) -> None:
         source = JobSource(key="acme-workday", source_type="workday")
         db.session.add(source)
         db.session.flush()
-        job = _make_job(user.id, source)
+        job = _make_job(source)
         channel = NotificationChannel(
             user_id=user.id,
             type="slack",

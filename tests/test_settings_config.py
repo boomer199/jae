@@ -18,9 +18,8 @@ def _make_job(app: Any, email: str, dedup_hash: str = "h1") -> int:
     from jae.extensions import db
 
     with app.app_context():
-        user = db.session.query(User).filter_by(email=email).one()
+        db.session.query(User).filter_by(email=email).one()
         job = Job(
-            user_id=user.id,
             dedup_hash=dedup_hash,
             company="Acme",
             title="Engineer",

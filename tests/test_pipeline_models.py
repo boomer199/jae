@@ -12,7 +12,6 @@ def _make_user_job_stage(email: str = "a@example.com") -> tuple[User, Job, Stage
     db.session.add(user)
     db.session.flush()
     job = Job(
-        user_id=user.id,
         dedup_hash="hash1",
         company="Acme",
         title="Engineer",

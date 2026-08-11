@@ -72,9 +72,7 @@ def test_follow_up_roundtrips_with_defaults(app: Flask) -> None:
 
     with app.app_context():
         user, stage = _make_user_and_stage()
-        job = Job(
-            user_id=user.id, dedup_hash="h1", company="Acme", title="Engineer", source_key="gh"
-        )
+        job = Job(dedup_hash="h1", company="Acme", title="Engineer", source_key="gh")
         db.session.add(job)
         db.session.flush()
         application = Application(user_id=user.id, job_id=job.id, stage_id=stage.id)
@@ -109,9 +107,7 @@ def test_follow_up_rule_id_set_when_created_from_rule(app: Flask) -> None:
 
     with app.app_context():
         user, stage = _make_user_and_stage()
-        job = Job(
-            user_id=user.id, dedup_hash="h1", company="Acme", title="Engineer", source_key="gh"
-        )
+        job = Job(dedup_hash="h1", company="Acme", title="Engineer", source_key="gh")
         rule = FollowUpRule(
             user_id=user.id,
             name="Application nudge",

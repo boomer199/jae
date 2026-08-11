@@ -18,7 +18,6 @@ import jae.scoring.dimensions  # noqa: F401  isort:skip
 
 def make_job(**overrides: Any) -> Job:
     defaults: dict[str, Any] = {
-        "user_id": 1,
         "dedup_hash": "h",
         "company": "",
         "title": "",

@@ -13,9 +13,7 @@ def get_or_create_job_user_state(user_id: int, job_id: int) -> JobUserState:
     """Return the (user, catalog job) overlay row, creating a default one (review_status="new")
     on first score/triage. Flushed so the caller gets a persistent id without committing."""
     state = db.session.scalar(
-        select(JobUserState).where(
-            JobUserState.user_id == user_id, JobUserState.job_id == job_id
-        )
+        select(JobUserState).where(JobUserState.user_id == user_id, JobUserState.job_id == job_id)
     )
     if state is None:
         state = JobUserState(user_id=user_id, job_id=job_id)

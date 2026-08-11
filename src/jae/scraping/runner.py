@@ -388,17 +388,3 @@ def _process_fetched(
         source.last_run_at = datetime.now(UTC)
         source.last_status = "error"
         db.session.commit()
-
-
-def run_discovery(
-    user_id: int, *, progress: dict[str, Any] | None = None, source_ids: list[int] | None = None
-) -> int:
-    """Transitional shim ONLY: jae.scraping.background and jae.scheduler.jobs still import
-    this old per-user name at module scope (`from jae.scraping.runner import run_discovery`) and
-    haven't been migrated to the global catalog crawl yet (that's a later task). Keeping this
-    name importable stops that unmigrated `import` from taking down app startup (and therefore
-    every test using the `app` fixture) for the whole codebase. user_id/source_ids are ignored --
-    discovery has no user or per-source scoping anymore -- so callers still get *a* global
-    discovery run, just not the scoped/per-user behavior they used to ask for. Delete this once
-    background.py and scheduler/jobs.py are rewritten against run_global_discovery directly."""
-    return run_global_discovery(progress=progress)
