@@ -168,7 +168,6 @@ def test_sources_import_run_yield(app) -> None:
         add_job(uid, source_key="greenhouse", discovered_at=now - timedelta(days=1))
         add_job(uid, source_key="greenhouse", discovered_at=now - timedelta(days=1))
         add_import_source(
-            uid,
             "greenhouse",
             fetched=10,
             added=7,

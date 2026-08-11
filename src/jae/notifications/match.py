@@ -1,6 +1,6 @@
 """Pure WORD-1 (title) / WORD-2 (description) watch-rule matcher, plus preview_count() which
-runs it over a user's current active jobs for the "~N would match" UI. Also the lenient
-US-only location filter (is_us_location / is_foreign_location / location_ok) applied on top."""
+runs it over the shared catalog's current active jobs for the "~N would match" UI. Also the
+lenient US-only location filter (is_us_location / is_foreign_location / location_ok)."""
 
 import re
 import unicodedata
@@ -200,11 +200,14 @@ def in_scope(
 
 
 def preview_count(user_id: int, rule: WatchRule) -> int:
-    """How many of the user's current active jobs would match this rule right now."""
+    """How many currently-active catalog jobs would match this rule right now. The catalog is
+    shared across all users (see jobs/overlay.py), so only the favorites-scope lookup below is
+    user-scoped -- matches()/in_scope()/location_ok() all operate on catalog-only job fields, so
+    no job_user_state join is needed here."""
     favorites = db.session.query(FavoriteCompany).filter_by(user_id=user_id).all()
     favorite_source_ids = {f.job_source_id for f in favorites if f.job_source_id is not None}
     favorite_companies = {f.company.lower() for f in favorites}
-    jobs = db.session.query(Job).filter_by(user_id=user_id, is_active=True).all()
+    jobs = db.session.query(Job).filter_by(is_active=True).all()
     return sum(
         1
         for job in jobs

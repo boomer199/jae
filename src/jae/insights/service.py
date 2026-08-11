@@ -7,7 +7,15 @@ from typing import Any, TypedDict
 
 from sqlalchemy.orm import Session
 
-from jae.core.models import Application, EmailMessage, Job, ScoringProfile, Stage, StageTransition
+from jae.core.models import (
+    Application,
+    EmailMessage,
+    Job,
+    JobUserState,
+    ScoringProfile,
+    Stage,
+    StageTransition,
+)
 
 RANGE_KEYS: tuple[str, ...] = ("30d", "90d", "12mo", "all")
 _RANGE_DAYS: dict[str, int | None] = {"30d": 30, "90d": 90, "12mo": 365, "all": None}
@@ -288,8 +296,12 @@ def activity_section(
 ) -> dict[str, Any]:
     # Range-filter in SQL (not just in Python later): the discovered-dates query alone spans the
     # user's whole job corpus (tens of thousands of rows in production), so bounding it to the
-    # window keeps the common 30d/90d views cheap.
-    disc_q = session.query(Job.discovered_at).filter(Job.user_id == user_id)
+    # window keeps the common 30d/90d views cheap. "The user's" corpus is now every catalog job
+    # with a job_user_state row for this user (an inner join reproduces the old per-user filter,
+    # since a row exists for every job that has entered this user's scored/triaged view).
+    disc_q = session.query(Job.discovered_at).join(
+        JobUserState, (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id)
+    )
     trk_q = session.query(Application.created_at).filter(Application.user_id == user_id)
     em_q = session.query(EmailMessage.received_at, EmailMessage.classification).filter(
         EmailMessage.user_id == user_id
@@ -374,12 +386,15 @@ def _histogram(scores: list[int]) -> list[dict[str, Any]]:
 def scoring_section(
     session: Session, user_id: int, range_start: datetime | None, now: datetime
 ) -> dict[str, Any]:
-    # Column-selected, NOT full Job ORM objects: this scans the user's entire job corpus (tens of
-    # thousands of rows in production), and materializing full rows (description text + JSON
-    # columns) is what times out the request. Only four scalar columns are needed here.
-    jobs_q = session.query(Job.id, Job.ai_score, Job.deterministic_score, Job.review_status).filter(
-        Job.user_id == user_id
-    )
+    # Column-selected, NOT full Job/JobUserState ORM objects: this scans the user's entire job
+    # corpus (tens of thousands of rows in production), and materializing full rows (description
+    # text + JSON columns) is what times out the request. Only four scalar columns are needed
+    # here. ai_score/deterministic_score/review_status are per-user, so they now live on the
+    # job_user_state overlay -- the inner join scopes the catalog down to "this user's" jobs
+    # (every job with an overlay row), matching the old Job.user_id filter.
+    jobs_q = session.query(
+        Job.id, JobUserState.ai_score, JobUserState.deterministic_score, JobUserState.review_status
+    ).join(JobUserState, (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id))
     if range_start is not None:
         jobs_q = jobs_q.filter(Job.discovered_at >= range_start)
     jobs = jobs_q.all()
@@ -404,8 +419,8 @@ def scoring_section(
     job_score: dict[int, int | None] = (
         {
             job_id: score
-            for job_id, score in session.query(Job.id, Job.ai_score).filter(
-                Job.id.in_(facts_job_ids)
+            for job_id, score in session.query(JobUserState.job_id, JobUserState.ai_score).filter(
+                JobUserState.user_id == user_id, JobUserState.job_id.in_(facts_job_ids)
             )
         }
         if facts_job_ids
@@ -457,8 +472,11 @@ def sources_section(
 ) -> dict[str, Any]:
     from jae.core.models import ImportRun, ImportRunSource, Job, JobSource
 
-    # Column-selected, NOT full Job objects (same production-scale concern as scoring_section).
-    jobs_q = session.query(Job.id, Job.source_key, Job.ai_score).filter(Job.user_id == user_id)
+    # Column-selected, NOT full Job/JobUserState objects (same production-scale concern as
+    # scoring_section). source_key stays a catalog column; ai_score is per-user (job_user_state).
+    jobs_q = session.query(Job.id, Job.source_key, JobUserState.ai_score).join(
+        JobUserState, (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id)
+    )
     if range_start is not None:
         jobs_q = jobs_q.filter(Job.discovered_at >= range_start)
     jobs = jobs_q.all()
@@ -501,7 +519,9 @@ def sources_section(
         if jid in reached_interview_jobs:
             row["reached_interview"] += 1
 
-    runs_q = session.query(ImportRunSource).join(ImportRun).filter(ImportRun.user_id == user_id)
+    # ImportRun is global (one shared crawl for every user -- no user_id column); yield stats are
+    # global too, only range-scoped.
+    runs_q = session.query(ImportRunSource).join(ImportRun)
     if range_start is not None:
         runs_q = runs_q.filter(ImportRun.started_at >= range_start)
     source_type_by_id = {s.id: s.source_type for s in session.query(JobSource)}
@@ -550,7 +570,20 @@ def companies_section(
     interview = _milestone_stage(open_stages, "interview", 2)
     offer = _milestone_stage(open_stages, "offer", 3)
     job_ids = [f["app"].job_id for f in facts.values()]
+    # Bounded by this user's application count (not the whole catalog), so full Job objects are
+    # fine here for company -- a catalog column. role_type_id is per-user (job_user_state), so
+    # it needs its own small lookup rather than an attribute on the Job object.
     jobs = {j.id: j for j in session.query(Job).filter(Job.id.in_(job_ids))} if job_ids else {}
+    role_type_by_job_id: dict[int, int | None] = (
+        {
+            job_id: role_type_id
+            for job_id, role_type_id in session.query(
+                JobUserState.job_id, JobUserState.role_type_id
+            ).filter(JobUserState.user_id == user_id, JobUserState.job_id.in_(job_ids))
+        }
+        if job_ids
+        else {}
+    )
 
     by_company: dict[str, dict[str, int]] = {}
     for f in facts.values():
@@ -577,10 +610,9 @@ def companies_section(
     roles = {r.id: r.display_name for r in session.query(RoleType).filter_by(user_id=user_id)}
     by_role: dict[int, dict[str, int]] = {}
     for f in facts.values():
-        job = jobs.get(f["app"].job_id)
-        if job is None or job.role_type_id is None:
+        role_type_id = role_type_by_job_id.get(f["app"].job_id)
+        if role_type_id is None:
             continue
-        role_type_id: int = job.role_type_id
         row = by_role.setdefault(role_type_id, {"applied": 0, "interview": 0, "offer": 0})
         row["applied"] += 1
         if (

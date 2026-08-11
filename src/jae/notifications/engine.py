@@ -8,7 +8,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
-from jae.core.models import FavoriteCompany, Job, NotificationChannel, NotificationLog, WatchRule
+from jae.core.models import (
+    FavoriteCompany,
+    Job,
+    JobUserState,
+    NotificationChannel,
+    NotificationLog,
+    WatchRule,
+)
 from jae.extensions import db
 from jae.notifications import location_ai, match, notifier
 
@@ -82,24 +89,27 @@ def _location_ok_for_notify(user_id: int, job: Job, rule: WatchRule) -> bool:
     return verdict
 
 
-def _digest_text(jobs: list[Job]) -> str:
-    lines = [f"\U0001f3af {len(jobs)} new matches:"]
-    for job in jobs:
-        score = f" ({job.deterministic_score})" if job.deterministic_score is not None else ""
+def _digest_text(entries: list[tuple[Job, int | None]]) -> str:
+    """entries pairs each catalog Job with this user's deterministic score (from job_user_state,
+    None if never scored for this user) -- the score is per-user, so it can't live on Job."""
+    lines = [f"\U0001f3af {len(entries)} new matches:"]
+    for job, det_score in entries:
+        score = f" ({det_score})" if det_score is not None else ""
         link = f" — {job.apply_url}" if job.apply_url else ""
         lines.append(f"• {job.company} — {job.title}{score}{link}")
     return "\n".join(lines)
 
 
 def notify_after_run(user_id: int, run_started_at: datetime) -> int:
-    """New jobs = the user's active Jobs discovered within _LOOKBACK_HOURS of run_started_at
-    (so a job matched-but-quiet-hours-skipped on an earlier pass, which writes no log, is still
-    picked up here). Matches them against active WatchRules (scope-checked against the user's
-    favorites), fans out to each matching rule's active channels, dedups via NotificationLog,
-    and sends one digest per channel (skipped -- no log written, so it retries next pass --
-    while the channel is in quiet hours). Returns how many channels were actually messaged this
-    pass. Never raises; rolls back the session on any error so a caller's later commit (e.g. a
-    schedule-row stamp) never inherits an invalid transaction."""
+    """New jobs = active catalog Jobs (shared globally -- see jobs/overlay.py) discovered within
+    _LOOKBACK_HOURS of run_started_at (so a job matched-but-quiet-hours-skipped on an earlier
+    pass, which writes no log, is still picked up here). Matches them against this user's active
+    WatchRules (scope-checked against the user's favorites), fans out to each matching rule's
+    active channels, dedups via NotificationLog (channel_id, catalog job_id), and sends one
+    digest per channel (skipped -- no log written, so it retries next pass -- while the channel
+    is in quiet hours). Returns how many channels were actually messaged this pass. Never
+    raises; rolls back the session on any error so a caller's later commit (e.g. a schedule-row
+    stamp) never inherits an invalid transaction."""
     try:
         return _notify_after_run(user_id, run_started_at)
     except Exception:
@@ -109,18 +119,25 @@ def notify_after_run(user_id: int, run_started_at: datetime) -> int:
 
 
 def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
-    new_jobs = (
-        db.session.query(Job)
+    # Outer-joined to this user's job_user_state for the digest's deterministic score (per-user,
+    # so it can't live on the catalog row) -- a job with no overlay row for this user yet (never
+    # scored for them) still matches/notifies, just with no score shown.
+    rows = (
+        db.session.query(Job, JobUserState.deterministic_score)
+        .outerjoin(
+            JobUserState, (JobUserState.job_id == Job.id) & (JobUserState.user_id == user_id)
+        )
         .filter(
-            Job.user_id == user_id,
             Job.is_active.is_(True),
             Job.discovered_at >= run_started_at - timedelta(hours=_LOOKBACK_HOURS),
         )
         .order_by(Job.id)
         .all()
     )
-    if not new_jobs:
+    if not rows:
         return 0
+    new_jobs = [job for job, _det_score in rows]
+    det_score_by_job_id = {job.id: det_score for job, det_score in rows}
 
     rules = db.session.query(WatchRule).filter_by(user_id=user_id, is_active=True).all()
     if not rules:
@@ -170,7 +187,8 @@ def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
         if _in_quiet_hours(channel):
             _log.info("notify_skipped_quiet_hours", user_id=user_id, channel_id=channel_id)
             continue
-        ok, error = notifier.send_to_channel(channel, _digest_text([job for job, _ in entries]))
+        digest_entries = [(job, det_score_by_job_id.get(job.id)) for job, _ in entries]
+        ok, error = notifier.send_to_channel(channel, _digest_text(digest_entries))
         status = "sent" if ok else "failed"
         for job, rule in entries:
             db.session.add(

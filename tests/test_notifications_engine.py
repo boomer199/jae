@@ -22,6 +22,7 @@ from jae.core.models import (
     WatchRule,
 )
 from jae.extensions import db
+from jae.jobs.overlay import get_or_create_job_user_state
 from jae.notifications import engine, notifier
 
 _WEBHOOK = "https://hooks.slack.com/services/T000AAA/B111BBB/abcdefghijklmnopqrstuvwx"
@@ -89,8 +90,9 @@ def _make_job(
     apply_url: str = "https://acme.example/apply",
     location: str = "",
 ) -> Job:
+    """A catalog Job (shared globally); deterministic_score, if given, is per-user and so is
+    written onto this user's job_user_state overlay row rather than the Job itself."""
     job = Job(
-        user_id=user_id,
         dedup_hash=f"h-{title}-{company}-{job_source_id}",
         company=company,
         title=title,
@@ -98,11 +100,12 @@ def _make_job(
         source_key="gh",
         job_source_id=job_source_id,
         apply_url=apply_url,
-        deterministic_score=deterministic_score,
         location=location,
     )
     db.session.add(job)
     db.session.flush()
+    if deterministic_score is not None:
+        get_or_create_job_user_state(user_id, job.id).deterministic_score = deterministic_score
     return job
 
 

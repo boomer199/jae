@@ -54,8 +54,12 @@ def _make_job(
     is_active: bool = True,
     location: str = "",
 ) -> Job:
+    """A catalog Job -- shared globally, so `user_id` is unused here; kept as the leading
+    positional param so every call site below (predating the shared-catalog refactor) still
+    reads the same, even though matches()/in_scope()/location_ok()/preview_count() only ever
+    touch catalog-only job fields."""
+    del user_id
     job = Job(
-        user_id=user_id,
         dedup_hash=f"h-{title}-{company}-{job_source_id}",
         company=company,
         title=title,
@@ -232,13 +236,20 @@ def test_preview_count_scoped_to_favorites(app: Flask) -> None:
         assert preview_count(user.id, rule) == 1
 
 
-def test_preview_count_isolated_per_user(app: Flask) -> None:
+def test_preview_count_shared_catalog_job_counts_for_any_users_scope_all_rule(
+    app: Flask,
+) -> None:
+    """Post-shared-catalog: jobs are no longer owned per user, so a scope="all" rule from any
+    user matches any active catalog job regardless of who (if anyone) triggered its creation --
+    isolation now comes entirely from WatchRule/FavoriteCompany ownership, not job ownership."""
     with app.app_context():
         user_a = _make_user("pc-a@example.com")
         user_b = _make_user("pc-b@example.com")
         rule_a = _make_rule(user_a.id, ["rust"], ["distributed"], scope="all")
+        rule_b = _make_rule(user_b.id, ["rust"], ["distributed"], scope="all")
         _make_job(user_b.id, title="Rust Engineer", description="distributed systems")
-        assert preview_count(user_a.id, rule_a) == 0
+        assert preview_count(user_a.id, rule_a) == 1
+        assert preview_count(user_b.id, rule_b) == 1
 
 
 def test_preview_count_excludes_foreign_job_for_us_only_rule(app: Flask) -> None:

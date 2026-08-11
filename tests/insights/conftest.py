@@ -1,5 +1,6 @@
-"""Seed helpers for insights service/API tests: a user with jobs, applications, stage
-transitions, matched emails, spend, and materials, so aggregation numbers are assertable."""
+"""Seed helpers for insights service/API tests: a user with jobs (catalog Job + job_user_state
+overlay), applications, stage transitions, matched emails, spend, and materials, so aggregation
+numbers are assertable."""
 
 from datetime import UTC, datetime
 
@@ -19,6 +20,7 @@ from jae.core.models import (
     User,
 )
 from jae.extensions import db
+from jae.jobs.overlay import get_or_create_job_user_state
 from jae.pipeline.stages import get_or_create_default_stages
 
 
@@ -47,20 +49,25 @@ def add_job(
     review_status: str = "new",
     role_type_id: int | None = None,
 ) -> Job:
+    """Create a catalog Job plus this user's job_user_state overlay row in one call, so the
+    many section tests below (written against the pre-shared-catalog per-user Job columns)
+    keep working unchanged: catalog-only fields (company/title/source_key/discovered_at) land
+    on Job, per-user fields (review_status/scores/role_type_id) land on the overlay."""
     job = Job(
-        user_id=user_id,
         dedup_hash=f"h{db.session.query(Job).count()}",
         company=company,
         title="Engineer",
         source_key=source_key,
-        review_status=review_status,
-        ai_score=ai_score,
-        deterministic_score=deterministic_score,
-        scored_at=discovered_at if ai_score is not None else None,
         discovered_at=discovered_at or datetime.now(UTC),
-        role_type_id=role_type_id,
     )
     db.session.add(job)
+    db.session.flush()
+    state = get_or_create_job_user_state(user_id, job.id)
+    state.review_status = review_status
+    state.ai_score = ai_score
+    state.deterministic_score = deterministic_score
+    state.scored_at = discovered_at if ai_score is not None else None
+    state.role_type_id = role_type_id
     db.session.flush()
     return job
 
@@ -80,7 +87,6 @@ def add_favorite(user_id: int, company: str) -> FavoriteCompany:
 
 
 def add_import_source(
-    user_id: int,
     source_type: str = "greenhouse",
     *,
     fetched: int,
@@ -90,11 +96,13 @@ def add_import_source(
     started_at: datetime,
 ) -> ImportRunSource:
     """Seed a JobSource + ImportRun + linking ImportRunSource row, for source-effectiveness
-    tests exercising the ImportRun/ImportRunSource yield-stats join."""
-    source = JobSource(user_id=user_id, key=source_type, source_type=source_type)
+    tests exercising the ImportRun/ImportRunSource yield-stats join. Both JobSource and
+    ImportRun are global now (shared-catalog refactor dropped their user_id columns -- the
+    crawl is one shared pass for every user), so this helper takes no user_id."""
+    source = JobSource(key=source_type, source_type=source_type)
     db.session.add(source)
     db.session.flush()
-    run = ImportRun(user_id=user_id, started_at=started_at)
+    run = ImportRun(started_at=started_at)
     db.session.add(run)
     db.session.flush()
     irs = ImportRunSource(
@@ -135,7 +143,7 @@ def track(user_id: int, job: Job, *, created_at: datetime | None = None) -> Appl
             created_at=created_at or datetime.now(UTC),
         )
     )
-    job.review_status = "tracked"
+    get_or_create_job_user_state(user_id, job.id).review_status = "tracked"
     db.session.flush()
     return app
 
