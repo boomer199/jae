@@ -439,4 +439,64 @@ describe('NotificationsSectionComponent', () => {
     expect(req.request.body.notify_urgent_emails).toBe(true);
     req.flush({ notify_interval_minutes: 30, notify_urgent_emails: true });
   });
+
+  it('loads and renders the daily heartbeat settings from notification-settings', async () => {
+    const { fixture } = setup([CHANNEL_SLACK], [RULE_NVIDIA], {
+      notify_interval_minutes: 30,
+      notify_urgent_emails: true,
+      heartbeat_enabled: true,
+      heartbeat_hour: 18,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const heartbeatCheckbox = Array.from(el.querySelectorAll('input[type="checkbox"]')).find((c) =>
+      c.parentElement?.textContent?.includes('Send a daily'),
+    ) as HTMLInputElement;
+    expect(heartbeatCheckbox.checked).toBe(true);
+
+    const hourSelect = selectByLabel(el, 'Send at');
+    expect(hourSelect.value).toBe('18');
+    expect(hourSelect.selectedOptions[0].textContent?.trim()).toBe('6 PM');
+  });
+
+  it('toggling the heartbeat and changing the hour saves via updateNotificationSettings', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], [RULE_NVIDIA], {
+      notify_interval_minutes: 30,
+      notify_urgent_emails: true,
+      heartbeat_enabled: false,
+      heartbeat_hour: 9,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const heartbeatCheckbox = Array.from(el.querySelectorAll('input[type="checkbox"]')).find((c) =>
+      c.parentElement?.textContent?.includes('Send a daily'),
+    ) as HTMLInputElement;
+    expect(heartbeatCheckbox.checked).toBe(false);
+    heartbeatCheckbox.checked = true;
+    heartbeatCheckbox.dispatchEvent(new Event('change'));
+
+    const hourSelect = selectByLabel(el, 'Send at');
+    hourSelect.value = '18';
+    hourSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    findButton(el, 'Save heartbeat').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/notification-settings') && r.method === 'PUT');
+    expect(req.request.body).toEqual({ heartbeat_enabled: true, heartbeat_hour: 18 });
+    req.flush({
+      notify_interval_minutes: 30,
+      notify_urgent_emails: true,
+      heartbeat_enabled: true,
+      heartbeat_hour: 18,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Saved.');
+  });
 });

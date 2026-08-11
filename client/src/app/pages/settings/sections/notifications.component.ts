@@ -27,6 +27,20 @@ const NOTIFY_INTERVAL_OPTIONS: SelectOption[] = [15, 30, 45, 60, 75, 90, 105, 12
 
 const DEFAULT_NOTIFY_INTERVAL_MINUTES: NotifyIntervalMinutes = 30;
 
+const DEFAULT_HEARTBEAT_HOUR = 9;
+
+/** Friendly 12-hour label for an hour-of-day (0-23), e.g. 0 -> "12 AM", 13 -> "1 PM". */
+function hourLabel(hour: number): string {
+  const period = hour < 12 ? 'AM' : 'PM';
+  const twelveHour = hour % 12 === 0 ? 12 : hour % 12;
+  return `${twelveHour} ${period}`;
+}
+
+const HEARTBEAT_HOUR_OPTIONS: SelectOption[] = Array.from({ length: 24 }, (_, hour) => ({
+  value: String(hour),
+  label: hourLabel(hour),
+}));
+
 type Scope = WatchRule['scope'];
 
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -90,6 +104,13 @@ export class NotificationsSectionComponent {
   readonly savingUrgent = signal(false);
   readonly savedUrgent = signal(false);
 
+  // Daily heartbeat
+  readonly heartbeatHourOptions = HEARTBEAT_HOUR_OPTIONS;
+  readonly heartbeatEnabled = signal(false);
+  readonly heartbeatHourText = signal(String(DEFAULT_HEARTBEAT_HOUR));
+  readonly savingHeartbeat = signal(false);
+  readonly savedHeartbeat = signal(false);
+
   // Connect-Slack form
   readonly newWebhookUrl = signal('');
   readonly newQuietStart = signal('');
@@ -141,6 +162,8 @@ export class NotificationsSectionComponent {
         String(notificationSettings.notify_interval_minutes ?? DEFAULT_NOTIFY_INTERVAL_MINUTES),
       );
       this.notifyUrgentEmails.set(notificationSettings.notify_urgent_emails ?? true);
+      this.heartbeatEnabled.set(notificationSettings.heartbeat_enabled ?? false);
+      this.heartbeatHourText.set(String(notificationSettings.heartbeat_hour ?? DEFAULT_HEARTBEAT_HOUR));
       this.loading.set(false);
     });
   }
@@ -177,6 +200,24 @@ export class NotificationsSectionComponent {
       this.savedUrgent.set(true);
     } finally {
       this.savingUrgent.set(false);
+    }
+  }
+
+  async saveHeartbeat(): Promise<void> {
+    const hour = Number(this.heartbeatHourText()) || DEFAULT_HEARTBEAT_HOUR;
+    this.savingHeartbeat.set(true);
+    this.savedHeartbeat.set(false);
+    try {
+      const updated = await firstValueFrom(
+        this.notificationSettingsApi.updateNotificationSettings({
+          body: { heartbeat_enabled: this.heartbeatEnabled(), heartbeat_hour: hour },
+        }),
+      );
+      this.heartbeatEnabled.set(updated.heartbeat_enabled ?? false);
+      this.heartbeatHourText.set(String(updated.heartbeat_hour ?? hour));
+      this.savedHeartbeat.set(true);
+    } finally {
+      this.savingHeartbeat.set(false);
     }
   }
 
