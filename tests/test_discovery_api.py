@@ -529,6 +529,218 @@ def test_jobs_list_posted_after_garbage_is_422(client: FlaskClient) -> None:
     assert resp.status_code == 422
 
 
+def test_jobs_list_posted_before_garbage_is_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.get("/api/jobs?posted_before=garbage", headers=h)
+    assert resp.status_code == 422
+
+
+def _seed_structured_filter_jobs(app: Any, user_email: str = "a@example.com") -> dict[str, int]:
+    """One `base` job that satisfies every structured-filter criterion, plus one `bad_*` job per
+    criterion that differs from `base` in exactly that one dimension. Each single-param filter
+    test then asserts the corresponding bad_* id is excluded while every other id (incl. base)
+    survives -- proving that filter narrows on its own dimension and no other."""
+    from jae.core.models import Job, JobSource, User
+    from jae.extensions import db
+    from jae.jobs.overlay import get_or_create_job_user_state
+
+    ua = db.session.query(User).filter_by(email=user_email).one()
+    src_gh = JobSource(user_id=None, key="gh-structured", source_type="greenhouse", config={})
+    src_wd = JobSource(user_id=None, key="wd-structured", source_type="workday", config={})
+    db.session.add_all([src_gh, src_wd])
+    db.session.commit()
+
+    def _mk(hash_suffix: str, **overrides: Any) -> Any:
+        fields = {
+            "company": "Acme Robotics",
+            "title": "Senior Backend Engineer",
+            "location": "San Francisco, CA",
+            "source_key": "greenhouse",
+            "apply_url": "u",
+            "date_posted": "2026-03-01",
+            "job_source_id": src_gh.id,
+        }
+        fields.update(overrides)
+        return Job(dedup_hash=f"h-struct-{hash_suffix}", **fields)
+
+    base = _mk("base")
+    bad_title = _mk("bad-title", title="Product Manager")
+    bad_location = _mk("bad-location", location="Berlin, Germany")
+    bad_company = _mk("bad-company", company="OtherCo")
+    bad_source = _mk("bad-source", source_key="workday", job_source_id=src_wd.id)
+    bad_early_date = _mk("bad-early-date", date_posted="2025-01-01")
+    bad_late_date = _mk("bad-late-date", date_posted="2026-12-01")
+    bad_det_score = _mk("bad-det-score")
+    bad_ai_score = _mk("bad-ai-score")
+    jobs = [
+        base,
+        bad_title,
+        bad_location,
+        bad_company,
+        bad_source,
+        bad_early_date,
+        bad_late_date,
+        bad_det_score,
+        bad_ai_score,
+    ]
+    db.session.add_all(jobs)
+    db.session.commit()
+
+    get_or_create_job_user_state(ua.id, base.id).deterministic_score = 85
+    get_or_create_job_user_state(ua.id, base.id).ai_score = 90
+    get_or_create_job_user_state(ua.id, bad_det_score.id).deterministic_score = 10
+    get_or_create_job_user_state(ua.id, bad_det_score.id).ai_score = 90
+    get_or_create_job_user_state(ua.id, bad_ai_score.id).deterministic_score = 85
+    get_or_create_job_user_state(ua.id, bad_ai_score.id).ai_score = 10
+    db.session.commit()
+
+    return {j.dedup_hash.removeprefix("h-struct-"): j.id for j in jobs}
+
+
+def test_jobs_list_title_filter_narrows_to_matching_titles(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?title=backend", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert ids["bad-title"] not in got
+    assert got == {v for k, v in ids.items() if k != "bad-title"}
+
+
+def test_jobs_list_location_filter_narrows_to_matching_locations(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?location=francisco", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert ids["bad-location"] not in got
+    assert got == {v for k, v in ids.items() if k != "bad-location"}
+
+
+def test_jobs_list_company_filter_narrows_without_breaking_q(client: FlaskClient, app: Any) -> None:
+    """`company` is a distinct param from `q` (which already OR-matches company/title) --
+    adding it must not remove or change `q`'s existing behavior."""
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?company=acme", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert ids["bad-company"] not in got
+    assert got == {v for k, v in ids.items() if k != "bad-company"}
+
+    # q= (company OR title) still works unmodified alongside the new company param.
+    q_body = client.get("/api/jobs?q=acme", headers=h).get_json()
+    assert {j["id"] for j in q_body["items"]} == got
+
+
+def test_jobs_list_source_type_filter_joins_job_source(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?source_type=greenhouse", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert ids["bad-source"] not in got
+    assert got == {v for k, v in ids.items() if k != "bad-source"}
+
+    wd_body = client.get("/api/jobs?source_type=workday", headers=h).get_json()
+    assert {j["id"] for j in wd_body["items"]} == {ids["bad-source"]}
+
+
+def test_jobs_list_min_deterministic_score_filter(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?min_deterministic_score=80", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    # Excludes the deliberately-low-scored job AND every job with no overlay row at all
+    # (null score is not >= 80) -- only base and bad_ai_score carry a qualifying det score.
+    assert got == {ids["base"], ids["bad-ai-score"]}
+
+
+def test_jobs_list_min_ai_score_filter(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?min_ai_score=80", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert got == {ids["base"], ids["bad-det-score"]}
+
+
+def test_jobs_list_min_score_out_of_range_is_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    assert client.get("/api/jobs?min_deterministic_score=101", headers=h).status_code == 422
+    assert client.get("/api/jobs?min_deterministic_score=-1", headers=h).status_code == 422
+    assert client.get("/api/jobs?min_ai_score=101", headers=h).status_code == 422
+
+
+def test_jobs_list_posted_before_filter_narrows_to_matching_dates(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get("/api/jobs?posted_before=2026-06-01", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert ids["bad-late-date"] not in got
+    assert got == {v for k, v in ids.items() if k != "bad-late-date"}
+
+    combined = client.get(
+        "/api/jobs?posted_after=2026-02-01&posted_before=2026-06-01", headers=h
+    ).get_json()
+    combined_got = {j["id"] for j in combined["items"]}
+    assert ids["bad-early-date"] not in combined_got
+    assert ids["bad-late-date"] not in combined_got
+    assert combined_got == {
+        v for k, v in ids.items() if k not in {"bad-early-date", "bad-late-date"}
+    }
+
+
+def test_jobs_list_structured_filters_combine_with_and(client: FlaskClient, app: Any) -> None:
+    """Every structured filter applied at once narrows down to exactly the one job that
+    satisfies all of them (AND semantics, not OR)."""
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    body = client.get(
+        "/api/jobs"
+        "?title=backend&location=francisco&company=acme&source_type=greenhouse"
+        "&min_deterministic_score=80&min_ai_score=80"
+        "&posted_after=2026-02-01&posted_before=2026-04-01",
+        headers=h,
+    ).get_json()
+    assert [j["id"] for j in body["items"]] == [ids["base"]]
+
+
+def test_jobs_list_title_filter_treats_injection_payload_as_literal_substring(
+    client: FlaskClient, app: Any
+) -> None:
+    """A hostile `title` value is bound as a parameter, never spliced into SQL text: it must be
+    matched (or not) as a literal substring, never executed, and the `job` table must survive
+    intact -- proof the ilike filter is parameterized, not string-formatted SQL."""
+    h = _auth(client)
+    with app.app_context():
+        ids = _seed_structured_filter_jobs(app)
+
+    payload = "'; DROP TABLE job;--"
+    resp = client.get("/api/jobs", headers=h, query_string={"title": payload})
+    assert resp.status_code == 200
+    assert resp.get_json()["items"] == []
+
+    # The job table is untouched: a normal follow-up query still sees every seeded row.
+    everything = client.get("/api/jobs?include_inactive=true&per_page=100", headers=h).get_json()
+    assert len(everything["items"]) == len(ids)
+
+
 def test_jobs_bad_page_is_422_not_500(client: FlaskClient, app: Any) -> None:
     h = _auth(client)
     with app.app_context():

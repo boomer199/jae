@@ -80,7 +80,7 @@ class JobsPageSchema(Schema):
 def _looks_like_date(value: str) -> None:
     """Empty is fine (no filter); anything else must look like YYYY-MM-DD."""
     if value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        raise ValidationError("posted_after must look like YYYY-MM-DD.")
+        raise ValidationError("Date must look like YYYY-MM-DD.")
 
 
 class JobsQuerySchema(Schema):
@@ -91,7 +91,22 @@ class JobsQuerySchema(Schema):
         validate=validate.OneOf(["recent", "deterministic_score", "ai_score"]),
     )
     q = fields.String(load_default="")
+    title = fields.String(load_default="")
+    location = fields.String(load_default="")
+    company = fields.String(load_default="")
+    source_type = fields.String(load_default="")
+    min_deterministic_score = fields.Integer(
+        load_default=None, allow_none=True, validate=validate.Range(min=0, max=100)
+    )
+    min_ai_score = fields.Integer(
+        load_default=None, allow_none=True, validate=validate.Range(min=0, max=100)
+    )
+    # Both filter on Job.date_posted (a free-text String column normalized to YYYY-MM-DD by the
+    # scrapers) rather than discovered_at: posted_after predates this feature and its semantics
+    # -- "posted on/after this date", not "discovered on/after this date" -- are load-bearing for
+    # existing callers, so posted_before is kept symmetric with it on the same column.
     posted_after = fields.String(load_default="", validate=_looks_like_date)
+    posted_before = fields.String(load_default="", validate=_looks_like_date)
     review_status = fields.String(
         load_default="new", validate=validate.OneOf(["new", "tracked", "rejected", "all"])
     )

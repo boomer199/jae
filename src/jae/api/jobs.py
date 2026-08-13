@@ -16,7 +16,7 @@ from sqlalchemy import nulls_last, or_
 from sqlalchemy.orm import load_only
 
 from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuerySchema
-from jae.core.models import Job, JobUserState
+from jae.core.models import Job, JobSource, JobUserState
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.scoring import deterministic
@@ -68,7 +68,14 @@ class Jobs(MethodView):
         per_page = query_args["per_page"]
         sort = query_args["sort"]
         q = query_args["q"]
+        title = query_args["title"]
+        location = query_args["location"]
+        company = query_args["company"]
+        source_type = query_args["source_type"]
+        min_deterministic_score = query_args["min_deterministic_score"]
+        min_ai_score = query_args["min_ai_score"]
         posted_after = query_args["posted_after"]
+        posted_before = query_args["posted_before"]
         review_status = query_args["review_status"]
         include_inactive = query_args["include_inactive"]
         # Load only the columns the list response uses — never the fat description/JSON blobs
@@ -95,8 +102,24 @@ class Jobs(MethodView):
             query = query.filter(Job.is_active.is_(True))
         if q:
             query = query.filter(or_(Job.company.ilike(f"%{q}%"), Job.title.ilike(f"%{q}%")))
+        if title:
+            query = query.filter(Job.title.ilike(f"%{title}%"))
+        if location:
+            query = query.filter(Job.location.ilike(f"%{location}%"))
+        if company:
+            query = query.filter(Job.company.ilike(f"%{company}%"))
+        if source_type:
+            query = query.join(JobSource, Job.job_source_id == JobSource.id).filter(
+                JobSource.source_type == source_type
+            )
+        if min_deterministic_score is not None:
+            query = query.filter(JobUserState.deterministic_score >= min_deterministic_score)
+        if min_ai_score is not None:
+            query = query.filter(JobUserState.ai_score >= min_ai_score)
         if posted_after:
             query = query.filter(Job.date_posted >= posted_after)
+        if posted_before:
+            query = query.filter(Job.date_posted <= posted_before)
         if review_status != "all":
             if review_status == "new":
                 query = query.filter(
