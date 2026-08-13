@@ -22,6 +22,10 @@ def register_blueprints(api: Api) -> None:
 
     api.register_blueprint(sources_blp)
 
+    from jae.api.source_suggestions import blp as source_suggestions_blp
+
+    api.register_blueprint(source_suggestions_blp)
+
     from jae.api.discovery import blp as discovery_blp
 
     api.register_blueprint(discovery_blp)

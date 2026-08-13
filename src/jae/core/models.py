@@ -7,8 +7,9 @@ writing samples, role types, pipeline stages, tags), the Phase 2 discovery schem
 schedule settings), the Phase 5b favorites/watch/notifications schema (favorite
 company, watch rule, notification channel, notification log), the Phase 5c email
 intake schema (email message, email intake settings), the Phase 5d IMAP bridge
-schema (imap_* fields on email intake settings, notification settings), and the
-Phase 7 materials schema (résumé document, cover letter template, prepared material)."""
+schema (imap_* fields on email intake settings, notification settings), the
+Phase 7 materials schema (résumé document, cover letter template, prepared material), and the
+moderated source-suggestion queue (user.is_admin, source_suggestion)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -53,6 +54,7 @@ class User(db.Model):  # type: ignore[name-defined, misc]
     password_hash: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class UserSettings(db.Model):  # type: ignore[name-defined, misc]
@@ -131,6 +133,26 @@ class JobSource(db.Model):  # type: ignore[name-defined, misc]
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     last_status: Mapped[str | None] = mapped_column(String(16), default=None)
     notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class SourceSuggestion(db.Model):  # type: ignore[name-defined, misc]
+    """A user-submitted job-source suggestion awaiting admin review; approval promotes it to a
+    global JobSource (user_id=None), picked up by the next hourly crawl -- no immediate fetch."""
+
+    __tablename__ = "source_suggestion"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    source_type: Mapped[str] = mapped_column(String(32))
+    key: Mapped[str] = mapped_column(String(128))
+    label: Mapped[str] = mapped_column(String(255), default="")
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    note: Mapped[str] = mapped_column(Text, default="")
+    resulting_job_source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("job_source.id"), default=None
+    )
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
 
 class ImportRun(db.Model):  # type: ignore[name-defined, misc]
