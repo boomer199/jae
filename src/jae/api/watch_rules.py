@@ -12,7 +12,7 @@ from jae.api.schemas.notifications import (
     WatchRulePreviewSchema,
     WatchRuleSchema,
 )
-from jae.core.models import NotificationChannel, WatchRule
+from jae.core.models import NotificationChannel, NotificationLog, WatchRule
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.notifications.match import preview_count
@@ -95,7 +95,14 @@ class WatchRuleItem(MethodView):
     @blp.response(204)
     @jwt_required()
     def delete(self, rule_id: int) -> None:
-        db.session.delete(_owned_or_404(WatchRule, rule_id))
+        rule = _owned_or_404(WatchRule, rule_id)
+        # Null out referencing logs first -- Postgres enforces the NotificationLog.rule_id FK
+        # (SQLite doesn't), so deleting a rule with logs still pointing at it 500s on prod.
+        # The log rows themselves are kept (they're the notification history), just detached.
+        db.session.query(NotificationLog).filter_by(rule_id=rule_id).update(
+            {"rule_id": None}, synchronize_session=False
+        )
+        db.session.delete(rule)
         db.session.commit()
 
 

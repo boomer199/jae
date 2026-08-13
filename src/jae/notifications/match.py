@@ -192,13 +192,15 @@ def location_ok(job: Job, rule: WatchRule) -> bool:
 
 def matches(job: Job, rule: WatchRule) -> bool:
     """Case-insensitive: any WORD-1 keyword in the title AND any WORD-2 keyword in the
-    description. An empty keyword set on either side makes the rule match nothing."""
-    if not rule.title_keywords or not rule.description_keywords:
-        return False
+    description. An empty list on either side matches all on that side -- e.g. an empty
+    title_keywords with a real description_keywords list matches any title, so long as the
+    description hits."""
     title = (job.title or "").lower()
     description = (job.description or "").lower()
-    title_hit = any(kw.lower() in title for kw in rule.title_keywords)
-    description_hit = any(kw.lower() in description for kw in rule.description_keywords)
+    title_hit = (not rule.title_keywords) or any(kw.lower() in title for kw in rule.title_keywords)
+    description_hit = (not rule.description_keywords) or any(
+        kw.lower() in description for kw in rule.description_keywords
+    )
     return title_hit and description_hit
 
 

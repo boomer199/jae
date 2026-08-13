@@ -175,36 +175,55 @@ def test_create_and_list_watch_rule(client: FlaskClient) -> None:
     assert [r["id"] for r in listed] == [body["id"]]
 
 
-def test_create_watch_rule_empty_title_keywords_422(client: FlaskClient) -> None:
+def test_create_watch_rule_empty_title_keywords_matches_all_titles(client: FlaskClient) -> None:
+    """An empty title_keywords list is now valid -- it means "match any title" (see
+    match.matches), so long as the description side still hits."""
     h = _auth(client)
     resp = client.post(
         "/api/watch-rules",
         headers=h,
         json={
-            "name": "Bad rule",
+            "name": "Any title rule",
             "title_keywords": [],
             "description_keywords": ["distributed"],
             "scope": "all",
             "channel_ids": [],
         },
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 201
+    assert resp.get_json()["title_keywords"] == []
 
 
-def test_create_watch_rule_empty_description_keywords_422(client: FlaskClient) -> None:
+def test_create_watch_rule_empty_description_keywords_matches_all_descriptions(
+    client: FlaskClient,
+) -> None:
     h = _auth(client)
     resp = client.post(
         "/api/watch-rules",
         headers=h,
         json={
-            "name": "Bad rule",
+            "name": "Any description rule",
             "title_keywords": ["rust"],
             "description_keywords": [],
             "scope": "all",
             "channel_ids": [],
         },
     )
-    assert resp.status_code == 422
+    assert resp.status_code == 201
+    assert resp.get_json()["description_keywords"] == []
+
+
+def test_create_watch_rule_omitted_keywords_default_to_empty_lists(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={"name": "Match all rule", "scope": "all", "channel_ids": []},
+    )
+    assert resp.status_code == 201
+    body = resp.get_json()
+    assert body["title_keywords"] == []
+    assert body["description_keywords"] == []
 
 
 def test_create_watch_rule_blank_keywords_422(client: FlaskClient) -> None:
@@ -463,6 +482,56 @@ def test_delete_watch_rule(client: FlaskClient) -> None:
     resp = client.delete(f"/api/watch-rules/{created['id']}", headers=h)
     assert resp.status_code == 204
     assert client.get("/api/watch-rules", headers=h).get_json() == []
+
+
+def test_delete_watch_rule_nulls_out_referencing_notification_logs_instead_of_500ing(
+    client: FlaskClient, app: Any
+) -> None:
+    """Postgres enforces the NotificationLog.rule_id -> watch_rule FK (SQLite doesn't), so a
+    naive delete of a rule that a NotificationLog still references 500s on prod. The delete
+    handler must null out rule_id on those logs before deleting the rule -- this test asserts
+    that null-first behavior directly rather than relying on a Postgres-only FK to catch a
+    regression."""
+    h = _auth(client)
+    created = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Rust roles",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+        },
+    ).get_json()
+    channel = _create_channel(client, h)
+
+    from jae.core.models import Job, NotificationLog, User
+    from jae.extensions import db
+
+    with app.app_context():
+        user = db.session.query(User).filter_by(email="a@example.com").one()
+        job = Job(dedup_hash="h-fk-test", company="Acme", title="SWE", source_key="greenhouse")
+        db.session.add(job)
+        db.session.flush()
+        log = NotificationLog(
+            user_id=user.id,
+            channel_id=channel["id"],
+            job_id=job.id,
+            rule_id=created["id"],
+            status="sent",
+        )
+        db.session.add(log)
+        db.session.commit()
+        log_id = log.id
+
+    resp = client.delete(f"/api/watch-rules/{created['id']}", headers=h)
+    assert resp.status_code == 204
+
+    with app.app_context():
+        refreshed = db.session.get(NotificationLog, log_id)
+        assert refreshed is not None  # the log row survives the rule's deletion
+        assert refreshed.rule_id is None  # detached, not left dangling
 
 
 def test_watch_rule_cross_user_404_on_put_and_delete(client: FlaskClient) -> None:

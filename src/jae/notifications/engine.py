@@ -104,14 +104,17 @@ def _location_ok_for_notify(user_id: int, job: Job, rule: WatchRule) -> bool:
     return verdict
 
 
-def _digest_text(entries: list[tuple[Job, int | None]]) -> str:
+def _digest_text(entries: list[tuple[Job, int | None, WatchRule]]) -> str:
     """entries pairs each catalog Job with this user's deterministic score (from job_user_state,
-    None if never scored for this user) -- the score is per-user, so it can't live on Job."""
+    None if never scored for this user -- the score is per-user, so it can't live on Job) and
+    the WatchRule that matched it (a user may have several active rules, so naming which one
+    matched disambiguates the digest; a job matched by more than one rule on this channel is
+    tagged with the first rule that matched it -- see _notify_after_run's per-channel dedup)."""
     lines = [f"\U0001f3af {len(entries)} new matches:"]
-    for job, det_score in entries:
+    for job, det_score, rule in entries:
         score = f" ({det_score})" if det_score is not None else ""
         link = f" — {job.apply_url}" if job.apply_url else ""
-        lines.append(f"• {job.company} — {job.title}{score}{link}")
+        lines.append(f"• {job.company} — {job.title}{score} · watch: {rule.name}{link}")
     return "\n".join(lines)
 
 
@@ -203,7 +206,7 @@ def _notify_after_run(user_id: int, run_started_at: datetime) -> int:
         if _in_quiet_hours(channel):
             _log.info("notify_skipped_quiet_hours", user_id=user_id, channel_id=channel_id)
             continue
-        digest_entries = [(job, det_score_by_job_id.get(job.id)) for job, _ in entries]
+        digest_entries = [(job, det_score_by_job_id.get(job.id), rule) for job, rule in entries]
         ok, error = notifier.send_to_channel(channel, _digest_text(digest_entries))
         status = "sent" if ok else "failed"
         for job, rule in entries:

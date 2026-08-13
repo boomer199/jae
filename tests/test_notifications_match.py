@@ -117,28 +117,46 @@ def test_matches_case_insensitive(app: Flask) -> None:
         assert matches(job, rule) is True
 
 
-def test_matches_empty_title_keywords_is_false(app: Flask) -> None:
+def test_matches_empty_title_keywords_matches_any_title_if_description_hits(app: Flask) -> None:
     with app.app_context():
         user = _make_user()
         rule = _make_rule(user.id, [], ["distributed"])
-        job = _make_job(user.id)
+        job = _make_job(user.id, title="Anything At All")
+        assert matches(job, rule) is True
+
+
+def test_matches_empty_title_keywords_still_requires_description_hit(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], ["kubernetes"])
+        job = _make_job(user.id)  # description has no "kubernetes"
         assert matches(job, rule) is False
 
 
-def test_matches_empty_description_keywords_is_false(app: Flask) -> None:
+def test_matches_empty_description_keywords_matches_any_description_if_title_hits(
+    app: Flask,
+) -> None:
     with app.app_context():
         user = _make_user()
         rule = _make_rule(user.id, ["rust"], [])
-        job = _make_job(user.id)
+        job = _make_job(user.id, description="Nothing relevant here at all.")
+        assert matches(job, rule) is True
+
+
+def test_matches_empty_description_keywords_still_requires_title_hit(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["python"], [])
+        job = _make_job(user.id)  # title has no "python"
         assert matches(job, rule) is False
 
 
-def test_matches_empty_both_is_false(app: Flask) -> None:
+def test_matches_empty_both_matches_everything(app: Flask) -> None:
     with app.app_context():
         user = _make_user()
         rule = _make_rule(user.id, [], [])
-        job = _make_job(user.id)
-        assert matches(job, rule) is False
+        job = _make_job(user.id, title="Anything", description="Whatever")
+        assert matches(job, rule) is True
 
 
 def test_matches_any_of_multiple_title_keywords(app: Flask) -> None:
@@ -197,6 +215,38 @@ def test_preview_count_counts_matching_active_jobs_scope_all(app: Flask) -> None
         _make_job(user.id, title="Rust Engineer 2", description="distributed systems too")
         _make_job(user.id, title="Python Engineer", description="distributed systems")
         assert preview_count(user.id, rule) == 2
+
+
+def test_preview_count_empty_title_keywords_matches_regardless_of_title(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], ["distributed"], scope="all")
+        _make_job(user.id, title="Rust Engineer", description="distributed systems")
+        _make_job(user.id, title="Totally Different Title", description="distributed systems")
+        _make_job(user.id, title="Python Engineer", description="no relevant hit")
+        assert preview_count(user.id, rule) == 2
+
+
+def test_preview_count_empty_description_keywords_matches_regardless_of_description(
+    app: Flask,
+) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], [], scope="all")
+        _make_job(user.id, title="Rust Engineer", description="distributed systems")
+        _make_job(user.id, title="Rust Engineer 2", description="whatever, no keyword here")
+        _make_job(user.id, title="Python Engineer", description="distributed systems")
+        assert preview_count(user.id, rule) == 2
+
+
+def test_preview_count_both_empty_matches_every_active_job_in_scope(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], [], scope="all")
+        _make_job(user.id, title="Rust Engineer", description="distributed systems")
+        _make_job(user.id, title="Anything", description="Whatever")
+        _make_job(user.id, title="Nothing Special", description="No keywords here", is_active=False)
+        assert preview_count(user.id, rule) == 2  # the inactive job is still excluded
 
 
 def test_preview_count_excludes_inactive_jobs(app: Flask) -> None:

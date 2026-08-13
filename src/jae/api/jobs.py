@@ -12,11 +12,11 @@ from typing import Any
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
-from sqlalchemy import nulls_last, or_
+from sqlalchemy import false, func, nulls_last, or_
 from sqlalchemy.orm import load_only
 
 from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuerySchema
-from jae.core.models import Job, JobSource, JobUserState
+from jae.core.models import FavoriteCompany, Job, JobSource, JobUserState
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.scoring import deterministic
@@ -78,6 +78,7 @@ class Jobs(MethodView):
         posted_before = query_args["posted_before"]
         review_status = query_args["review_status"]
         include_inactive = query_args["include_inactive"]
+        favorites_only = query_args["favorites_only"]
         # Load only the columns the list response uses — never the fat description/JSON blobs
         # (descriptions total ~108MB); pulling them per page thrashes the RDS cache.
         query = (
@@ -100,6 +101,23 @@ class Jobs(MethodView):
         )
         if not include_inactive:
             query = query.filter(Job.is_active.is_(True))
+        if favorites_only:
+            favorites = db.session.query(FavoriteCompany).filter_by(user_id=uid).all()
+            favorite_companies = {f.company.lower() for f in favorites}
+            favorite_source_ids = {
+                f.job_source_id for f in favorites if f.job_source_id is not None
+            }
+            if favorite_companies or favorite_source_ids:
+                query = query.filter(
+                    or_(
+                        func.lower(Job.company).in_(favorite_companies),
+                        Job.job_source_id.in_(favorite_source_ids),
+                    )
+                )
+            else:
+                # No favorites at all -- an empty `.in_([])` on both sides would already
+                # evaluate to "no rows", but guard explicitly rather than rely on that.
+                query = query.filter(false())
         if q:
             query = query.filter(or_(Job.company.ilike(f"%{q}%"), Job.title.ilike(f"%{q}%")))
         if title:

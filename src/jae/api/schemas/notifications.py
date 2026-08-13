@@ -31,8 +31,11 @@ def _valid_timezone(value: str) -> None:
 
 
 def _valid_keywords(values: list[str]) -> None:
-    if not any(isinstance(v, str) and v.strip() for v in values):
-        raise ValidationError("Must include at least one non-empty keyword.")
+    """An empty list is valid -- it means "match all" on that side (see match.matches). A
+    non-empty list, though, must contain only non-blank keywords -- a list of pure whitespace
+    is neither a deliberate "match all" nor a usable keyword set."""
+    if values and not all(isinstance(v, str) and v.strip() for v in values):
+        raise ValidationError("Keywords must be non-empty strings.")
 
 
 class FavoriteCompanySchema(Schema):
@@ -57,8 +60,8 @@ class CompanySearchResultSchema(Schema):
 class WatchRuleSchema(Schema):
     id = fields.Integer(dump_only=True)
     name = fields.String(required=True, validate=validate.Length(min=1))
-    title_keywords = fields.List(fields.String(), required=True, validate=_valid_keywords)
-    description_keywords = fields.List(fields.String(), required=True, validate=_valid_keywords)
+    title_keywords = fields.List(fields.String(), load_default=list, validate=_valid_keywords)
+    description_keywords = fields.List(fields.String(), load_default=list, validate=_valid_keywords)
     scope = fields.String(required=True, validate=validate.OneOf(SCOPE_CHOICES))
     channel_ids = fields.List(fields.Integer(), required=True)
     is_active = fields.Boolean(load_default=True)

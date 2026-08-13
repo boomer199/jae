@@ -721,6 +721,125 @@ def test_jobs_list_structured_filters_combine_with_and(client: FlaskClient, app:
     assert [j["id"] for j in body["items"]] == [ids["base"]]
 
 
+def test_jobs_list_favorites_only_matches_by_company_or_source_id(
+    client: FlaskClient, app: Any
+) -> None:
+    """favorites_only=true restricts the catalog to jobs whose (lowercased) company or
+    job_source_id is one of the current user's favorites -- an OR across the two, mirroring
+    match.in_scope's favorites semantics."""
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import FavoriteCompany, Job, JobSource, User
+        from jae.extensions import db
+
+        user = db.session.query(User).filter_by(email="a@example.com").one()
+        fav_source = JobSource(user_id=None, key="fav-src", source_type="greenhouse", config={})
+        other_source = JobSource(user_id=None, key="other-src", source_type="greenhouse", config={})
+        db.session.add_all([fav_source, other_source])
+        db.session.commit()
+
+        db.session.add(FavoriteCompany(user_id=user.id, company="Acme"))
+        db.session.add(
+            FavoriteCompany(user_id=user.id, company="By Source Co", job_source_id=fav_source.id)
+        )
+        db.session.commit()
+
+        by_company = Job(  # matches by lowercased company name, not source
+            dedup_hash="fav-1",
+            company="ACME",
+            title="Backend Engineer",
+            source_key="greenhouse",
+            job_source_id=other_source.id,
+        )
+        by_source = Job(  # matches by job_source_id, not company
+            dedup_hash="fav-2",
+            company="Totally Different Co",
+            title="SWE",
+            source_key="greenhouse",
+            job_source_id=fav_source.id,
+        )
+        neither = Job(
+            dedup_hash="fav-3",
+            company="Nobody Cares LLC",
+            title="PM",
+            source_key="greenhouse",
+            job_source_id=other_source.id,
+        )
+        db.session.add_all([by_company, by_source, neither])
+        db.session.commit()
+        by_company_id, by_source_id, neither_id = by_company.id, by_source.id, neither.id
+
+    body = client.get("/api/jobs?favorites_only=true", headers=h).get_json()
+    got = {j["id"] for j in body["items"]}
+    assert got == {by_company_id, by_source_id}
+    assert neither_id not in got
+
+
+def test_jobs_list_favorites_only_with_no_favorites_returns_empty_not_500(
+    client: FlaskClient, app: Any
+) -> None:
+    """With zero favorites, both the company and source-id sets are empty -- an unguarded
+    `.in_([])` must still yield zero rows, not error."""
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import Job
+        from jae.extensions import db
+
+        db.session.add(Job(dedup_hash="nf-1", company="Acme", title="SWE", source_key="greenhouse"))
+        db.session.commit()
+
+    resp = client.get("/api/jobs?favorites_only=true", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json()["items"] == []
+
+
+def test_jobs_list_favorites_only_combines_with_title_filter_by_and(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import FavoriteCompany, Job, User
+        from jae.extensions import db
+
+        user = db.session.query(User).filter_by(email="a@example.com").one()
+        db.session.add(FavoriteCompany(user_id=user.id, company="Acme"))
+        db.session.commit()
+
+        matching = Job(
+            dedup_hash="fc-1", company="Acme", title="Backend Engineer", source_key="greenhouse"
+        )
+        wrong_title = Job(
+            dedup_hash="fc-2", company="Acme", title="Product Manager", source_key="greenhouse"
+        )
+        not_favorite = Job(
+            dedup_hash="fc-3",
+            company="Other Co",
+            title="Backend Engineer",
+            source_key="greenhouse",
+        )
+        db.session.add_all([matching, wrong_title, not_favorite])
+        db.session.commit()
+        matching_id = matching.id
+
+    body = client.get("/api/jobs?favorites_only=true&title=backend", headers=h).get_json()
+    assert [j["id"] for j in body["items"]] == [matching_id]
+
+
+def test_jobs_list_favorites_only_defaults_to_false(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    with app.app_context():
+        from jae.core.models import Job
+        from jae.extensions import db
+
+        db.session.add(
+            Job(dedup_hash="def-1", company="Whatever Co", title="SWE", source_key="greenhouse")
+        )
+        db.session.commit()
+
+    body = client.get("/api/jobs", headers=h).get_json()
+    assert len(body["items"]) == 1
+
+
 def test_jobs_list_title_filter_treats_injection_payload_as_literal_substring(
     client: FlaskClient, app: Any
 ) -> None:

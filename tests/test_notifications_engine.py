@@ -59,10 +59,11 @@ def _make_rule(
     description_keywords: list[str] | None = None,
     is_active: bool = True,
     location_filter: str | None = None,
+    name: str = "rust roles",
 ) -> WatchRule:
     rule = WatchRule(
         user_id=user_id,
-        name="rust roles",
+        name=name,
         title_keywords=title_keywords if title_keywords is not None else ["rust"],
         description_keywords=description_keywords
         if description_keywords is not None
@@ -338,7 +339,8 @@ def test_notify_after_run_digest_text_omits_link_when_apply_url_is_empty(
 
         text = captured["text"]
         assert "None" not in text
-        assert text.rstrip().endswith("No Link Rust Role")
+        assert "No Link Rust Role" in text
+        assert text.rstrip().endswith("watch: rust roles")
 
 
 def test_notify_after_run_never_raises_when_notifier_blows_up(
@@ -399,6 +401,51 @@ def test_notify_after_run_digest_text_lists_matched_jobs_and_score(
         assert "https://acme.example/a" in text
         assert "Beta Co" in text and "Rust Engineer B" in text
         assert "https://beta.example/b" in text
+        # Both lines are tagged with the matching watch rule's name -- a user may have several.
+        assert text.count("watch: rust roles") == 2
+
+
+def test_notify_after_run_digest_text_tags_each_job_with_its_own_matching_rule(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user with several active rules fanning into the same channel sees each job tagged
+    with the specific rule that matched it, not just any rule name."""
+    with app.app_context():
+        user = _make_user()
+        channel = _make_channel(user.id)
+        _make_rule(
+            user.id,
+            [channel.id],
+            name="rust roles",
+            title_keywords=["rust"],
+            description_keywords=["distributed"],
+        )
+        _make_rule(
+            user.id,
+            [channel.id],
+            name="python roles",
+            title_keywords=["python"],
+            description_keywords=["distributed"],
+        )
+        _make_job(user.id, title="Senior Rust Engineer", company="Acme")
+        _make_job(user.id, title="Senior Python Engineer", company="Beta Co")
+        db.session.commit()
+
+        captured: dict[str, str] = {}
+
+        def fake_send(ch: NotificationChannel, text: str) -> tuple[bool, str | None]:
+            captured["text"] = text
+            return True, None
+
+        monkeypatch.setattr(notifier, "send_to_channel", fake_send)
+
+        engine.notify_after_run(user.id, _run_started_before_now())
+
+        text = captured["text"]
+        rust_line = next(line for line in text.splitlines() if "Rust Engineer" in line)
+        python_line = next(line for line in text.splitlines() if "Python Engineer" in line)
+        assert "watch: rust roles" in rust_line
+        assert "watch: python roles" in python_line
 
 
 def test_notify_after_run_us_only_rule_drops_foreign_job_but_pings_us_job(
