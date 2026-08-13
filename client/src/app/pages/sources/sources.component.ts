@@ -17,6 +17,7 @@ import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component'
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { SourceRowComponent } from './source-row.component';
 import { RunProgressComponent } from './run-progress.component';
+import { SourceSuggestionsComponent } from './source-suggestions.component';
 
 const TIER_BY_TYPE: Record<string, string> = {
   greenhouse: 'Standard ATS',
@@ -93,6 +94,7 @@ const healthOf = (sources: Source[]): TierHealth =>
     SkeletonComponent,
     SourceRowComponent,
     RunProgressComponent,
+    SourceSuggestionsComponent,
   ],
   templateUrl: './sources.component.html',
 })
