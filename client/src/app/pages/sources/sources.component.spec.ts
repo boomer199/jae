@@ -61,7 +61,7 @@ describe('SourcesComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).not.toContain('stripe');
+    expect(el.querySelector('jae-source-row')).toBeNull();
     expect(tierHeader(fixture, 'Standard ATS').getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -85,12 +85,13 @@ describe('SourcesComponent', () => {
 
     header.click();
     fixture.detectChanges();
+    expect(el.querySelector('jae-source-row')).not.toBeNull();
     expect(el.textContent).toContain('stripe');
     expect(header.getAttribute('aria-expanded')).toBe('true');
 
     header.click();
     fixture.detectChanges();
-    expect(el.textContent).not.toContain('stripe');
+    expect(el.querySelector('jae-source-row')).toBeNull();
     expect(header.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -153,7 +154,7 @@ describe('SourcesComponent', () => {
     tierHeader(fixture, 'Standard ATS').click();
     fixture.detectChanges();
 
-    expect(el.textContent).toContain('stripe');
+    expect(el.querySelector('jae-source-row')).not.toBeNull();
     expect(el.textContent).not.toContain('notion-vc');
   });
 });

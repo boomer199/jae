@@ -87,6 +87,28 @@ describe('SourceSuggestionsComponent', () => {
     expect(el.textContent).toContain('Suggested — pending review.');
   });
 
+  it('shows the board-slug help matching the selected source type, updating when it changes', async () => {
+    const { fixture, http } = setup();
+    flushInitial(http);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('How to find the board slug');
+    expect(el.textContent).toContain('You can only suggest ATSes JAE supports');
+    // Greenhouse is the default selection.
+    expect(el.textContent).toContain('boards.greenhouse.io/stripe → slug is stripe');
+
+    const typeSelect = el.querySelector('select') as HTMLSelectElement;
+    expect(typeSelect).toBeTruthy();
+    typeSelect.value = 'workday';
+    typeSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Workday sources are more complex');
+    expect(el.textContent).not.toContain('boards.greenhouse.io/stripe');
+  });
+
   it('shows an inline message on a 409 duplicate response', async () => {
     const { fixture, http } = setup();
     flushInitial(http);

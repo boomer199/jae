@@ -281,6 +281,36 @@ describe('InboxComponent', () => {
     }
   });
 
+  it('checking "Favorites only" re-fetches with favorites_only: true, and Clear filters resets it', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    const listJobsSpy = vi
+      .spyOn(jobsService, 'listJobs')
+      .mockReturnValue(of({ items: [], page: 1, per_page: 25, total: 0 }));
+
+    const fixture = TestBed.createComponent(InboxComponent);
+    fixture.detectChanges();
+
+    expect(listJobsSpy.mock.calls[0][0]).not.toHaveProperty('favorites_only');
+
+    const el = fixture.nativeElement as HTMLElement;
+    const favCheckbox = el.querySelector('input[aria-label="Favorites only"]') as HTMLInputElement;
+    expect(favCheckbox).toBeTruthy();
+    favCheckbox.checked = true;
+    favCheckbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ favorites_only: true, page: 1 }));
+
+    const clearButton = findButton(el, 'Clear filters');
+    clearButton.dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+
+    expect(listJobsSpy.mock.calls.at(-1)?.[0]).not.toHaveProperty('favorites_only');
+  });
+
   it('clamps an out-of-range Min score input to 100 before sending it (backend rejects >100)', async () => {
     vi.useFakeTimers();
     try {
@@ -592,7 +622,9 @@ describe('InboxComponent', () => {
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
-    const rowCheckboxes = Array.from(el.querySelectorAll('input[type="checkbox"]')).slice(1) as HTMLInputElement[];
+    const rowCheckboxes = Array.from(el.querySelectorAll('input[aria-label^="Select "]')).filter(
+      (c) => c.getAttribute('aria-label') !== 'Select all loaded',
+    ) as HTMLInputElement[];
     expect(rowCheckboxes.length).toBe(2);
     for (const box of rowCheckboxes) {
       box.checked = true;

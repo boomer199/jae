@@ -105,6 +105,7 @@ export class InboxComponent implements OnDestroy {
   readonly minDeterministicScore = signal<number | null>(null);
   readonly minAiScore = signal<number | null>(null);
   readonly postedAfter = signal('');
+  readonly favoritesOnly = signal(false);
   readonly hasActiveFilters = computed(
     () =>
       !!this.title() ||
@@ -112,7 +113,8 @@ export class InboxComponent implements OnDestroy {
       !!this.sourceType() ||
       this.minDeterministicScore() != null ||
       this.minAiScore() != null ||
-      !!this.postedAfter(),
+      !!this.postedAfter() ||
+      this.favoritesOnly(),
   );
   readonly sortOptions = SORT_OPTIONS;
   readonly reviewStatus = signal<ReviewStatus>('new');
@@ -218,6 +220,11 @@ export class InboxComponent implements OnDestroy {
     this.resetAndFetch();
   }
 
+  onFavoritesOnlyChange(checked: boolean): void {
+    this.favoritesOnly.set(checked);
+    this.resetAndFetch();
+  }
+
   clearFilters(): void {
     if (!this.hasActiveFilters()) return;
     for (const timer of Object.values(this.filterTimers)) clearTimeout(timer);
@@ -227,6 +234,7 @@ export class InboxComponent implements OnDestroy {
     this.minDeterministicScore.set(null);
     this.minAiScore.set(null);
     this.postedAfter.set('');
+    this.favoritesOnly.set(false);
     this.resetAndFetch();
   }
 
@@ -467,6 +475,7 @@ export class InboxComponent implements OnDestroy {
     if (this.minDeterministicScore() != null) params.min_deterministic_score = this.minDeterministicScore()!;
     if (this.minAiScore() != null) params.min_ai_score = this.minAiScore()!;
     if (this.postedAfter()) params.posted_after = this.postedAfter();
+    if (this.favoritesOnly()) params.favorites_only = true;
 
     this.api.listJobs(params).subscribe({
       next: (res) => {

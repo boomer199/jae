@@ -18,6 +18,28 @@ const SOURCE_TYPE_OPTIONS: SelectOption[] = [
   { value: 'gem', label: 'Gem' },
 ];
 
+/** Per-ATS guidance for finding the board slug, shown for the selected source type. */
+interface SlugHelp {
+  pattern: string;
+  example?: string;
+  note?: string;
+}
+
+const SLUG_HELP: Record<string, SlugHelp> = {
+  greenhouse: { pattern: 'boards.greenhouse.io/{slug}', example: 'boards.greenhouse.io/stripe → slug is stripe' },
+  lever: { pattern: 'jobs.lever.co/{slug}', example: 'jobs.lever.co/stripe → slug is stripe' },
+  ashby: { pattern: 'jobs.ashbyhq.com/{slug}', example: 'jobs.ashbyhq.com/ramp → slug is ramp' },
+  smartrecruiters: {
+    pattern: 'careers.smartrecruiters.com/{slug}',
+    example: 'The company token in the URL, e.g. Square',
+  },
+  gem: { pattern: 'The board token in the Gem careers URL' },
+  workday: {
+    pattern: 'Tenant host + path (advanced)',
+    note: 'Workday sources are more complex — include the full careers URL in the company/label field and an admin will configure it.',
+  },
+};
+
 const STATUS_BADGE_BASE = 'rounded-control px-2 py-0.5 text-xs font-semibold';
 const STATUS_BADGE_TONE: Record<string, string> = {
   pending: 'bg-warn text-bg',
@@ -44,6 +66,7 @@ export class SourceSuggestionsComponent {
   readonly submitError = signal<string | null>(null);
   readonly submitSuccess = signal(false);
   readonly canSubmit = computed(() => this.newKey().trim().length > 0 && !this.submitting());
+  readonly slugHelp = computed<SlugHelp>(() => SLUG_HELP[this.newSourceType()] ?? SLUG_HELP['greenhouse']);
 
   // My suggestions
   readonly mySuggestions = signal<SourceSuggestion[]>([]);

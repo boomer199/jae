@@ -282,12 +282,9 @@ export class NotificationsSectionComponent {
     this.editChannelIds.update((s) => withToggled(s, channelId, checked));
   }
 
+  /** A rule needs a name; either/both keyword lists may be empty (empty = match any). */
   canAddRule(): boolean {
-    return (
-      this.newRuleName().trim().length > 0 &&
-      fromListText(this.newTitleKeywords()).length > 0 &&
-      fromListText(this.newDescriptionKeywords()).length > 0
-    );
+    return this.newRuleName().trim().length > 0;
   }
 
   addRule(): void {
@@ -345,7 +342,7 @@ export class NotificationsSectionComponent {
     const name = this.editRuleName().trim();
     const titleKeywords = fromListText(this.editTitleKeywords());
     const descriptionKeywords = fromListText(this.editDescriptionKeywords());
-    if (!name || titleKeywords.length === 0 || descriptionKeywords.length === 0) return;
+    if (!name) return;
     this.savingRuleEdit.set(true);
     this.rulesApi
       .updateWatchRule({

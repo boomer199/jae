@@ -268,6 +268,50 @@ describe('NotificationsSectionComponent', () => {
     });
   });
 
+  it('adds a rule with blank keyword fields, sending empty keyword lists (match any)', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const nameInput = Array.from(el.querySelectorAll('input[type="text"]')).find((i) =>
+      (i as HTMLInputElement).closest('label')?.textContent?.includes('Name'),
+    ) as HTMLInputElement;
+    nameInput.value = 'Any role at a favorite';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Both keyword textareas are left blank — the Add rule button must still be enabled.
+    const addButton = findButton(el, 'Add rule');
+    expect(addButton.disabled).toBe(false);
+    addButton.dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'POST');
+    expect(req.request.body).toEqual({
+      name: 'Any role at a favorite',
+      title_keywords: [],
+      description_keywords: [],
+      scope: 'favorites',
+      channel_ids: [],
+      is_active: true,
+      location_filter: null,
+    });
+    req.flush({
+      id: 12,
+      name: 'Any role at a favorite',
+      title_keywords: [],
+      description_keywords: [],
+      scope: 'favorites',
+      channel_ids: [],
+      is_active: true,
+      location_filter: null,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Any role at a favorite');
+  });
+
   it('editing a rule calls updateWatchRule with the edited fields', async () => {
     const { fixture, http } = setup();
     await fixture.whenStable();

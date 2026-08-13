@@ -184,6 +184,16 @@
       (change)="onDateChange($any($event.target).value)"
     />
   </label>
+  <label class="flex items-center gap-2 pb-2 text-sm text-ink">
+    <input
+      type="checkbox"
+      aria-label="Favorites only"
+      class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+      [checked]="favoritesOnly()"
+      (change)="onFavoritesOnlyChange($any($event.target).checked)"
+    />
+    Favorites only
+  </label>
   @if (hasActiveFilters()) {
     <button
       type="button"
