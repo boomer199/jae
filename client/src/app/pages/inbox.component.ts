@@ -1,7 +1,7 @@
 /**
  * Job Inbox — a keyboard-first triage surface over GET /api/jobs: review-status tabs, per-row +
- * bulk Track/Reject, search/date/sort/infinite-scroll, plus Run-discovery/Run-AI-scoring actions
- * with polling.
+ * bulk Track/Reject, search/structured filters (title/location/source/score/date)/sort/infinite-
+ * scroll, plus Run-discovery/Run-AI-scoring actions with polling.
  */
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -57,6 +57,16 @@ const DISCOVERY_POLL_ERROR = 'Lost connection while checking discovery progress.
 const AI_ESTIMATE_ERROR = 'Could not load the AI cost estimate.';
 const AI_RUN_ERROR = 'Could not start AI scoring.';
 const AI_POLL_ERROR = 'Lost connection while checking AI scoring progress.';
+const LIST_JOBS_ERROR = 'Could not load jobs — try adjusting your filters.';
+
+/** Empty input clears the score filter. Non-numeric input also clears it; anything else is
+ * rounded and clamped to [0, 100] so it can never trip the backend's integer range validation. */
+function parseScoreInput(value: string): number | null {
+  if (value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
 
 @Component({
   selector: 'jae-inbox',
@@ -86,9 +96,24 @@ export class InboxComponent implements OnDestroy {
   readonly total = signal(0);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
+  readonly listError = signal<string | null>(null);
   readonly sort = signal<SortValue>('recent');
   readonly q = signal('');
+  readonly title = signal('');
+  readonly location = signal('');
+  readonly sourceType = signal('');
+  readonly minDeterministicScore = signal<number | null>(null);
+  readonly minAiScore = signal<number | null>(null);
   readonly postedAfter = signal('');
+  readonly hasActiveFilters = computed(
+    () =>
+      !!this.title() ||
+      !!this.location() ||
+      !!this.sourceType() ||
+      this.minDeterministicScore() != null ||
+      this.minAiScore() != null ||
+      !!this.postedAfter(),
+  );
   readonly sortOptions = SORT_OPTIONS;
   readonly reviewStatus = signal<ReviewStatus>('new');
   readonly reviewStatusOptions = REVIEW_STATUS_OPTIONS;
@@ -127,6 +152,7 @@ export class InboxComponent implements OnDestroy {
 
   private page = 1;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly filterTimers: Partial<Record<string, ReturnType<typeof setTimeout>>> = {};
   private discoveryPollSub: Subscription | null = null;
   private aiPollSub: Subscription | null = null;
   private sentinelObserver: IntersectionObserver | null = null;
@@ -150,6 +176,7 @@ export class InboxComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.searchTimer);
+    for (const timer of Object.values(this.filterTimers)) clearTimeout(timer);
     this.discoveryPollSub?.unsubscribe();
     this.aiPollSub?.unsubscribe();
     this.sentinelObserver?.disconnect();
@@ -161,13 +188,44 @@ export class InboxComponent implements OnDestroy {
     this.searchTimer = setTimeout(() => this.resetAndFetch(), SEARCH_DEBOUNCE_MS);
   }
 
+  onTitleInput(value: string): void {
+    this.title.set(value);
+    this.debounceFilter('title');
+  }
+
+  onLocationInput(value: string): void {
+    this.location.set(value);
+    this.debounceFilter('location');
+  }
+
+  onSourceTypeInput(value: string): void {
+    this.sourceType.set(value);
+    this.debounceFilter('sourceType');
+  }
+
+  onMinDeterministicScoreInput(value: string): void {
+    this.minDeterministicScore.set(parseScoreInput(value));
+    this.debounceFilter('minDeterministicScore');
+  }
+
+  onMinAiScoreInput(value: string): void {
+    this.minAiScore.set(parseScoreInput(value));
+    this.debounceFilter('minAiScore');
+  }
+
   onDateChange(value: string): void {
     this.postedAfter.set(value);
     this.resetAndFetch();
   }
 
-  clearDateFilter(): void {
-    if (!this.postedAfter()) return;
+  clearFilters(): void {
+    if (!this.hasActiveFilters()) return;
+    for (const timer of Object.values(this.filterTimers)) clearTimeout(timer);
+    this.title.set('');
+    this.location.set('');
+    this.sourceType.set('');
+    this.minDeterministicScore.set(null);
+    this.minAiScore.set(null);
     this.postedAfter.set('');
     this.resetAndFetch();
   }
@@ -379,6 +437,11 @@ export class InboxComponent implements OnDestroy {
       });
   }
 
+  private debounceFilter(key: string): void {
+    clearTimeout(this.filterTimers[key]);
+    this.filterTimers[key] = setTimeout(() => this.resetAndFetch(), SEARCH_DEBOUNCE_MS);
+  }
+
   private resetAndFetch(): void {
     this.page = 1;
     this.items.set([]);
@@ -395,15 +458,31 @@ export class InboxComponent implements OnDestroy {
     const params: ListJobs$Params = { page, sort: this.sort(), review_status: this.reviewStatus() };
     const q = this.q().trim();
     if (q) params.q = q;
+    const title = this.title().trim();
+    if (title) params.title = title;
+    const location = this.location().trim();
+    if (location) params.location = location;
+    const sourceType = this.sourceType().trim();
+    if (sourceType) params.source_type = sourceType;
+    if (this.minDeterministicScore() != null) params.min_deterministic_score = this.minDeterministicScore()!;
+    if (this.minAiScore() != null) params.min_ai_score = this.minAiScore()!;
     if (this.postedAfter()) params.posted_after = this.postedAfter();
 
-    this.api.listJobs(params).subscribe((res) => {
-      const newItems = res.items ?? [];
-      this.items.update((current) => (isFirst ? newItems : [...current, ...newItems]));
-      this.total.set(res.total ?? this.items().length);
-      this.page = page;
-      this.loading.set(false);
-      this.loadingMore.set(false);
+    this.api.listJobs(params).subscribe({
+      next: (res) => {
+        this.listError.set(null);
+        const newItems = res.items ?? [];
+        this.items.update((current) => (isFirst ? newItems : [...current, ...newItems]));
+        this.total.set(res.total ?? this.items().length);
+        this.page = page;
+        this.loading.set(false);
+        this.loadingMore.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadingMore.set(false);
+        this.listError.set(LIST_JOBS_ERROR);
+      },
     });
   }
 

@@ -1,7 +1,8 @@
 /** Unit test for InboxComponent — discovered-jobs list + score badges + sort (as before), plus
- * debounced search, the posted-after date filter, infinite-scroll pagination, the Run
- * discovery / Run AI scoring actions (incl. progress polling and the no-key 422 path), and the
- * triage additions: review-status tabs, per-row/bulk Track/Reject, and j/k/t/r/o keyboard. */
+ * debounced search, the structured filters panel (title/location/source/scores/posted-after) +
+ * Clear filters, infinite-scroll pagination, the Run discovery / Run AI scoring actions (incl.
+ * progress polling and the no-key 422 path), and the triage additions: review-status tabs,
+ * per-row/bulk Track/Reject, and j/k/t/r/o keyboard. */
 import { vi } from 'vitest';
 import { of, throwError } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
@@ -203,7 +204,7 @@ describe('InboxComponent', () => {
     }
   });
 
-  it('setting the date filter re-fetches with posted_after, and Clear date resets it', async () => {
+  it('setting the date filter re-fetches with posted_after, and Clear filters resets it', async () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
@@ -224,12 +225,101 @@ describe('InboxComponent', () => {
 
     expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ posted_after: '2026-07-01', page: 1 }));
 
-    const clearButton = findButton(el, 'Clear date');
+    const clearButton = findButton(el, 'Clear filters');
     clearButton.dispatchEvent(new Event('click'));
     fixture.detectChanges();
 
     const lastCall = listJobsSpy.mock.calls.at(-1)?.[0];
     expect(lastCall).not.toHaveProperty('posted_after');
+  });
+
+  it('setting the Title and Min score filters issues requests carrying those params, and Clear filters resets them', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      flushInitialJobs(http);
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+
+      const titleInput = el.querySelector('input[placeholder="e.g. Software Engineer"]') as HTMLInputElement;
+      expect(titleInput).toBeTruthy();
+      titleInput.value = 'Engineer';
+      titleInput.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+
+      let req = http.expectOne((r) => r.url.includes('/api/jobs'));
+      expect(req.request.urlWithParams).toContain('title=Engineer');
+      req.flush({ items: [], page: 1, per_page: 50, total: 0 });
+      fixture.detectChanges();
+
+      // First matching number input is "Min score" (min_deterministic_score); "Min AI score" follows it.
+      const minScoreInput = el.querySelector('input[placeholder="0–100"]') as HTMLInputElement;
+      expect(minScoreInput).toBeTruthy();
+      minScoreInput.value = '75';
+      minScoreInput.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+
+      req = http.expectOne((r) => r.url.includes('/api/jobs'));
+      expect(req.request.urlWithParams).toContain('min_deterministic_score=75');
+      expect(req.request.urlWithParams).toContain('title=Engineer');
+      req.flush({ items: [], page: 1, per_page: 50, total: 0 });
+      fixture.detectChanges();
+
+      const clearButton = findButton(el, 'Clear filters');
+      clearButton.dispatchEvent(new Event('click'));
+      fixture.detectChanges();
+
+      req = http.expectOne((r) => r.url.includes('/api/jobs'));
+      expect(req.request.urlWithParams).not.toContain('title=');
+      expect(req.request.urlWithParams).not.toContain('min_deterministic_score=');
+      req.flush({ items: [], page: 1, per_page: 50, total: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clamps an out-of-range Min score input to 100 before sending it (backend rejects >100)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      flushInitialJobs(http);
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      const minScoreInput = el.querySelector('input[placeholder="0–100"]') as HTMLInputElement;
+      expect(minScoreInput).toBeTruthy();
+      minScoreInput.value = '150';
+      minScoreInput.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(300);
+      fixture.detectChanges();
+
+      const req = http.expectOne((r) => r.url.includes('/api/jobs'));
+      expect(req.request.urlWithParams).toContain('min_deterministic_score=100');
+      req.flush({ items: [], page: 1, per_page: 50, total: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops loading and surfaces an error if listJobs fails, instead of spinning forever', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    vi.spyOn(jobsService, 'listJobs').mockReturnValue(throwError(() => new Error('boom')));
+
+    const fixture = TestBed.createComponent(InboxComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const component = fixture.componentInstance;
+    expect(component.loading()).toBe(false);
+    const message = component.listError();
+    expect(message).toBeTruthy();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(message ?? '');
   });
 
   it('loadMore loads the next page and appends items, stopping once total is reached', async () => {
