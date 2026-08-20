@@ -41,6 +41,13 @@ function findStar(el: HTMLElement, company: string): HTMLButtonElement {
   return star as HTMLButtonElement;
 }
 
+// The advanced filters live behind a Filters toggle now; open the panel so its inputs are in the DOM.
+function openFilters(el: HTMLElement): void {
+  const toggle = el.querySelector('button[aria-label="Toggle filters"]') as HTMLButtonElement | null;
+  if (!toggle) throw new Error('no filters toggle found');
+  toggle.dispatchEvent(new Event('click'));
+}
+
 describe('InboxComponent', () => {
   // InboxPrefsService is root-provided and persists to localStorage; clear it so each test starts
   // from the default view rather than inheriting a prior test's persisted filter/sort.
@@ -191,6 +198,8 @@ describe('InboxComponent', () => {
     await first.whenStable();
 
     const firstEl = first.nativeElement as HTMLElement;
+    openFilters(firstEl);
+    first.detectChanges();
     const titleInput = firstEl.querySelector('input[placeholder="e.g. Software Engineer"]') as HTMLInputElement;
     titleInput.value = 'Engineer';
     titleInput.dispatchEvent(new Event('input'));
@@ -260,6 +269,8 @@ describe('InboxComponent', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
+    openFilters(el);
+    fixture.detectChanges();
     const dateInput = el.querySelector('input[type="date"]') as HTMLInputElement;
     expect(dateInput).toBeTruthy();
     dateInput.value = '2026-07-01';
@@ -284,6 +295,8 @@ describe('InboxComponent', () => {
       fixture.detectChanges();
 
       const el = fixture.nativeElement as HTMLElement;
+      openFilters(el);
+      fixture.detectChanges();
 
       const titleInput = el.querySelector('input[placeholder="e.g. Software Engineer"]') as HTMLInputElement;
       expect(titleInput).toBeTruthy();
@@ -339,6 +352,8 @@ describe('InboxComponent', () => {
     expect(listJobsSpy.mock.calls[0][0]).not.toHaveProperty('favorites_only');
 
     const el = fixture.nativeElement as HTMLElement;
+    openFilters(el);
+    fixture.detectChanges();
     const favCheckbox = el.querySelector('input[aria-label="Favorites only"]') as HTMLInputElement;
     expect(favCheckbox).toBeTruthy();
     favCheckbox.checked = true;
@@ -362,6 +377,8 @@ describe('InboxComponent', () => {
       fixture.detectChanges();
 
       const el = fixture.nativeElement as HTMLElement;
+      openFilters(el);
+      fixture.detectChanges();
       const minScoreInput = el.querySelector('input[placeholder="0–100"]') as HTMLInputElement;
       expect(minScoreInput).toBeTruthy();
       minScoreInput.value = '150';
@@ -736,5 +753,23 @@ describe('InboxComponent', () => {
     fixture.detectChanges();
 
     expect(findStar(el, 'NVIDIA').getAttribute('aria-label')).toBe('Favorite NVIDIA');
+  });
+
+  it('keeps the advanced filters collapsed by default and reveals them via the Filters toggle', async () => {
+    const { fixture, http } = setup();
+    flushInitialJobs(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    // Search and sort stay in the always-visible toolbar; the structured filters start hidden.
+    expect(el.querySelector('input[placeholder="Search company or title"]')).toBeTruthy();
+    expect(el.querySelector('input[placeholder="e.g. Software Engineer"]')).toBeNull();
+
+    openFilters(el);
+    fixture.detectChanges();
+
+    expect(el.querySelector('input[placeholder="e.g. Software Engineer"]')).toBeTruthy();
+    expect(el.querySelector('input[type="date"]')).toBeTruthy();
   });
 });
