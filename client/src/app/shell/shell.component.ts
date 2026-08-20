@@ -8,11 +8,12 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthIndicatorComponent } from './health-indicator.component';
 import { NAV_GROUPS, NavItem } from './nav';
 import { EmailsUnreadStore } from '../pages/emails-unread.store';
+import { TourComponent } from '../pages/tour.component';
 
 @Component({
   selector: 'jae-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, HealthIndicatorComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, HealthIndicatorComponent, TourComponent],
   templateUrl: './shell.component.html',
 })
 export class ShellComponent {

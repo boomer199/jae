@@ -1,0 +1,32 @@
+@if (visible()) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 px-4">
+    <div class="w-full max-w-[520px] rounded-card border border-line bg-surface p-8">
+      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">Here's how JAE works</h1>
+      <p class="mb-6 text-sm text-muted">Four places you'll spend your time. Take a quick look.</p>
+
+      <ul class="flex flex-col gap-4">
+        @for (stop of stops; track stop.area) {
+          <li class="flex gap-3">
+            <span class="mt-1 size-2 flex-none rounded-full bg-accent"></span>
+            <div>
+              <div class="text-sm font-semibold text-ink">{{ stop.area }}</div>
+              <div class="text-sm text-muted">{{ stop.blurb }}</div>
+            </div>
+          </li>
+        }
+      </ul>
+
+      <p class="mt-6 rounded-control border border-line bg-bg px-3 py-2.5 text-xs text-muted">
+        Your data stays yours. Your resume, facts, and writing samples are used only to score jobs
+        and draft materials for you — never shared, never used to train anyone's models.
+      </p>
+
+      <div class="mt-6 flex items-center justify-end gap-3">
+        <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="dismiss()">
+          Skip tour
+        </button>
+        <button jae-button (click)="dismiss()">Got it, let's go</button>
+      </div>
+    </div>
+  </div>
+}

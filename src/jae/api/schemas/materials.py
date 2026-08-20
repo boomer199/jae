@@ -20,6 +20,15 @@ class ResumeDocumentMetaSchema(Schema):
     uploaded_at = UTCDateTime(dump_only=True)
 
 
+class ResumeImportSchema(Schema):
+    """Result of extracting plain text from an uploaded résumé file. `stored_docx` is true only
+    for .docx uploads (kept verbatim as the base résumé for tailoring); PDFs yield text only."""
+
+    filename = fields.String(dump_only=True)
+    text = fields.String(dump_only=True)
+    stored_docx = fields.Boolean(dump_only=True)
+
+
 class MaterialsEstimateQuerySchema(Schema):
     kind = fields.String(required=True, validate=validate.OneOf(KIND_CHOICES))
 
