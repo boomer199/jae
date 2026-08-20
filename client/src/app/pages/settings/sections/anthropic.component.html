@@ -30,25 +30,36 @@
       }
     </div>
 
-    <div class="mt-4">
-      <jae-text-field label="New key" type="password" [(value)]="newKey" />
-    </div>
-    <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-      <button jae-button [disabled]="savingKey() || !newKey().trim()" (click)="saveKey()">
-        {{ savingKey() ? 'Saving…' : 'Save' }}
-      </button>
-      <button jae-button variant="ghost" [disabled]="validating() || !status()?.configured" (click)="validateKey()">
-        {{ validating() ? 'Validating…' : 'Validate' }}
-      </button>
-      @if (validation()) {
-        @if (validation()!.ok) {
-          <span class="text-xs font-semibold text-ok">Key is valid.</span>
-        } @else {
-          <span class="text-xs font-semibold text-danger">{{ validation()!.error ?? 'Invalid key.' }}</span>
+    <!-- Wrapped in a form so the browser doesn't warn about a password field outside one. -->
+    <form autocomplete="off" (submit)="$event.preventDefault()">
+      <div class="mt-4">
+        <jae-text-field label="New key" type="password" [(value)]="newKey" />
+      </div>
+      <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <button jae-button type="button" [disabled]="savingKey() || !newKey().trim()" (click)="saveKey()">
+          {{ savingKey() ? 'Saving…' : 'Save' }}
+        </button>
+        <button
+          jae-button
+          type="button"
+          variant="ghost"
+          [disabled]="validating() || !status()?.configured"
+          (click)="validateKey()"
+        >
+          {{ validating() ? 'Validating…' : 'Validate' }}
+        </button>
+        @if (validation()) {
+          @if (validation()!.ok) {
+            <span class="text-xs font-semibold text-ok">Key is valid.</span>
+          } @else {
+            <span class="text-xs font-semibold text-danger">{{ validation()!.error ?? 'Invalid key.' }}</span>
+          }
         }
-      }
-    </div>
-    <p class="mt-2 text-xs text-muted">Validating checks your key with the selected provider at no token cost.</p>
+      </div>
+      <p class="mt-2 text-xs text-muted">
+        Validating checks your key with the selected provider at no token cost.
+      </p>
+    </form>
   </jae-card>
 
   <jae-card class="mt-6 max-w-xl p-6">

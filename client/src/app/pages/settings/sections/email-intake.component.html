@@ -39,15 +39,18 @@
     </p>
 
     <div class="mt-4 flex flex-col gap-3">
-      <jae-text-field label="Mailbox address" [(value)]="imapUsername" />
-      <div>
-        <jae-text-field label="App password" type="password" [(value)]="imapPasswordInput" />
-        @if (mailboxConnected()) {
-          <p class="mt-1 text-xs font-semibold text-ok">Connected as {{ imapUsername() }}.</p>
-        } @else if (!imapPasswordSet()) {
-          <p class="mt-1 text-xs text-muted">No app password saved yet.</p>
-        }
-      </div>
+      <!-- Wrapped in a form so the browser doesn't warn about a password field outside one. -->
+      <form autocomplete="off" (submit)="$event.preventDefault()" class="flex flex-col gap-3">
+        <jae-text-field label="Mailbox address" [(value)]="imapUsername" />
+        <div>
+          <jae-text-field label="App password" type="password" [(value)]="imapPasswordInput" />
+          @if (mailboxConnected()) {
+            <p class="mt-1 text-xs font-semibold text-ok">Connected as {{ imapUsername() }}.</p>
+          } @else if (!imapPasswordSet()) {
+            <p class="mt-1 text-xs text-muted">No app password saved yet.</p>
+          }
+        </div>
+      </form>
       <p class="text-xs text-muted">
         Using Gmail? Enable 2-Step Verification on your Google account, then generate an App
         password (Google Account → Security → App passwords) and paste it above — not your normal
