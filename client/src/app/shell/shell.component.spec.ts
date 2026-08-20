@@ -11,7 +11,13 @@ import { EmailsUnreadStore } from '../pages/emails-unread.store';
 
 describe('ShellComponent', () => {
   it('renders every nav group and the status footer', async () => {
-    TestBed.configureTestingModule({ providers: [provideRouter([{ path: '**', children: [] }])] });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
@@ -24,7 +30,13 @@ describe('ShellComponent', () => {
   });
 
   it('keeps the nav rail full-height and fixed while only <main> scrolls', async () => {
-    TestBed.configureTestingModule({ providers: [provideRouter([{ path: '**', children: [] }])] });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
@@ -88,6 +100,8 @@ describe('ShellComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: EmailsUnreadStore, useValue: { count: signal(5), urgent: signal(2) } },
       ],
     });
@@ -107,6 +121,8 @@ describe('ShellComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '**', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: EmailsUnreadStore, useValue: { count: signal(5), urgent: signal(0) } },
       ],
     });

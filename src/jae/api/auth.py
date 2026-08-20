@@ -71,6 +71,8 @@ class Login(MethodView):
         if user is None or not verify_password(data["password"], user.password_hash):
             abort(401, message="Invalid email or password.")
         assert user is not None
+        if not user.is_active:
+            abort(403, message="This account has been disabled.")
         return _tokens(user)
 
 
@@ -97,6 +99,7 @@ class Me(MethodView):
         user = db.session.get(User, uid)
         if user is None:
             abort(404, message="User not found.")
+        assert user is not None
         settings = db.session.query(UserSettings).filter_by(user_id=uid).first()
         role_count = db.session.query(RoleType).filter_by(user_id=uid).count()
         return {
@@ -104,5 +107,6 @@ class Me(MethodView):
             "setup": {
                 "has_api_key": bool(settings and settings.anthropic_api_key_encrypted),
                 "role_type_count": role_count,
+                "is_admin": user.is_admin,
             },
         }

@@ -8,6 +8,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthIndicatorComponent } from './health-indicator.component';
 import { NAV_GROUPS, NavItem } from './nav';
 import { EmailsUnreadStore } from '../pages/emails-unread.store';
+import { AuthStore } from '../auth/auth.service';
 
 @Component({
   selector: 'jae-shell',
@@ -17,8 +18,11 @@ import { EmailsUnreadStore } from '../pages/emails-unread.store';
 })
 export class ShellComponent {
   private readonly emailsUnread = inject(EmailsUnreadStore);
+  private readonly auth = inject(AuthStore);
 
   protected readonly groups = NAV_GROUPS;
+  /** Gates the owner-only Admin nav link; set from GET /api/auth/me's setup.is_admin. */
+  protected readonly isAdmin = this.auth.isAdmin;
 
   /** Resolves a nav item's `badge` key to its live count; 0 for items with no badge hook. */
   protected badgeCount(item: NavItem): number {

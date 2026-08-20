@@ -51,7 +51,7 @@ def test_login_and_me_flow(client: FlaskClient) -> None:
     assert me.status_code == 200
     body = me.get_json()
     assert body["user"]["email"] == "a@example.com"
-    assert body["setup"] == {"has_api_key": False, "role_type_count": 0}
+    assert body["setup"] == {"has_api_key": False, "role_type_count": 0, "is_admin": False}
 
 
 def test_login_bad_password_401(client: FlaskClient) -> None:

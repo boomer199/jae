@@ -23,6 +23,7 @@ class UserSchema(Schema):
 class SetupSchema(Schema):
     has_api_key = fields.Boolean()
     role_type_count = fields.Integer()
+    is_admin = fields.Boolean()
 
 
 class TokenPairSchema(Schema):

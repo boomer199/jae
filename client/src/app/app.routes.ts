@@ -32,7 +32,9 @@ import { ApplicationDetailComponent } from './pages/application-detail/applicati
 import { FollowUpsComponent } from './pages/followups/followups.component';
 import { EmailsComponent } from './pages/emails/emails.component';
 import { InsightsComponent } from './pages/insights/insights.component';
+import { AdminComponent } from './pages/admin/admin.component';
 import { authGuard } from './auth/auth.guard';
+import { adminGuard } from './auth/admin.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
   component: PlaceholderPageComponent,
@@ -61,6 +63,7 @@ export const routes: Routes = [
       { path: 'materials', ...placeholder('Materials', 'Phase 7', 'Tailored resumes, cover letters, and Q&A drafts.') },
       { path: 'network', ...placeholder('Network', 'Phase 8', 'Your imported connections, matched to companies.') },
       { path: 'insights', component: InsightsComponent },
+      { path: 'admin', component: AdminComponent, canActivate: [adminGuard] },
       {
         path: 'settings',
         component: SettingsComponent,
