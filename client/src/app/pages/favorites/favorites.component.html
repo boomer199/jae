@@ -1,118 +1,131 @@
-<h1 class="font-serif text-3xl font-semibold text-ink">Favorites</h1>
-<p class="mt-1 max-w-prose text-sm text-muted">
-  Companies you're watching. Search the source catalog to add more.
-</p>
+<div class="mx-auto max-w-2xl">
+  <header>
+    <h1 class="text-2xl font-semibold tracking-tight text-ink">Favorites</h1>
+    <p class="mt-2 text-sm leading-relaxed text-muted">
+      Companies you're watching. JAE surfaces their new roles first — search the catalog to add more.
+    </p>
+  </header>
 
-<div class="mt-8 max-w-xl">
-  <span class="block text-xs font-semibold uppercase tracking-wide text-muted">Add a company</span>
-  <div class="relative mt-2">
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.6"
-      aria-hidden="true"
-      class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
-    </svg>
-    <input
-      type="text"
-      aria-label="Search companies to favorite"
-      placeholder="Search the company catalog…"
-      class="w-full rounded-control border border-line bg-surface py-2 pr-3 pl-9 text-sm text-ink
-             placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-      [value]="companySearchQuery()"
-      (input)="onCompanySearchInput($any($event.target).value)"
-    />
-  </div>
+  <!-- Add a company -->
+  <section class="mt-12">
+    <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Add a company</h2>
 
-  @if (companySearchLoading()) {
-    <div class="mt-2 flex flex-col gap-2" aria-hidden="true">
-      <jae-skeleton height="2.75rem" />
-      <jae-skeleton height="2.75rem" />
+    <div class="relative mt-4">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        aria-hidden="true"
+        class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+      </svg>
+      <input
+        type="text"
+        aria-label="Search companies to favorite"
+        placeholder="Search the company catalog…"
+        class="w-full rounded-control border border-line bg-surface py-2.5 pr-3 pl-10 text-sm text-ink
+               placeholder:text-muted focus:border-ink focus:outline-none"
+        [value]="companySearchQuery()"
+        (input)="onCompanySearchInput($any($event.target).value)"
+      />
     </div>
-  } @else if (companySearchQuery().trim().length >= 1 && companySearchQuery().trim().length < 2) {
-    <p class="mt-2 text-xs text-muted">Keep typing… (2+ characters)</p>
-  } @else if (companySearchQuery().trim().length >= 2 && companySearchResults().length === 0) {
-    <p class="mt-2 text-xs text-muted">No companies match “{{ companySearchQuery().trim() }}”.</p>
-  } @else if (companySearchResults().length > 0) {
-    <div class="mt-2 overflow-hidden rounded-card border border-line bg-surface" data-testid="search-results">
-      @for (result of companySearchResults(); track result.company) {
-        <div
-          data-testid="search-result-row"
-          class="flex items-center justify-between gap-4 border-b border-line px-4 py-2.5 last:border-b-0"
-        >
-          <span data-testid="search-result-name" class="text-sm font-medium text-ink">{{ result.company }}</span>
-          @if (!store.isFavorited(result.company)) {
-            <button jae-button variant="primary" (click)="addFromSearch(result)">Add</button>
-          } @else {
-            <jae-tag tone="accent">Added</jae-tag>
-          }
+
+    @if (companySearchLoading()) {
+      <div class="mt-4 divide-y divide-line border-y border-line" aria-hidden="true">
+        @for (n of [0, 1, 2]; track n) {
+          <div class="flex items-center justify-between py-3">
+            <jae-skeleton width="11rem" height="1rem" />
+            <jae-skeleton width="4rem" height="1.75rem" />
+          </div>
+        }
+      </div>
+    } @else if (companySearchQuery().trim().length >= 1 && companySearchQuery().trim().length < 2) {
+      <p class="mt-3 text-xs text-muted">Keep typing… <span class="font-mono">2+</span> characters.</p>
+    } @else if (companySearchQuery().trim().length >= 2 && companySearchResults().length === 0) {
+      <p class="mt-3 text-xs text-muted">No companies match “{{ companySearchQuery().trim() }}”.</p>
+    } @else if (companySearchResults().length > 0) {
+      <div class="mt-4 divide-y divide-line border-y border-line" data-testid="search-results">
+        @for (result of companySearchResults(); track result.company) {
+          <div
+            data-testid="search-result-row"
+            class="flex items-center justify-between gap-4 py-2.5"
+          >
+            <span data-testid="search-result-name" class="text-sm text-ink">{{ result.company }}</span>
+            @if (!store.isFavorited(result.company)) {
+              <button jae-button variant="primary" (click)="addFromSearch(result)">Add</button>
+            } @else {
+              <jae-tag tone="accent">Added</jae-tag>
+            }
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- Your favorites -->
+  @if (!store.loaded()) {
+    <section class="mt-12">
+      <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Your favorites</h2>
+      <div class="mt-4 divide-y divide-line border-y border-line" aria-hidden="true">
+        @for (n of [0, 1, 2, 3]; track n) {
+          <div class="flex items-center gap-3 py-3">
+            <jae-skeleton width="2rem" height="2rem" />
+            <jae-skeleton width="12rem" height="1rem" />
+          </div>
+        }
+      </div>
+    </section>
+  } @else if (totalCount() === 0) {
+    <section class="mt-12">
+      <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Your favorites</h2>
+      <jae-empty-state
+        class="mt-4 block"
+        title="No favorites yet"
+        message="Search the company catalog above to add companies you want to watch."
+      />
+    </section>
+  } @else {
+    <section class="mt-12">
+      <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div>
+          <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Your favorites</h2>
+          <p class="mt-1.5 text-sm text-muted">
+            <span class="font-mono tabular-nums text-ink">{{ totalCount() }}</span> {{ totalCount() === 1 ? 'company' : 'companies' }}
+          </p>
         </div>
-      }
-    </div>
+        <label class="block w-56 max-w-full">
+          <span class="sr-only">Filter companies</span>
+          <input
+            type="text"
+            aria-label="Filter companies"
+            placeholder="Filter by name"
+            class="w-full rounded-control border border-line bg-surface px-3 py-1.5 text-sm text-ink
+                   placeholder:text-muted focus:border-ink focus:outline-none"
+            [value]="query()"
+            (input)="query.set($any($event.target).value)"
+          />
+        </label>
+      </div>
+
+      <div class="mt-4 divide-y divide-line border-y border-line">
+        @for (favorite of filtered(); track favorite.id) {
+          <div data-testid="favorite-row" class="flex items-center gap-3 py-3">
+            <button
+              jae-star-button
+              title="Remove from favorites"
+              [filled]="true"
+              [company]="favorite.company"
+              (toggled)="remove(favorite.company)"
+            ></button>
+            <span data-testid="favorite-name" class="text-sm text-ink">{{ favorite.company }}</span>
+          </div>
+        } @empty {
+          <p class="py-8 text-center text-sm text-muted">No companies match “{{ query() }}”.</p>
+        }
+      </div>
+    </section>
   }
 </div>
-
-@if (!store.loaded()) {
-  <section class="mt-10">
-    <span class="block text-xs font-semibold uppercase tracking-wide text-muted">Your favorites</span>
-    <div class="mt-3 flex flex-col gap-2" aria-hidden="true">
-      <jae-skeleton height="3.25rem" />
-      <jae-skeleton height="3.25rem" />
-      <jae-skeleton height="3.25rem" />
-      <jae-skeleton height="3.25rem" />
-    </div>
-  </section>
-} @else if (totalCount() === 0) {
-  <jae-empty-state
-    class="mt-10 block max-w-xl"
-    title="No favorites yet"
-    message="Search the company catalog above to add companies you want to watch."
-  />
-} @else {
-  <section class="mt-10">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <span class="block text-xs font-semibold uppercase tracking-wide text-muted">Your favorites</span>
-        <p class="mt-1 text-sm text-muted">
-          <span class="font-semibold tabular-nums text-ink">{{ totalCount() }}</span> {{ totalCount() === 1 ? 'company' : 'companies' }}
-        </p>
-      </div>
-      <label class="block w-64">
-        <span class="sr-only">Filter companies</span>
-        <input
-          type="text"
-          aria-label="Filter companies"
-          placeholder="Filter by name"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="query()"
-          (input)="query.set($any($event.target).value)"
-        />
-      </label>
-    </div>
-
-    <div class="mt-3 overflow-hidden rounded-card border border-line bg-surface">
-      @for (favorite of filtered(); track favorite.id) {
-        <div
-          data-testid="favorite-row"
-          class="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raised"
-        >
-          <button
-            jae-star-button
-            title="Remove from favorites"
-            [filled]="true"
-            [company]="favorite.company"
-            (toggled)="remove(favorite.company)"
-          ></button>
-          <span data-testid="favorite-name" class="font-medium text-ink">{{ favorite.company }}</span>
-        </div>
-      } @empty {
-        <p class="px-4 py-6 text-center text-sm text-muted">No companies match “{{ query() }}”.</p>
-      }
-    </div>
-  </section>
-}
