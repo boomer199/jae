@@ -10,6 +10,7 @@ from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
 
 from jae.api.schemas.scoring import (
+    AiEstimateQuerySchema,
     AiEstimateSchema,
     AiRunProgressSchema,
     AiRunRequestSchema,
@@ -110,12 +111,15 @@ class DeterministicRun(MethodView):
 @blp.route("/ai/estimate")
 class AiEstimate(MethodView):
     @blp.doc(operationId="getAiEstimate")
+    @blp.arguments(AiEstimateQuerySchema, location="query")
     @blp.response(200, AiEstimateSchema)
     @jwt_required()
-    def get(self) -> dict[str, Any]:
+    def get(self, query_args: dict[str, Any]) -> dict[str, Any]:
         uid = current_user_id()
         profile = get_or_create_default_profile(uid)
-        return estimate.estimate_run(uid, profile)
+        # 0 is the "all time" sentinel (see AiEstimateQuerySchema) -> None (no recency cap).
+        since_days = query_args["since_days"] or None
+        return estimate.estimate_run(uid, profile, since_days=since_days)
 
 
 @blp.route("/ai/run")
@@ -134,6 +138,7 @@ class AiRun(MethodView):
                 current_app._get_current_object(),  # type: ignore[attr-defined]
                 uid,
                 expected_count=data.get("expected_count"),
+                since_days=data["since_days"] or None,
             )
         except background.AlreadyRunningError as exc:
             abort(409, message=str(exc))

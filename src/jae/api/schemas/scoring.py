@@ -50,15 +50,32 @@ class AiEstimateSchema(Schema):
     est_cost_usd = fields.Float()
 
 
+def _since_days_field() -> fields.Integer:
+    """Shared by the estimate (query) and run (body) endpoints so the preview and the actual
+    run always validate the recency window the same way. 0 is the "all time" sentinel (no
+    recency cap, score every eligible job) -- kept as a plain int rather than allow_none so it
+    round-trips through a query string, where an explicit null can't be expressed."""
+    return fields.Integer(load_default=7, validate=validate.Range(min=0, max=365))
+
+
+class AiEstimateQuerySchema(Schema):
+    """Query args for GET /ai/estimate. `since_days` mirrors AiRunRequestSchema's field so the
+    cost preview reflects the exact recency window the confirmed run will use."""
+
+    since_days = _since_days_field()
+
+
 class AiRunRequestSchema(Schema):
     """Body for POST /ai/run. `expected_count` is the confirmed job count the user saw in the
     cost-confirm dialog (the estimate's `capped`); when given, the run is clamped to at most
     this many jobs so a growing eligible set between estimate and run can never silently score
-    more than the user confirmed."""
+    more than the user confirmed. `since_days` caps how far back (by Job.discovered_at) a job
+    may have been discovered to be eligible; default 7, 0 means no cap (score all eligible)."""
 
     expected_count = fields.Integer(
         load_default=None, allow_none=True, validate=validate.Range(min=0)
     )
+    since_days = _since_days_field()
 
 
 class AiRunTokenSchema(Schema):

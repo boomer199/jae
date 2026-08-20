@@ -1,5 +1,6 @@
 """Tests for the scoring API: profile GET/PUT, deterministic run, AI estimate/run/progress."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
 
@@ -14,9 +15,13 @@ def _auth(client: FlaskClient, email: str = "a@example.com") -> dict[str, str]:
     return {"Authorization": f"Bearer {r['access']}"}
 
 
-def _add_job(app: Any, user_id: int, *, title: str, dedup_hash: str) -> int:
+def _add_job(
+    app: Any, user_id: int, *, title: str, dedup_hash: str, discovered_at: Any = None
+) -> int:
     """A catalog job. `user_id` is accepted for call-site symmetry with the old per-user Job
-    but is otherwise unused now — the catalog row itself carries no owner."""
+    but is otherwise unused now — the catalog row itself carries no owner. `discovered_at`, when
+    given, overrides the default (now) so tests can place a job inside/outside the recency
+    window the AI-scoring estimate/run apply."""
     from jae.core.models import Job
     from jae.extensions import db
 
@@ -30,6 +35,8 @@ def _add_job(app: Any, user_id: int, *, title: str, dedup_hash: str) -> int:
             source_key="greenhouse",
             apply_url="https://example.com/apply",
         )
+        if discovered_at is not None:
+            job.discovered_at = discovered_at
         db.session.add(job)
         db.session.commit()
         job_id = job.id
@@ -190,6 +197,64 @@ def test_ai_estimate_counts_eligible_jobs(client: FlaskClient, app: Any) -> None
     assert body["est_cost_usd"] > 0.0
 
 
+def test_ai_estimate_default_since_days_excludes_a_stale_eligible_job(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    now = datetime.now(UTC)
+    recent_id = _add_job(
+        app, uid, title="Recent", dedup_hash="e-recent", discovered_at=now - timedelta(days=2)
+    )
+    stale_id = _add_job(
+        app, uid, title="Stale", dedup_hash="e-stale", discovered_at=now - timedelta(days=30)
+    )
+    with app.app_context():
+        from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
+
+        for job_id in (recent_id, stale_id):
+            get_or_create_job_user_state(uid, job_id).deterministic_score = 90
+        db.session.commit()
+
+    resp = client.get("/api/scoring/ai/estimate", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json()["eligible"] == 1  # only the 2-day-old job clears the 7-day default
+
+
+def test_ai_estimate_since_days_widens_the_window(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    uid = _user_id(app, "a@example.com")
+    now = datetime.now(UTC)
+    job_id = _add_job(
+        app, uid, title="Stale", dedup_hash="e-stale2", discovered_at=now - timedelta(days=30)
+    )
+    with app.app_context():
+        from jae.extensions import db
+        from jae.jobs.overlay import get_or_create_job_user_state
+
+        get_or_create_job_user_state(uid, job_id).deterministic_score = 90
+        db.session.commit()
+
+    narrow = client.get("/api/scoring/ai/estimate", headers=h).get_json()
+    assert narrow["eligible"] == 0
+
+    wide = client.get("/api/scoring/ai/estimate?since_days=90", headers=h).get_json()
+    assert wide["eligible"] == 1
+
+    all_time = client.get("/api/scoring/ai/estimate?since_days=0", headers=h).get_json()
+    assert all_time["eligible"] == 1
+
+
+def test_ai_estimate_since_days_rejects_out_of_range_values(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.get("/api/scoring/ai/estimate?since_days=366", headers=h)
+    assert resp.status_code == 422
+
+    resp_negative = client.get("/api/scoring/ai/estimate?since_days=-1", headers=h)
+    assert resp_negative.status_code == 422
+
+
 def test_ai_run_returns_422_when_no_key(client: FlaskClient) -> None:
     h = _auth(client)
     resp = client.post("/api/scoring/ai/run", headers=h)
@@ -242,6 +307,50 @@ def test_ai_run_passes_expected_count_through_to_start_run(client: FlaskClient) 
         sr.assert_called_once()
         _, kwargs = sr.call_args
         assert kwargs["expected_count"] == 3
+        assert kwargs["since_days"] == 7  # default when omitted
+
+
+def test_ai_run_defaults_since_days_to_seven(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.put(
+        "/api/settings/api-key",
+        headers=h,
+        json={"key": "sk-ant-faketestkeyfaketestkey"},
+    )
+    with patch("jae.api.scoring.background.start_run", return_value="tok-ai-3") as sr:
+        run = client.post("/api/scoring/ai/run", headers=h, json={})
+        assert run.status_code == 200
+        _, kwargs = sr.call_args
+        assert kwargs["since_days"] == 7
+
+
+def test_ai_run_passes_since_days_through_and_zero_means_all_time(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.put(
+        "/api/settings/api-key",
+        headers=h,
+        json={"key": "sk-ant-faketestkeyfaketestkey"},
+    )
+    with patch("jae.api.scoring.background.start_run", return_value="tok-ai-4") as sr:
+        run = client.post("/api/scoring/ai/run", headers=h, json={"since_days": 30})
+        assert run.status_code == 200
+        assert sr.call_args.kwargs["since_days"] == 30
+
+    with patch("jae.api.scoring.background.start_run", return_value="tok-ai-5") as sr:
+        run = client.post("/api/scoring/ai/run", headers=h, json={"since_days": 0})
+        assert run.status_code == 200
+        assert sr.call_args.kwargs["since_days"] is None
+
+
+def test_ai_run_since_days_rejects_out_of_range_values(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.put(
+        "/api/settings/api-key",
+        headers=h,
+        json={"key": "sk-ant-faketestkeyfaketestkey"},
+    )
+    resp = client.post("/api/scoring/ai/run", headers=h, json={"since_days": 400})
+    assert resp.status_code == 422
 
 
 def test_ai_run_progress_token_is_scoped_to_the_requesting_user(
