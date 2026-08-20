@@ -29,7 +29,11 @@ export interface RemoveTagRequestedEvent {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, TagComponent, ScoreBadgeComponent],
   templateUrl: './application-card.component.html',
-  host: { class: 'block cursor-grab rounded-control border border-line bg-bg p-3 active:cursor-grabbing' },
+  host: {
+    class:
+      'block cursor-grab rounded-control border border-line bg-surface p-3 transition-colors ' +
+      'hover:border-muted/40 active:cursor-grabbing',
+  },
 })
 export class ApplicationCardComponent {
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);

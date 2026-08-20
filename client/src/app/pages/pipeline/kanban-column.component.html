@@ -1,13 +1,14 @@
-<div
-  class="flex w-72 flex-none flex-col rounded-card border border-line"
-  [class.bg-surface]="stage().group !== 'closed'"
-  [class.bg-raised]="stage().group === 'closed'"
-  [class.opacity-70]="stage().group === 'closed'"
->
-  <header class="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
-    <span class="text-sm font-semibold text-ink">{{ stage().display_name }}</span>
-    <span class="flex items-center gap-2">
-      <span class="font-mono text-xs text-muted">{{ applications().length }}</span>
+<div class="flex w-72 flex-none flex-col" [class.opacity-70]="stage().group === 'closed'">
+  <header class="flex items-center justify-between gap-2 pb-2.5">
+    <h2
+      class="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide"
+      [class.text-ink]="stage().group !== 'closed'"
+      [class.text-muted]="stage().group === 'closed'"
+    >
+      {{ stage().display_name }}
+    </h2>
+    <span class="flex flex-none items-center gap-2">
+      <span class="font-mono text-xs tabular-nums text-muted">{{ applications().length }}</span>
       <button
         type="button"
         class="flex h-5 w-5 items-center justify-center rounded-control border border-line
@@ -32,7 +33,7 @@
     [cdkDropListData]="applications()"
     [cdkDropListConnectedTo]="connectedListIds()"
     (cdkDropListDropped)="dropped.emit($event)"
-    class="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto p-2.5"
+    class="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto border-t border-line pt-2.5"
   >
     @for (application of applications(); track application.id) {
       <jae-application-card
@@ -48,7 +49,12 @@
         (removeTagRequested)="removeTagRequested.emit($event)"
       />
     } @empty {
-      <p class="px-1 py-2 text-xs text-muted">No applications</p>
+      <div
+        class="flex min-h-20 flex-1 items-center justify-center rounded-control border border-dashed
+               border-line px-3 py-6 text-center text-xs text-muted"
+      >
+        No applications
+      </div>
     }
   </div>
 </div>
