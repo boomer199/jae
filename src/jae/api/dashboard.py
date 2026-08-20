@@ -3,14 +3,13 @@ GET /api/dashboard: counts, per-stage pipeline stats, top matches, due follow-up
 reused spend-status budget summary. new_jobs/top_matches read the shared catalog LEFT JOINed
 to this user's job_user_state overlay (missing overlay row = "new"/null scores)."""
 
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 
 from jae.api.emails import unread_email_count
 from jae.api.schemas.dashboard import DashboardSchema
@@ -22,13 +21,17 @@ from jae.core.models import (
     Job,
     JobUserState,
     Stage,
-    UserSettings,
+    StageTransition,
 )
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.pipeline.stages import get_or_create_default_stages
 
 blp = Blueprint("Dashboard", __name__, url_prefix="/api/dashboard", description="Dashboard")
+
+# High-fit shortlist / stale-application windows.
+_RECENT_JOB_DAYS = 14
+_STALE_STAGE_DAYS = 7
 
 
 def _aware(moment: datetime) -> datetime:
@@ -61,17 +64,6 @@ def _pipeline_stats(user_id: int) -> list[dict[str, Any]]:
     ]
 
 
-def _start_of_today_utc(tz_name: str) -> datetime:
-    """Midnight today in the user's timezone, as a naive-UTC datetime to compare against the
-    naive-UTC Job.discovered_at (falls back to UTC on an unknown tz string)."""
-    try:
-        tz: tzinfo = ZoneInfo(tz_name)
-    except (ZoneInfoNotFoundError, ValueError, KeyError):
-        tz = UTC
-    local_midnight = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
-    return local_midnight.astimezone(UTC).replace(tzinfo=None)
-
-
 def _is_new() -> Any:
     """Filter expression for "new/unreviewed": a job whose overlay row for the already-joined
     user is missing entirely, or exists with review_status still "new"."""
@@ -79,9 +71,9 @@ def _is_new() -> Any:
 
 
 def _top_matches(user_id: int) -> list[dict[str, Any]]:
-    # Only jobs discovered *today* in the user's timezone — the dashboard is a daily briefing.
-    settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
-    since = _start_of_today_utc(settings.timezone if settings else "UTC")
+    # A high-fit shortlist: still-new (untracked) jobs discovered in the last _RECENT_JOB_DAYS,
+    # ranked by score — recent enough to be worth reviewing, and never one already tracked.
+    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=_RECENT_JOB_DAYS)
     rows = (
         db.session.query(Job, JobUserState)
         .outerjoin(
@@ -133,6 +125,44 @@ def _due_follow_up_rows(user_id: int) -> list[tuple[FollowUp, Job]]:
     return due
 
 
+def _stale_applications(user_id: int) -> list[dict[str, Any]]:
+    """Open-stage applications sitting untouched for >= _STALE_STAGE_DAYS, most-stale first (top 5)
+    — the 'needs attention' nudge. 'Untouched' = days since the app entered its current stage (the
+    latest StageTransition into it, else the application's own creation time)."""
+    rows = (
+        db.session.query(Application, Job, Stage)
+        .join(Job, Application.job_id == Job.id)
+        .join(Stage, Application.stage_id == Stage.id)
+        .filter(Application.user_id == user_id, Stage.group_ != "closed")
+        .all()
+    )
+    now = datetime.now(UTC)
+    out: list[dict[str, Any]] = []
+    for app, job, stage in rows:
+        entered = (
+            db.session.scalar(
+                select(func.max(StageTransition.created_at)).where(
+                    StageTransition.application_id == app.id,
+                    StageTransition.to_stage_id == stage.id,
+                )
+            )
+            or app.created_at
+        )
+        days = (now - _aware(entered)).days
+        if days >= _STALE_STAGE_DAYS:
+            out.append(
+                {
+                    "application_id": app.id,
+                    "company": job.company,
+                    "title": job.title,
+                    "stage_name": stage.display_name,
+                    "days_in_stage": days,
+                }
+            )
+    out.sort(key=lambda item: -item["days_in_stage"])
+    return out[:5]
+
+
 @blp.route("")
 class Dashboard(MethodView):
     @blp.doc(operationId="getDashboard")
@@ -169,6 +199,7 @@ class Dashboard(MethodView):
             },
             "pipeline": _pipeline_stats(uid),
             "top_matches": _top_matches(uid),
+            "stale_applications": _stale_applications(uid),
             "followups_due": [
                 {
                     "followup_id": follow_up.id,

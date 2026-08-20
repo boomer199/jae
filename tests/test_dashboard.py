@@ -256,12 +256,21 @@ def test_dashboard_excludes_delisted_jobs(client: FlaskClient, app: Any) -> None
     assert body["top_matches"][0]["company"] == "J1"  # score-100 delisted did not jump to #1
 
 
-def test_dashboard_top_matches_excludes_jobs_before_today(client: FlaskClient, app: Any) -> None:
-    # The dashboard's top matches are a daily briefing: a job discovered before today is excluded
-    # even with a top score.
+def test_dashboard_top_matches_are_recent_high_fit_untracked(client: FlaskClient, app: Any) -> None:
+    # The dashboard's top matches are recent (last 14 days), still-new jobs ranked by score: a
+    # 2-days-old score-100 job is included and ranks first; one older than the window is excluded.
     from datetime import UTC, datetime, timedelta
 
     ctx = _seed_full_scenario(client, app)
+    _make_job(
+        app,
+        ctx["uid"],
+        "jrecent",
+        company="Recent Co",
+        title="Recent",
+        ai_score=100,
+        discovered_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=2),
+    )
     _make_job(
         app,
         ctx["uid"],
@@ -269,11 +278,13 @@ def test_dashboard_top_matches_excludes_jobs_before_today(client: FlaskClient, a
         company="Old Co",
         title="Old",
         ai_score=100,
-        discovered_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=2),
+        discovered_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=40),
     )
     body = client.get("/api/dashboard", headers=ctx["headers"]).get_json()
-    assert all(m["company"] != "Old Co" for m in body["top_matches"])
-    assert body["top_matches"][0]["company"] == "J1"  # today's top, not the older score-100
+    companies = [m["company"] for m in body["top_matches"]]
+    assert "Old Co" not in companies  # older than the recent window -> excluded
+    assert "Recent Co" in companies  # within the window -> included
+    assert body["top_matches"][0]["company"] == "Recent Co"  # score-100 recent ranks first
 
 
 def test_dashboard_followups_due_only_due_ordered_limited(client: FlaskClient, app: Any) -> None:

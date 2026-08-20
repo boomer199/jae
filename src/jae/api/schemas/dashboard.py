@@ -54,10 +54,19 @@ class DashboardBudgetSchema(Schema):
     over_threshold = fields.Boolean()
 
 
+class StaleApplicationSchema(Schema):
+    application_id = fields.Integer()
+    company = fields.String()
+    title = fields.String()
+    stage_name = fields.String()
+    days_in_stage = fields.Integer()
+
+
 class DashboardSchema(Schema):
     generated_at = UTCDateTime()
     counts = fields.Nested(DashboardCountsSchema)
     pipeline = fields.List(fields.Nested(PipelineStageStatSchema))
     top_matches = fields.List(fields.Nested(TopMatchSchema))
+    stale_applications = fields.List(fields.Nested(StaleApplicationSchema))
     followups_due = fields.List(fields.Nested(FollowUpDueSchema))
     budget = fields.Nested(DashboardBudgetSchema)

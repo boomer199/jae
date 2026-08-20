@@ -13,10 +13,6 @@ import { SkeletonComponent } from '../ui/skeleton/skeleton.component';
 
 const LOAD_ERROR_MESSAGE = "Couldn't load your dashboard.";
 
-/** Calm monochrome ink ramp cycled by stage index for the pipeline bar + legend swatches —
- * quiet by design; the lone olive accent is reserved for the budget meter. */
-const SEGMENT_COLORS = ['bg-ink', 'bg-ink/70', 'bg-ink/50', 'bg-ink/35', 'bg-ink/25', 'bg-ink/15'];
-
 function usd(value: number | undefined): string {
   return `$${(value ?? 0).toFixed(2)}`;
 }
@@ -44,11 +40,24 @@ export class DashboardComponent {
 
   readonly counts = computed(() => this.data()?.counts);
   readonly topMatches = computed(() => this.data()?.top_matches ?? []);
+  readonly staleApplications = computed(() => this.data()?.stale_applications ?? []);
   readonly followupsDue = computed(() => this.data()?.followups_due ?? []);
   readonly pipeline = computed(() => this.data()?.pipeline ?? []);
   readonly budget = computed(() => this.data()?.budget ?? null);
 
   readonly pipelineTotal = computed(() => this.pipeline().reduce((sum, stage) => sum + (stage.count ?? 0), 0));
+
+  /** The application funnel = the open-group (active) stages in order. */
+  readonly funnel = computed(() => this.pipeline().filter((s) => s.group !== 'closed'));
+  readonly funnelMax = computed(() => Math.max(1, ...this.funnel().map((s) => s.count ?? 0)));
+
+  /** Whether the "needs attention" section has anything to show. */
+  readonly needsAttention = computed(
+    () =>
+      this.staleApplications().length > 0 ||
+      this.followupsDue().length > 0 ||
+      (this.counts()?.emails_unread ?? 0) > 0,
+  );
 
   readonly summary = computed(() => {
     const c = this.counts();
@@ -72,10 +81,6 @@ export class DashboardComponent {
         this.loadError.set(LOAD_ERROR_MESSAGE);
       },
     });
-  }
-
-  segmentColor(index: number): string {
-    return SEGMENT_COLORS[index % SEGMENT_COLORS.length];
   }
 
   formatDue(iso: string | undefined): string {

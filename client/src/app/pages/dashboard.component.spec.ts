@@ -1,6 +1,6 @@
-/** Unit tests for DashboardComponent — the post-login morning-briefing page: fetches
- * GET /api/dashboard on init and renders stat tiles, top-matches/follow-ups action lists,
- * the pipeline segmented bar, and the budget meter; covers loading/error/empty states. */
+/** Unit tests for DashboardComponent — the post-login briefing: fetches GET /api/dashboard on
+ * init and renders quick-action cards, a needs-attention section (stalled apps + follow-ups),
+ * high-fit new jobs, the pipeline funnel, and the budget readout; covers loading/error/empty. */
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -14,6 +14,7 @@ const DASHBOARD = {
     { stage_key: 'applied', stage_name: 'Applied', group: 'open', order: 0, count: 8 },
     { stage_key: 'phone_screen', stage_name: 'Phone Screen', group: 'open', order: 1, count: 0 },
     { stage_key: 'interview', stage_name: 'Interview', group: 'open', order: 2, count: 4 },
+    { stage_key: 'rejected', stage_name: 'Rejected', group: 'closed', order: 3, count: 5 },
   ],
   top_matches: [
     {
@@ -25,6 +26,9 @@ const DASHBOARD = {
       location: 'US, CA',
       apply_url: 'https://nvidia.example/apply',
     },
+  ],
+  stale_applications: [
+    { application_id: 9, company: 'Airbnb', title: 'Backend Intern', stage_name: 'Applied', days_in_stage: 21 },
   ],
   followups_due: [
     {
@@ -71,7 +75,7 @@ describe('DashboardComponent', () => {
     expect(el.querySelectorAll('jae-skeleton').length).toBeGreaterThan(0);
   });
 
-  it('renders stat tiles linking to their pages, from the loaded payload', async () => {
+  it('renders quick-action cards linking to their pages, from the loaded counts', async () => {
     const { fixture, http } = setup();
     flush(http);
     await fixture.whenStable();
@@ -79,15 +83,13 @@ describe('DashboardComponent', () => {
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('128');
-    expect(el.textContent).toContain('232');
-    expect(linkTo(el, 'New jobs')?.getAttribute('href')).toBe('/inbox');
-    expect(linkTo(el, 'In flight')?.getAttribute('href')).toBe('/pipeline');
-    expect(linkTo(el, 'Follow-ups due')?.getAttribute('href')).toBe('/pipeline');
+    expect(linkTo(el, 'Review new jobs')?.getAttribute('href')).toBe('/inbox');
+    expect(linkTo(el, 'Follow-ups due')?.getAttribute('href')).toBe('/follow-ups');
     expect(linkTo(el, 'Unread emails')?.getAttribute('href')).toBe('/emails');
-    expect(linkTo(el, 'Favorites')?.getAttribute('href')).toBe('/favorites');
+    expect(linkTo(el, 'In pipeline')?.getAttribute('href')).toBe('/pipeline');
   });
 
-  it('renders top-match rows (company/title/score) linking to Inbox', async () => {
+  it('renders high-fit job rows (company/title/score) linking to the job detail', async () => {
     const { fixture, http } = setup();
     flush(http);
     await fixture.whenStable();
@@ -97,40 +99,40 @@ describe('DashboardComponent', () => {
     expect(el.textContent).toContain('Nvidia');
     expect(el.textContent).toContain('PhD SWE Intern');
     expect(el.textContent).toContain('82');
-    const link = linkTo(el, 'Nvidia');
-    expect(link?.getAttribute('href')).toBe('/inbox');
+    expect(linkTo(el, 'Nvidia')?.getAttribute('href')).toBe('/jobs/3');
   });
 
-  it('renders follow-up rows (company/title/due date) linking to Pipeline', async () => {
+  it('surfaces stalled applications and due follow-ups under Needs attention', async () => {
     const { fixture, http } = setup();
     flush(http);
     await fixture.whenStable();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Stripe');
-    const link = linkTo(el, 'Stripe');
-    expect(link?.getAttribute('href')).toBe('/pipeline');
+    expect(el.textContent).toContain('Needs attention');
+    expect(el.textContent).toContain('Airbnb'); // stalled application
+    expect(el.textContent).toContain('21d');
+    expect(el.textContent).toContain('Stripe'); // follow-up due
+    expect(linkTo(el, 'Airbnb')?.getAttribute('href')).toBe('/applications/9');
   });
 
-  it('renders the pipeline legend (incl. a zero-count stage) sized bar segments by count', async () => {
+  it('renders the pipeline funnel with open-stage names and counts', async () => {
     const { fixture, http } = setup();
     flush(http);
     await fixture.whenStable();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Pipeline funnel');
     expect(el.textContent).toContain('Applied');
     expect(el.textContent).toContain('Phone Screen');
     expect(el.textContent).toContain('Interview');
-
-    const segments = Array.from(el.querySelectorAll('.pipeline-bar > div')) as HTMLElement[];
-    expect(segments).toHaveLength(3);
-    expect(segments[0].style.flexGrow).toBe('8');
-    expect(segments[1].style.flexGrow).toBe('0');
+    // Closed-group stages are not part of the funnel.
+    expect(el.textContent).not.toContain('Rejected');
+    expect(linkTo(el, 'Full insights')?.getAttribute('href')).toBe('/insights');
   });
 
-  it('renders the budget meter width and MTD/budget/remaining figures', async () => {
+  it('renders the month-to-date and remaining budget figures', async () => {
     const { fixture, http } = setup();
     flush(http);
     await fixture.whenStable();
@@ -138,40 +140,26 @@ describe('DashboardComponent', () => {
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('$1.42');
-    expect(el.textContent).toContain('$10.00');
     expect(el.textContent).toContain('$8.58');
-    const bar = el.querySelector('.budget-bar > div') as HTMLElement;
-    expect(bar.style.width).toBe('14%');
-    expect(bar.classList.contains('bg-accent')).toBe(true);
   });
 
-  it('turns the budget meter warn-colored when over_threshold', async () => {
-    const { fixture, http } = setup();
-    flush(http, { ...DASHBOARD, budget: { ...DASHBOARD.budget, over_threshold: true } });
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    const el = fixture.nativeElement as HTMLElement;
-    const bar = el.querySelector('.budget-bar > div') as HTMLElement;
-    expect(bar.classList.contains('bg-warn')).toBe(true);
-    expect(bar.classList.contains('bg-accent')).toBe(false);
-  });
-
-  it('shows empty states for top matches, follow-ups, and pipeline when their lists are empty', async () => {
+  it('shows calm empty states when nothing needs attention and no matches/apps', async () => {
     const { fixture, http } = setup();
     flush(http, {
       ...DASHBOARD,
+      counts: { ...DASHBOARD.counts, emails_unread: 0 },
       pipeline: DASHBOARD.pipeline.map((s) => ({ ...s, count: 0 })),
       top_matches: [],
+      stale_applications: [],
       followups_due: [],
     });
     await fixture.whenStable();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Nothing new today');
-    expect(el.textContent).toContain("You're caught up");
-    expect(el.textContent).toContain('No applications yet');
+    expect(el.textContent).toContain("You're all caught up");
+    expect(el.textContent).toContain('No recent high-fit jobs yet');
+    expect(el.textContent).toContain('Track a job from the inbox');
   });
 
   it('shows an inline error message when the fetch fails', async () => {
