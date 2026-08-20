@@ -65,7 +65,10 @@ def test_verify_email_rejects_tampered_token(client: FlaskClient, app: Flask) ->
         user = db.session.query(User).filter_by(email="u@example.com").one()
         token = generate_email_verify_token(user.id)
 
-    tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
+    # Tamper the FIRST payload char (all 6 base64 bits significant, so the signed
+    # payload always changes) — flipping the LAST char only alters padding bits ~6% of
+    # the time, which decodes to the same signature and made this test flaky.
+    tampered = ("A" if token[0] != "A" else "B") + token[1:]
     assert client.get(f"/api/auth/verify-email?token={tampered}").status_code == 400
 
 
