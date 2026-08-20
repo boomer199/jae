@@ -1,6 +1,6 @@
-"""Source-suggestions API blueprint — users submit a source suggestion for the global catalog;
-an admin reviews (pending/approve/reject); approval promotes it to a global JobSource picked up
-by the next hourly crawl."""
+"""Company-request API blueprint — users submit a plain company name (+ optional careers URL) to
+have added to the global catalog; an admin reviews (pending/approve/reject) and maps it to a real
+source_type/key at approval, which promotes it to a global JobSource for the next hourly crawl."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -8,8 +8,10 @@ from typing import Any
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy import func
 
 from jae.api.schemas.source_suggestions import (
+    SourceSuggestionApproveSchema,
     SourceSuggestionCreateSchema,
     SourceSuggestionRejectSchema,
     SourceSuggestionSchema,
@@ -23,7 +25,7 @@ blp = Blueprint(
     "SourceSuggestions",
     __name__,
     url_prefix="/api/source-suggestions",
-    description="Moderated source-suggestion queue",
+    description="Company-request queue",
 )
 
 
@@ -58,36 +60,26 @@ class SourceSuggestions(MethodView):
     @blp.response(201, SourceSuggestionSchema)
     @jwt_required()
     def post(self, data: dict[str, Any]) -> SourceSuggestion:
-        if data["source_type"] not in registry.all_types():
-            abort(422, message=f"Unknown source_type: {data['source_type']!r}")
-
-        existing_global = (
-            db.session.query(JobSource)
-            .filter_by(user_id=None, key=data["key"], source_type=data["source_type"])
-            .first()
-        )
-        if existing_global is not None:
-            abort(409, message="That source is already in the catalog.")
+        company_name = data["company_name"].strip()
+        if not company_name:
+            abort(422, message="Company name is required.")
 
         existing_pending = (
             db.session.query(SourceSuggestion)
-            .filter_by(
-                user_id=current_user_id(),
-                key=data["key"],
-                source_type=data["source_type"],
-                status="pending",
+            .filter(
+                SourceSuggestion.user_id == current_user_id(),
+                SourceSuggestion.status == "pending",
+                func.lower(SourceSuggestion.company_name) == company_name.lower(),
             )
             .first()
         )
         if existing_pending is not None:
-            abort(409, message="You already have a pending suggestion for that source.")
+            abort(409, message="You already have a pending request for that company.")
 
         item = SourceSuggestion(
             user_id=current_user_id(),
-            source_type=data["source_type"],
-            key=data["key"],
-            label=data["label"],
-            config=data["config"],
+            company_name=company_name,
+            careers_url=(data.get("careers_url") or "").strip() or None,
             status="pending",
         )
         db.session.add(item)
@@ -113,17 +105,21 @@ class SourceSuggestionsPending(MethodView):
 @blp.route("/<int:suggestion_id>/approve")
 class SourceSuggestionApprove(MethodView):
     @blp.doc(operationId="approveSourceSuggestion")
+    @blp.arguments(SourceSuggestionApproveSchema)
     @blp.response(200, SourceSuggestionSchema)
     @jwt_required()
-    def post(self, suggestion_id: int) -> SourceSuggestion:
+    def post(self, data: dict[str, Any], suggestion_id: int) -> SourceSuggestion:
         _admin_or_403()
         item = _suggestion_or_404(suggestion_id)
         if item.status != "pending":
             abort(409, message="Suggestion is not pending.")
 
+        if data["source_type"] not in registry.all_types():
+            abort(422, message=f"Unknown source_type: {data['source_type']!r}")
+
         existing_global = (
             db.session.query(JobSource)
-            .filter_by(user_id=None, key=item.key, source_type=item.source_type)
+            .filter_by(user_id=None, key=data["key"], source_type=data["source_type"])
             .first()
         )
         if existing_global is not None:
@@ -131,13 +127,17 @@ class SourceSuggestionApprove(MethodView):
 
         source = JobSource(
             user_id=None,
-            key=item.key,
-            source_type=item.source_type,
-            config=item.config,
+            key=data["key"],
+            source_type=data["source_type"],
+            config=data["config"],
             is_active=True,
         )
         db.session.add(source)
         db.session.flush()
+        item.source_type = data["source_type"]
+        item.key = data["key"]
+        item.label = data["label"]
+        item.config = data["config"]
         item.status = "approved"
         item.resulting_job_source_id = source.id
         item.reviewed_at = datetime.now(UTC)
