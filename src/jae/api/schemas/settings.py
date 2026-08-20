@@ -74,6 +74,13 @@ class WritingSampleSchema(Schema):
     body = fields.String(load_default="")
 
 
+class CoverLetterImportSchema(Schema):
+    """First-run setup payload: several prior cover letters pasted into one blob, separated by a
+    line containing only `---`; the server splits it into one WritingSample per letter."""
+
+    text = fields.String(required=True)
+
+
 class RoleTypeSchema(Schema):
     id = fields.Integer(dump_only=True)
     key = fields.String(required=True)

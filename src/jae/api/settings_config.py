@@ -3,6 +3,7 @@
 All rows are user-scoped; `_owned_or_404` enforces per-user ownership on every lookup.
 """
 
+import re
 from typing import Any, Protocol
 
 from flask.views import MethodView
@@ -11,6 +12,7 @@ from flask_smorest import Blueprint, abort
 from sqlalchemy.exc import IntegrityError
 
 from jae.api.schemas.settings import (
+    CoverLetterImportSchema,
     RoleTypePatchSchema,
     RoleTypeSchema,
     StageOrderSchema,
@@ -56,6 +58,17 @@ def _commit_or_409() -> None:
         abort(409, message="Already exists.")
 
 
+# A line that is only dashes (three or more), optionally padded with spaces/tabs — the delimiter
+# a user types between pasted cover letters in the first-run setup flow.
+_COVER_LETTER_DELIMITER = re.compile(r"(?m)^[ \t]*-{3,}[ \t]*$")
+
+
+def split_cover_letters(text: str) -> list[str]:
+    """Split a pasted blob into individual cover letters on a `---`-only line; trims each chunk
+    and drops empties, so leading/trailing/duplicate delimiters never yield blank samples."""
+    return [chunk for part in _COVER_LETTER_DELIMITER.split(text) if (chunk := part.strip())]
+
+
 @blp.route("/writing-samples")
 class WritingSamples(MethodView):
     @blp.doc(operationId="listWritingSamples")
@@ -98,6 +111,26 @@ class WritingSampleItem(MethodView):
     def delete(self, item_id: int) -> None:
         db.session.delete(_owned_or_404(WritingSample, item_id))
         _commit_or_409()
+
+
+@blp.route("/writing-samples/import-cover-letters")
+class WritingSamplesCoverLetterImport(MethodView):
+    @blp.doc(operationId="importCoverLetters")
+    @blp.arguments(CoverLetterImportSchema)
+    @blp.response(201, WritingSampleSchema(many=True))
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> list[WritingSample]:
+        """Bulk-create one cover_letter WritingSample per `---`-separated chunk (setup flow)."""
+        user_id = current_user_id()
+        created: list[WritingSample] = []
+        for index, body in enumerate(split_cover_letters(data["text"]), start=1):
+            sample = WritingSample(
+                user_id=user_id, kind="cover_letter", title=f"Cover letter {index}", body=body
+            )
+            db.session.add(sample)
+            created.append(sample)
+        db.session.commit()
+        return created
 
 
 @blp.route("/role-types")

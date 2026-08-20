@@ -12,6 +12,7 @@ from flask import Response, current_app, request, send_file
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from pypdf import PdfReader
 
 from jae.api.schemas.materials import (
     MaterialsEstimateQuerySchema,
@@ -21,6 +22,7 @@ from jae.api.schemas.materials import (
     MaterialsRunTokenSchema,
     PreparedMaterialSchema,
     ResumeDocumentMetaSchema,
+    ResumeImportSchema,
 )
 from jae.core.models import (
     Application,
@@ -128,6 +130,40 @@ def _read_docx_upload(*, default_filename: str) -> tuple[bytes, str]:
     return data, _safe_filename(file.filename or default_filename, default_filename)
 
 
+def _replace_resume_document(user_id: int, data: bytes, filename: str) -> ResumeDocument:
+    """Upsert the user's single base résumé DOCX (delete-then-insert to honour the unique-per-user
+    constraint); shared by the raw upload endpoint and the setup-flow import endpoint."""
+    existing = db.session.query(ResumeDocument).filter_by(user_id=user_id).one_or_none()
+    if existing is not None:
+        db.session.delete(existing)
+        db.session.flush()
+    row = ResumeDocument(user_id=user_id, filename=filename, docx=data)
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
+_PDF_MAGIC = b"%PDF-"
+
+
+def _docx_to_text(data: bytes) -> str:
+    """Flatten a .docx into newline-joined plain text (paragraphs then table cells) so the setup
+    flow can seed CandidateProfile.resume_text from an uploaded file."""
+    document = docx.Document(BytesIO(data))
+    lines = [p.text for p in document.paragraphs]
+    for table in document.tables:
+        for row in table.rows:
+            lines.extend(cell.text for cell in row.cells)
+    return "\n".join(stripped for line in lines if (stripped := line.strip()))
+
+
+def _pdf_to_text(data: bytes) -> str:
+    """Extract selectable text from a PDF résumé via pypdf (raises on an unparseable file)."""
+    reader = PdfReader(BytesIO(data))
+    pages = "\n".join(page.extract_text() or "" for page in reader.pages)
+    return "\n".join(line for line in pages.splitlines() if line.strip())
+
+
 @blp.route("/resume")
 class Resume(MethodView):
     @blp.doc(operationId="getResume")
@@ -145,15 +181,36 @@ class Resume(MethodView):
     @jwt_required()
     def post(self) -> ResumeDocument:
         data, filename = _read_docx_upload(default_filename="resume.docx")
+        return _replace_resume_document(current_user_id(), data, filename)
+
+
+@blp.route("/resume/import")
+class ResumeImport(MethodView):
+    @blp.doc(operationId="importResume", requestBody=_UPLOAD_REQUEST_BODY)
+    @blp.response(200, ResumeImportSchema)
+    @jwt_required()
+    def post(self) -> dict[str, Any]:
+        """First-run setup helper: extract plain text from an uploaded résumé so the client can
+        seed CandidateProfile.resume_text. A .docx is also kept verbatim as the base résumé
+        (materials tailoring needs the real DOCX); a PDF yields text only."""
+        file = request.files.get("file")
+        if file is None:
+            abort(422, message="No file uploaded.")
+        assert file is not None
+        data = file.read()
         user_id = current_user_id()
-        existing = db.session.query(ResumeDocument).filter_by(user_id=user_id).one_or_none()
-        if existing is not None:
-            db.session.delete(existing)
-            db.session.flush()
-        row = ResumeDocument(user_id=user_id, filename=filename, docx=data)
-        db.session.add(row)
-        db.session.commit()
-        return row
+        if _is_docx(data):
+            filename = _safe_filename(file.filename or "resume.docx", "resume.docx")
+            _replace_resume_document(user_id, data, filename)
+            return {"filename": filename, "text": _docx_to_text(data), "stored_docx": True}
+        if not data.startswith(_PDF_MAGIC):
+            abort(422, message="Upload a .docx or PDF résumé, or paste the text instead.")
+        filename = _safe_filename(file.filename or "resume.pdf", "resume.pdf")
+        try:
+            text = _pdf_to_text(data)
+        except Exception:
+            abort(422, message="Could not read that PDF. Paste your résumé text instead.")
+        return {"filename": filename, "text": text, "stored_docx": False}
 
 
 @blp.route("/resume/download")
