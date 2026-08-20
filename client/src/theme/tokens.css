@@ -1,42 +1,43 @@
-/* JAE design tokens — light, minimal, professional (winkdigital-inspired).
-   Same token NAMES as before so every bg-bg / text-ink / bg-surface utility shifts
-   the whole app to light at once. Rule: no pill shapes — border-radius 999px /
+/* JAE design tokens — "Quiet": near-monochrome, generous whitespace, hairline
+   dividers instead of cards, one restrained olive accent, Geist grotesk (self-hosted,
+   no CDN). Same token NAMES as before so every bg-bg / text-ink / bg-accent utility
+   shifts the whole app at once. Rule: no pill shapes — border-radius 999px /
    rounded-full is banned on tags, badges, counts, and buttons. Only true circles
    (status dots, avatars) are round. */
 
 @font-face {
-  font-family: 'Inter';
+  font-family: 'Geist';
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url('/fonts/inter.woff2') format('woff2-variations');
+  src: url('/fonts/geist.woff2') format('woff2-variations');
 }
 @font-face {
-  font-family: 'JetBrains Mono';
+  font-family: 'Geist Mono';
   font-style: normal;
-  font-weight: 100 800;
+  font-weight: 100 900;
   font-display: swap;
-  src: url('/fonts/jetbrains-mono.woff2') format('woff2-variations');
+  src: url('/fonts/geist-mono.woff2') format('woff2-variations');
 }
 
 @theme {
-  --color-bg: #F7F7F5;
+  --color-bg: #F6F6F4;
   --color-surface: #FFFFFF;
-  --color-raised: #EFEEEB;
-  --color-line: #E4E3DF;
-  --color-ink: #1A1A17;
-  --color-muted: #6B6A66;
-  --color-accent: #4B54C6;
-  --color-accent-hover: #3D46AE;
-  --color-accent-text: #3F47B5;
-  --color-accent-soft: #ECEDFB;
+  --color-raised: #EDEDEA;
+  --color-line: #E7E6E2;
+  --color-ink: #18181B;
+  --color-muted: #78777C;
+  --color-accent: #4E5D34;
+  --color-accent-hover: #3E4A29;
+  --color-accent-text: #46542E;
+  --color-accent-soft: #EEF1E6;
   --color-on-accent: #FFFFFF;
-  --color-ok: #1C8A54;
-  --color-warn: #B45309;
-  --color-danger: #C62828;
-  --font-serif: 'Inter', system-ui, sans-serif;
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --radius-card: 10px;
-  --radius-control: 8px;
+  --color-ok: #2F8A57;
+  --color-warn: #9C6B1E;
+  --color-danger: #B23A32;
+  --font-serif: 'Geist', system-ui, sans-serif;
+  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --radius-card: 8px;
+  --radius-control: 6px;
 }
