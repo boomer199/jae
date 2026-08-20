@@ -1,15 +1,21 @@
-<div class="mt-10 border-t border-line pt-6">
-  <h2 class="font-serif text-xl font-semibold text-ink">Candidate profile</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
-    Structured details that ground scoring and drafting more precisely than free-text facts. List
-    fields accept comma or newline separated values.
-  </p>
+<section class="mt-10 border-t border-line pt-8">
+  <header>
+    <h2 class="text-lg font-semibold text-ink">Candidate profile</h2>
+    <p class="mt-1 max-w-prose text-sm text-muted">
+      Structured details that ground scoring and drafting more precisely than free-text facts. List
+      fields accept comma or newline separated values.
+    </p>
+  </header>
 
-  @if (!loading()) {
-    <div class="mt-5 flex max-w-3xl flex-col gap-8">
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Identity</h3>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+  @if (loading()) {
+    <jae-card class="mt-6 max-w-3xl p-5">
+      <jae-skeleton height="20rem" />
+    </jae-card>
+  } @else {
+    <jae-card class="mt-6 max-w-3xl divide-y divide-line">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Identity</h3>
+        <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-field label="Name" [(value)]="identityName" />
           <jae-text-field label="University" [(value)]="identityUniversity" />
           <jae-text-field label="Graduation date" [(value)]="identityGradDate" />
@@ -21,9 +27,9 @@
         </div>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Skills</h3>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Skills</h3>
+        <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Languages — expert" [rows]="2" [(value)]="langExpert" />
           <jae-text-area label="Languages — proficient" [rows]="2" [(value)]="langProficient" />
           <jae-text-area label="Languages — familiar" [rows]="2" [(value)]="langFamiliar" />
@@ -34,27 +40,27 @@
         </div>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Domains & roles</h3>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Domains & roles</h3>
+        <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Domains of interest" [rows]="2" [(value)]="domainsInterested" />
           <jae-text-area label="Preferred role types" [rows]="2" [(value)]="roleTypes" />
         </div>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Location</h3>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Location</h3>
+        <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Current location(s)" [rows]="2" [(value)]="locCurrent" />
           <jae-text-area label="Preferred location(s)" [rows]="2" [(value)]="locPreferred" />
           <jae-text-area label="Acceptable location(s)" [rows]="2" [(value)]="locAcceptable" />
         </div>
-        <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
           <label class="flex items-center gap-2">
             <input
               id="locations-remote"
               type="checkbox"
-              class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+              class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
               [checked]="locRemote()"
               (change)="locRemote.set($any($event.target).checked)"
             />
@@ -64,7 +70,7 @@
             <input
               id="locations-relocation"
               type="checkbox"
-              class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+              class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
               [checked]="locRelocation()"
               (change)="locRelocation.set($any($event.target).checked)"
             />
@@ -74,7 +80,7 @@
             <input
               id="locations-visa-required"
               type="checkbox"
-              class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+              class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
               [checked]="locVisaRequired()"
               (change)="locVisaRequired.set($any($event.target).checked)"
             />
@@ -83,9 +89,9 @@
         </div>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Company</h3>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Company</h3>
+        <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Preferred company stage" [rows]="2" [(value)]="companyStage" />
           <jae-text-area label="Preferred company size" [rows]="2" [(value)]="companySize" />
           <jae-text-area label="Industries" [rows]="2" [(value)]="companyIndustries" />
@@ -93,18 +99,18 @@
         </div>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Compensation</h3>
-        <div class="mt-3 grid grid-cols-3 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Compensation</h3>
+        <div class="mt-4 grid grid-cols-3 gap-3">
           <jae-text-field label="Rate" type="number" [(value)]="compRate" />
           <jae-text-field label="Minimum base" type="number" [(value)]="compMinBase" />
           <jae-text-field label="Target base" type="number" [(value)]="compTargetBase" />
         </div>
-        <label class="mt-3 flex items-center gap-2">
+        <label class="mt-4 flex items-center gap-2">
           <input
             id="compensation-equity-matters"
             type="checkbox"
-            class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+            class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
             [checked]="compEquityMatters()"
             (change)="compEquityMatters.set($any($event.target).checked)"
           />
@@ -112,20 +118,20 @@
         </label>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Work style</h3>
-        <div class="mt-3 grid grid-cols-3 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Work style</h3>
+        <div class="mt-4 grid grid-cols-3 gap-3">
           <jae-text-area label="Enjoy" [rows]="2" [(value)]="workEnjoy" />
           <jae-text-area label="Avoid" [rows]="2" [(value)]="workAvoid" />
           <jae-text-area label="Deal breakers" [rows]="2" [(value)]="workDealBreakers" />
         </div>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Projects</h3>
-        <div class="mt-3 flex flex-col gap-4">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Projects</h3>
+        <div class="mt-4 flex flex-col gap-3">
           @for (project of projects(); track project.id) {
-            <div class="project-row rounded-card border border-line bg-surface p-4">
+            <div class="project-row rounded-control border border-line bg-bg p-4">
               <div class="grid grid-cols-2 gap-3">
                 <jae-text-field label="Name" [(value)]="project.name" />
                 <jae-text-field label="Date" [(value)]="project.date" />
@@ -147,9 +153,9 @@
         <button jae-button variant="ghost" class="mt-3" (click)="addProject()">Add project</button>
       </section>
 
-      <section>
-        <h3 class="text-sm font-semibold text-ink">Aspirations</h3>
-        <div class="mt-3 grid grid-cols-2 gap-3">
+      <section class="p-5">
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Aspirations</h3>
+        <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-field label="Short-term" [(value)]="aspShortTerm" />
           <jae-text-field label="Long-term" [(value)]="aspLongTerm" />
         </div>
@@ -157,15 +163,15 @@
           <jae-text-area label="Learning goals" [rows]="2" [(value)]="aspLearningGoals" />
         </div>
       </section>
-    </div>
 
-    <div class="mt-6 flex items-center gap-3">
-      <button jae-button [disabled]="saving()" (click)="save()">
-        {{ saving() ? 'Saving…' : 'Save' }}
-      </button>
-      @if (saved()) {
-        <span class="text-xs font-semibold text-ok">Saved.</span>
-      }
-    </div>
+      <div class="flex items-center gap-3 p-5">
+        <button jae-button [disabled]="saving()" (click)="save()">
+          {{ saving() ? 'Saving…' : 'Save' }}
+        </button>
+        @if (saved()) {
+          <span class="text-xs font-semibold text-ok">Saved.</span>
+        }
+      </div>
+    </jae-card>
   }
-</div>
+</section>

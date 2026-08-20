@@ -1,29 +1,57 @@
 /**
- * Settings shell — renders the section-rail nav (Profile, Anthropic, Writing
- * samples, Resume, Role types, Stages & tags) with a routed outlet for each.
+ * Settings shell — renders a grouped section-rail nav (Profile, Resume, Writing
+ * samples, Scoring, Pipeline, AI & alerts…) with a routed outlet for each section.
  */
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
-interface SettingsSection {
+interface SettingsLink {
   label: string;
   path: string;
 }
 
-const SECTIONS: SettingsSection[] = [
-  { label: 'Profile & facts', path: 'profile' },
-  { label: 'Anthropic', path: 'anthropic' },
-  { label: 'Writing samples', path: 'writing-samples' },
-  { label: 'Resume', path: 'resume' },
-  { label: 'Application materials', path: 'materials' },
-  { label: 'Role types', path: 'role-types' },
-  { label: 'Stages & tags', path: 'stages-tags' },
-  { label: 'Scoring', path: 'scoring' },
-  { label: 'Follow-up rules', path: 'followup-rules' },
-  { label: 'Automation', path: 'automation' },
-  { label: 'Notifications', path: 'notifications' },
-  { label: 'Email intake', path: 'email-intake' },
-  { label: 'Request a company', path: 'request-company' },
+interface SettingsGroup {
+  heading: string;
+  links: SettingsLink[];
+}
+
+const GROUPS: SettingsGroup[] = [
+  {
+    heading: 'You',
+    links: [
+      { label: 'Profile & facts', path: 'profile' },
+      { label: 'Resume', path: 'resume' },
+      { label: 'Writing samples', path: 'writing-samples' },
+      { label: 'Application materials', path: 'materials' },
+    ],
+  },
+  {
+    heading: 'Scoring & roles',
+    links: [
+      { label: 'Role types', path: 'role-types' },
+      { label: 'Scoring', path: 'scoring' },
+    ],
+  },
+  {
+    heading: 'Pipeline',
+    links: [
+      { label: 'Stages & tags', path: 'stages-tags' },
+      { label: 'Follow-up rules', path: 'followup-rules' },
+      { label: 'Automation', path: 'automation' },
+    ],
+  },
+  {
+    heading: 'AI & alerts',
+    links: [
+      { label: 'Anthropic', path: 'anthropic' },
+      { label: 'Notifications', path: 'notifications' },
+      { label: 'Email intake', path: 'email-intake' },
+    ],
+  },
+  {
+    heading: 'Job catalog',
+    links: [{ label: 'Request a company', path: 'request-company' }],
+  },
 ];
 
 @Component({
@@ -33,5 +61,5 @@ const SECTIONS: SettingsSection[] = [
   templateUrl: './settings.component.html',
 })
 export class SettingsComponent {
-  protected readonly sections = SECTIONS;
+  protected readonly groups = GROUPS;
 }

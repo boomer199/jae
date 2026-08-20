@@ -17,6 +17,8 @@ import { TextAreaComponent } from '../../../ui/text-area/text-area.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { TagComponent } from '../../../ui/tag/tag.component';
 import { SelectComponent, SelectOption } from '../../../ui/select/select.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 type NotifyIntervalMinutes = NonNullable<NotificationSettingsUpdate['notify_interval_minutes']>;
 
@@ -222,7 +224,15 @@ interface TestPingState {
 @Component({
   selector: 'jae-settings-notifications',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, TextAreaComponent, ButtonComponent, TagComponent, SelectComponent],
+  imports: [
+    TextFieldComponent,
+    TextAreaComponent,
+    ButtonComponent,
+    TagComponent,
+    SelectComponent,
+    CardComponent,
+    SkeletonComponent,
+  ],
   templateUrl: './notifications.component.html',
 })
 export class NotificationsSectionComponent {

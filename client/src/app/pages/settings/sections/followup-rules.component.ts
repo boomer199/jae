@@ -11,6 +11,9 @@ import { PipelineStage } from '../../../api/models/pipeline-stage';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { SelectOption } from '../../../ui/select/select.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { TagComponent } from '../../../ui/tag/tag.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 type Kind = FollowUpRule['kind'];
 
@@ -24,7 +27,7 @@ const KIND_OPTIONS: SelectOption[] = [
 @Component({
   selector: 'jae-settings-followup-rules',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, ButtonComponent],
+  imports: [TextFieldComponent, ButtonComponent, CardComponent, TagComponent, SkeletonComponent],
   templateUrl: './followup-rules.component.html',
 })
 export class FollowUpRulesSectionComponent {

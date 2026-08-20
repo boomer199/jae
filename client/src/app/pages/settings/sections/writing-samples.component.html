@@ -1,12 +1,18 @@
-<h2 class="font-serif text-xl font-semibold text-ink">Writing samples</h2>
-<p class="mt-1 max-w-prose text-sm text-muted">
-  Real cover letters, outreach notes, and bios that ground tailored drafts in your voice.
-</p>
+<header>
+  <h2 class="text-lg font-semibold text-ink">Writing samples</h2>
+  <p class="mt-1 max-w-prose text-sm text-muted">
+    Real cover letters, outreach notes, and bios that ground tailored drafts in your voice.
+  </p>
+</header>
 
-@if (!loading()) {
-  <div class="mt-6 flex flex-col gap-3">
+@if (loading()) {
+  <jae-card class="mt-6 max-w-2xl p-5">
+    <jae-skeleton height="8rem" />
+  </jae-card>
+} @else {
+  <jae-card class="mt-6 max-w-2xl divide-y divide-line">
     @for (sample of samples(); track sample.id) {
-      <div class="rounded-card border border-line bg-surface p-4">
+      <div class="p-4">
         @if (editingId() === sample.id) {
           <div class="flex flex-col gap-3">
             <jae-select label="Kind" [options]="kindOptions" [(value)]="editKind" />
@@ -23,9 +29,7 @@
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <span class="rounded-control bg-raised px-2 py-0.5 text-xs font-medium text-muted">
-                  {{ kindLabel(sample.kind) }}
-                </span>
+                <jae-tag>{{ kindLabel(sample.kind) }}</jae-tag>
                 <span class="font-semibold text-ink">{{ sample.title }}</span>
               </div>
               <p class="mt-1.5 line-clamp-2 text-sm text-muted">{{ sample.body }}</p>
@@ -38,13 +42,13 @@
         }
       </div>
     } @empty {
-      <p class="text-sm text-muted">No writing samples yet — add your first one below.</p>
+      <p class="p-4 text-sm text-muted">No writing samples yet — add your first one below.</p>
     }
-  </div>
+  </jae-card>
 
-  <div class="mt-6 max-w-xl rounded-card border border-dashed border-line p-4">
-    <h3 class="text-sm font-semibold text-ink">Add a sample</h3>
-    <div class="mt-3 flex flex-col gap-3">
+  <jae-card class="mt-4 max-w-2xl p-5">
+    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Add a sample</h3>
+    <div class="mt-4 flex flex-col gap-3">
       <jae-select label="Kind" [options]="kindOptions" [(value)]="newKind" />
       <jae-text-field label="Title" [(value)]="newTitle" />
       <jae-text-area label="Body" [rows]="6" [(value)]="newBody" />
@@ -52,5 +56,5 @@
         {{ adding() ? 'Adding…' : 'Add sample' }}
       </button>
     </div>
-  </div>
+  </jae-card>
 }

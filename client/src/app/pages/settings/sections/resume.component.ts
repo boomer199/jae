@@ -7,12 +7,14 @@ import { firstValueFrom } from 'rxjs';
 import { SettingsCoreService } from '../../../api/services/settings-core.service';
 import { TextAreaComponent } from '../../../ui/text-area/text-area.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 import { StructuredProfileComponent } from './structured-profile.component';
 
 @Component({
   selector: 'jae-settings-resume',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextAreaComponent, ButtonComponent, StructuredProfileComponent],
+  imports: [TextAreaComponent, ButtonComponent, CardComponent, SkeletonComponent, StructuredProfileComponent],
   templateUrl: './resume.component.html',
 })
 export class ResumeSectionComponent {
