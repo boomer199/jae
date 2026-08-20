@@ -59,7 +59,38 @@ export class EmailsComponent {
   readonly actingId = signal<number | null>(null);
   readonly actionError = signal<string | null>(null);
 
+  /** Placeholder rows for the loading skeleton — mirrors the shape of the inbox list. */
+  readonly skeletonRows = [0, 1, 2];
+
+  /** Contextual copy for the empty state, so an empty filter reads intentionally. */
+  readonly emptyMessage = computed(() => {
+    switch (this.statusFilter()) {
+      case 'urgent':
+        return 'Nothing needs urgent action right now.';
+      case 'actioned':
+        return 'No emails have been actioned yet.';
+      case 'dismissed':
+        return "You haven't dismissed any emails.";
+      default:
+        return 'Inbound email JAE ingests will show up here for triage.';
+    }
+  });
+
   constructor() {
+    this.load();
+  }
+
+  /** Unread = still awaiting triage (new or classified); read = already actioned or dismissed. */
+  isUnread(email: EmailSummary): boolean {
+    return email.status === 'new' || email.status === 'classified';
+  }
+
+  /** Urgent affordance — a high-importance classification warrants the warn treatment. */
+  isUrgent(email: EmailSummary): boolean {
+    return this.classificationOf(email)?.importance === 'high';
+  }
+
+  retry(): void {
     this.load();
   }
 
