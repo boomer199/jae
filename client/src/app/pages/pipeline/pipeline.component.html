@@ -71,7 +71,7 @@
   </jae-empty-state>
 } @else if (view() === 'kanban') {
   <div class="mt-8 flex gap-8 overflow-x-auto pb-4">
-    @for (stage of orderedStages(); track stage.id) {
+    @for (stage of visibleStages(); track stage.id) {
       <jae-kanban-column
         [stage]="stage"
         [applications]="applicationsForStage(stage)"
@@ -85,6 +85,17 @@
         (createTagRequested)="onCreateTagRequested($event)"
         (removeTagRequested)="onRemoveTagRequested($event)"
       />
+    }
+    @if (closedStages().length) {
+      <button
+        type="button"
+        (click)="toggleClosed()"
+        class="mt-1 h-max flex-none self-start rounded-control border border-line px-3 py-1.5
+               font-mono text-[11px] uppercase tracking-[0.12em] text-muted transition-colors
+               hover:bg-raised hover:text-ink"
+      >
+        {{ showClosed() ? 'Hide closed' : 'Closed (' + closedStages().length + ')' }}
+      </button>
     }
   </div>
 } @else {

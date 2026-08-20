@@ -4,7 +4,7 @@
  */
 
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthIndicatorComponent } from './health-indicator.component';
 import { NAV_GROUPS, NavItem } from './nav';
 import { EmailsUnreadStore } from '../pages/emails-unread.store';
@@ -20,10 +20,17 @@ import { AuthStore } from '../auth/auth.service';
 export class ShellComponent {
   private readonly emailsUnread = inject(EmailsUnreadStore);
   private readonly auth = inject(AuthStore);
+  private readonly router = inject(Router);
 
   protected readonly groups = NAV_GROUPS;
   /** Gates the owner-only Admin nav link; set from GET /api/auth/me's setup.is_admin. */
   protected readonly isAdmin = this.auth.isAdmin;
+
+  /** Clear the session and return to the public homepage. */
+  protected logout(): void {
+    this.auth.logout();
+    void this.router.navigateByUrl('/');
+  }
 
   /** Resolves a nav item's `badge` key to its live count; 0 for items with no badge hook. */
   protected badgeCount(item: NavItem): number {

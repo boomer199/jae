@@ -145,16 +145,22 @@
   }
 </section>
 
-<!-- Sources -->
+<!-- Sources (collapsed by default) -->
 <section class="mt-12" aria-label="Sources">
-  <div class="flex items-baseline justify-between gap-4">
-    <h2 class="font-mono text-xs uppercase tracking-[0.12em] text-muted">Sources</h2>
-    @if (!loading() && sources().length) {
-      <span class="font-mono text-xs tabular-nums text-muted">{{ sources().length }}</span>
-    }
-  </div>
+  <details class="group">
+    <summary
+      class="flex cursor-pointer list-none items-baseline justify-between gap-4 [&::-webkit-details-marker]:hidden"
+    >
+      <h2 class="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.12em] text-muted">
+        <span class="inline-block transition-transform group-open:rotate-90">›</span>
+        Sources
+      </h2>
+      @if (!loading() && sources().length) {
+        <span class="font-mono text-xs tabular-nums text-muted">{{ sources().length }}</span>
+      }
+    </summary>
 
-  @if (loading()) {
+    @if (loading()) {
     <div class="mt-4 space-y-3">
       <jae-skeleton height="1rem" width="30%" />
       <jae-skeleton height="1rem" width="80%" />
@@ -229,6 +235,7 @@
       </table>
     </div>
   }
+  </details>
 </section>
 
 <!-- Company requests — review queue with approve-and-map -->

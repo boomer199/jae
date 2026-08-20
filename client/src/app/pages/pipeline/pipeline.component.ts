@@ -39,16 +39,35 @@ export class PipelineComponent {
   readonly allTags = signal<Tag[]>([]);
   readonly loading = signal(true);
   readonly view = signal<ViewMode>('kanban');
+  /** Closed/terminal stages (rejected, accepted, withdrawn, Ghosted) are collapsed by default to
+   * keep the board narrow; this toggle reveals them. */
+  readonly showClosed = signal(false);
 
-  /** Open-group stages first (by order), closed-group stages after (by order) -- spec §5. */
-  readonly orderedStages = computed<PipelineStage[]>(() => {
-    const byOrder = (a: PipelineStage, b: PipelineStage) => (a.order ?? 0) - (b.order ?? 0);
-    const open = this.stages().filter((s) => s.group !== 'closed').sort(byOrder);
-    const closed = this.stages().filter((s) => s.group === 'closed').sort(byOrder);
-    return [...open, ...closed];
-  });
+  private static readonly byOrder = (a: PipelineStage, b: PipelineStage) =>
+    (a.order ?? 0) - (b.order ?? 0);
 
-  private readonly dropListIds = computed(() => this.orderedStages().map(dropListIdFor));
+  /** Open-group (active) stages, ordered. Always shown. */
+  readonly openStages = computed<PipelineStage[]>(() =>
+    this.stages()
+      .filter((s) => s.group !== 'closed')
+      .sort(PipelineComponent.byOrder),
+  );
+  /** Closed-group terminal stages (incl. Ghosted, key "ghosted", group "closed"), ordered. */
+  readonly closedStages = computed<PipelineStage[]>(() =>
+    this.stages()
+      .filter((s) => s.group === 'closed')
+      .sort(PipelineComponent.byOrder),
+  );
+  /** Columns actually rendered: open always, closed only when expanded. */
+  readonly visibleStages = computed<PipelineStage[]>(() =>
+    this.showClosed() ? [...this.openStages(), ...this.closedStages()] : this.openStages(),
+  );
+
+  private readonly dropListIds = computed(() => this.visibleStages().map(dropListIdFor));
+
+  toggleClosed(): void {
+    this.showClosed.update((v) => !v);
+  }
 
   constructor() {
     forkJoin({

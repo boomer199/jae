@@ -70,21 +70,33 @@ function fakeDrop(
 }
 
 describe('PipelineComponent', () => {
-  it('renders a column per stage, ordered open-first then closed, with cards in their stage', async () => {
+  it('renders open stages and collapses closed (terminal) stages by default; expanding reveals them', async () => {
     const apps = [appItem(1, STAGE_APPLIED), appItem(2, STAGE_PHONE)];
     const { fixture } = setup(STAGES, apps);
     await fixture.whenStable();
     fixture.detectChanges();
 
     const component = fixture.componentInstance;
-    expect(component.orderedStages().map((s) => s.key)).toEqual(['applied', 'phone_screen', 'rejected']);
+    expect(component.openStages().map((s) => s.key)).toEqual(['applied', 'phone_screen']);
+    expect(component.closedStages().map((s) => s.key)).toEqual(['rejected']);
+    // Closed stages are collapsed by default — only the open columns render.
+    expect(component.visibleStages().map((s) => s.key)).toEqual(['applied', 'phone_screen']);
     expect(component.applicationsForStage(STAGE_APPLIED).map((a) => a.id)).toEqual([1]);
     expect(component.applicationsForStage(STAGE_PHONE).map((a) => a.id)).toEqual([2]);
-    expect(component.applicationsForStage(STAGE_REJECTED)).toEqual([]);
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Co 1');
     expect(el.textContent).toContain('Co 2');
+    expect(el.querySelectorAll('jae-kanban-column').length).toBe(2);
+
+    // Expanding the collapsed closed stages reveals the rejected column.
+    component.toggleClosed();
+    fixture.detectChanges();
+    expect(component.visibleStages().map((s) => s.key)).toEqual([
+      'applied',
+      'phone_screen',
+      'rejected',
+    ]);
     expect(el.querySelectorAll('jae-kanban-column').length).toBe(3);
   });
 
