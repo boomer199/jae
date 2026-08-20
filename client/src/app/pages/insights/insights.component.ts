@@ -7,6 +7,7 @@ import { CardComponent } from '../../ui/card/card.component';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { StatTileComponent } from '../../ui/stat-tile/stat-tile.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
+import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { FunnelBarComponent, FunnelStep } from '../../ui/charts/funnel-bar.component';
 import { BarChartComponent, Bar } from '../../ui/charts/bar-chart.component';
 import { LineChartComponent, Series } from '../../ui/charts/line-chart.component';
@@ -84,6 +85,7 @@ function usdOrDash(value: number | null | undefined): string {
     ButtonComponent,
     StatTileComponent,
     SkeletonComponent,
+    EmptyStateComponent,
     FunnelBarComponent,
     BarChartComponent,
     LineChartComponent,
@@ -109,6 +111,11 @@ export class InsightsComponent {
   setRange(range: Range): void {
     if (range === this.range()) return;
     this.range.set(range);
+    this.load();
+  }
+
+  /** Re-runs the fetch for the current range — wired to the error state's Retry action. */
+  reload(): void {
     this.load();
   }
 
