@@ -1,66 +1,76 @@
-<header class="flex flex-wrap items-start justify-between gap-4">
-  <div>
-    <h1 class="font-serif text-3xl font-semibold text-ink">Pipeline</h1>
-    <p class="mt-1 max-w-prose text-sm text-muted">
+<header class="flex flex-wrap items-end justify-between gap-4">
+  <div class="min-w-0">
+    <h1 class="text-3xl font-semibold tracking-tight text-ink">Pipeline</h1>
+    <p class="mt-1.5 text-sm text-muted">
       @if (!loading()) {
-        <span class="tabular-nums">{{ applications().length }}</span>
+        <span class="font-mono tabular-nums text-ink">{{ applications().length }}</span>
         application{{ applications().length === 1 ? '' : 's' }} across
-        <span class="tabular-nums">{{ stages().length }}</span> stages.
+        <span class="font-mono tabular-nums text-ink">{{ stages().length }}</span>
+        stages
       } @else {
         Loading your pipeline…
       }
     </p>
   </div>
-  <div class="flex items-center gap-1" role="tablist" aria-label="View">
-    <button
-      jae-button
-      type="button"
-      role="tab"
-      [attr.aria-selected]="view() === 'kanban'"
-      [variant]="view() === 'kanban' ? 'primary' : 'ghost'"
-      (click)="setView('kanban')"
+
+  @if (!loading() && applications().length > 0) {
+    <div
+      class="inline-flex flex-none items-center gap-1 rounded-control border border-line bg-surface p-1"
+      role="tablist"
+      aria-label="View"
     >
-      Kanban
-    </button>
-    <button
-      jae-button
-      type="button"
-      role="tab"
-      [attr.aria-selected]="view() === 'list'"
-      [variant]="view() === 'list' ? 'primary' : 'ghost'"
-      (click)="setView('list')"
-    >
-      List
-    </button>
-  </div>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="view() === 'kanban'"
+        class="rounded-control px-3 py-1 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors"
+        [class.bg-accent]="view() === 'kanban'"
+        [class.text-on-accent]="view() === 'kanban'"
+        [class.text-muted]="view() !== 'kanban'"
+        (click)="setView('kanban')"
+      >
+        Kanban
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="view() === 'list'"
+        class="rounded-control px-3 py-1 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors"
+        [class.bg-accent]="view() === 'list'"
+        [class.text-on-accent]="view() === 'list'"
+        [class.text-muted]="view() !== 'list'"
+        (click)="setView('list')"
+      >
+        List
+      </button>
+    </div>
+  }
 </header>
 
 @if (loading()) {
-  <div class="mt-6 flex gap-4 overflow-x-hidden pb-4" aria-hidden="true">
-    @for (col of skeletonColumns; track col) {
-      <div class="flex w-72 flex-none flex-col">
-        <div class="flex items-center justify-between gap-2 pb-2.5">
-          <jae-skeleton height="0.7rem" width="45%" />
-          <jae-skeleton height="0.7rem" width="1.25rem" />
-        </div>
-        <div class="flex flex-col gap-2 border-t border-line pt-2.5">
-          @for (card of skeletonCards; track card) {
-            <jae-skeleton height="4.5rem" />
-          }
-        </div>
+  <div class="mt-8 flex gap-8 overflow-x-auto pb-4" aria-hidden="true">
+    @for (lane of [0, 1, 2]; track lane) {
+      <div class="flex w-72 flex-none flex-col gap-3">
+        <jae-skeleton width="7rem" height="0.7rem" />
+        <jae-skeleton height="5.5rem" />
+        <jae-skeleton height="5.5rem" />
       </div>
     }
   </div>
 } @else if (applications().length === 0) {
   <jae-empty-state
-    class="mt-6 block"
+    class="mt-8 block"
     title="No applications yet"
     message="Track jobs from your Inbox to start filling your pipeline."
   >
-    <a routerLink="/inbox" class="text-sm font-semibold text-accent-text hover:underline">Go to Inbox →</a>
+    <a
+      routerLink="/inbox"
+      class="inline-flex items-center gap-2 rounded-control bg-accent px-4 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
+      >Go to Inbox →</a
+    >
   </jae-empty-state>
 } @else if (view() === 'kanban') {
-  <div class="mt-6 flex gap-4 overflow-x-auto pb-4">
+  <div class="mt-8 flex gap-8 overflow-x-auto pb-4">
     @for (stage of orderedStages(); track stage.id) {
       <jae-kanban-column
         [stage]="stage"
@@ -78,38 +88,42 @@
     }
   </div>
 } @else {
-  <div class="mt-6 overflow-x-auto rounded-card border border-line bg-surface">
+  <div class="mt-8 overflow-x-auto">
     <table class="w-full text-left text-sm">
       <thead>
-        <tr class="border-b border-line text-[11px] uppercase tracking-wide text-muted">
-          <th class="px-4 py-2.5 font-semibold">Company</th>
-          <th class="px-4 py-2.5 font-semibold">Title</th>
-          <th class="px-4 py-2.5 font-semibold">Stage</th>
-          <th class="px-4 py-2.5 font-semibold">Tags</th>
-          <th class="px-4 py-2.5 text-right font-semibold">Days in stage</th>
-          <th class="px-4 py-2.5 text-right font-semibold">Score</th>
+        <tr class="border-b border-line">
+          <th class="px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Company</th>
+          <th class="px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Role</th>
+          <th class="px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Stage</th>
+          <th class="px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">Tags</th>
+          <th class="px-4 py-2.5 text-right font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+            Days
+          </th>
+          <th class="px-4 py-2.5 text-right font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
+            Score
+          </th>
         </tr>
       </thead>
-      <tbody>
+      <tbody class="divide-y divide-line">
         @for (application of applications(); track application.id) {
-          <tr class="border-b border-line last:border-b-0 hover:bg-raised">
+          <tr class="transition-colors hover:bg-raised">
             <td class="px-4 py-3">
-              <a
-                [routerLink]="['/applications', application.id]"
-                class="font-semibold text-ink hover:underline"
-                >{{ application.job?.company }}</a
-              >
+              <a [routerLink]="['/applications', application.id]" class="font-medium text-ink hover:underline">{{
+                application.job?.company
+              }}</a>
             </td>
             <td class="px-4 py-3 text-muted">{{ application.job?.title }}</td>
             <td class="px-4 py-3"><jae-tag>{{ application.stage?.display_name }}</jae-tag></td>
             <td class="px-4 py-3">
               <div class="flex flex-wrap gap-1.5">
                 @for (tag of application.tags; track tag.id) {
-                  <jae-tag tone="accent">{{ tag.name }}</jae-tag>
+                  <jae-tag>{{ tag.name }}</jae-tag>
                 }
               </div>
             </td>
-            <td class="px-4 py-3 text-right font-mono text-xs tabular-nums text-muted">{{ application.days_in_stage ?? 0 }}</td>
+            <td class="px-4 py-3 text-right font-mono text-xs tabular-nums text-muted">
+              {{ application.days_in_stage ?? 0 }}
+            </td>
             <td class="px-4 py-3 text-right">
               <jae-score-badge [score]="application.job?.deterministic_score" label="Score" />
             </td>

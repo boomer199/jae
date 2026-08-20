@@ -6,7 +6,6 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { DashboardService } from '../api/services/dashboard.service';
 import { Dashboard } from '../api/models/dashboard';
-import { CardComponent } from '../ui/card/card.component';
 import { StatTileComponent } from '../ui/stat-tile/stat-tile.component';
 import { ScoreBadgeComponent } from '../ui/score-badge/score-badge.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
@@ -14,8 +13,9 @@ import { SkeletonComponent } from '../ui/skeleton/skeleton.component';
 
 const LOAD_ERROR_MESSAGE = "Couldn't load your dashboard.";
 
-/** Cycled by stage index for the pipeline's segmented bar + legend swatches. */
-const SEGMENT_COLORS = ['bg-accent', 'bg-ok', 'bg-warn', 'bg-danger', 'bg-accent-hover', 'bg-muted'];
+/** Calm monochrome ink ramp cycled by stage index for the pipeline bar + legend swatches —
+ * quiet by design; the lone olive accent is reserved for the budget meter. */
+const SEGMENT_COLORS = ['bg-ink', 'bg-ink/70', 'bg-ink/50', 'bg-ink/35', 'bg-ink/25', 'bg-ink/15'];
 
 function usd(value: number | undefined): string {
   return `$${(value ?? 0).toFixed(2)}`;
@@ -32,7 +32,7 @@ function kindLabel(kind: string | undefined): string {
 @Component({
   selector: 'jae-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, CardComponent, StatTileComponent, ScoreBadgeComponent, EmptyStateComponent, SkeletonComponent],
+  imports: [RouterLink, StatTileComponent, ScoreBadgeComponent, EmptyStateComponent, SkeletonComponent],
   templateUrl: './dashboard.component.html',
 })
 export class DashboardComponent {

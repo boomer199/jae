@@ -1,26 +1,26 @@
-<header>
-  <h1 class="font-sans text-3xl font-semibold text-ink">Email inbox</h1>
-  <p class="mt-1.5 max-w-prose text-sm text-muted">
+<header class="max-w-2xl">
+  <p class="font-mono text-xs uppercase tracking-[0.16em] text-muted">Inbox</p>
+  <h1 class="mt-2 font-sans text-3xl font-semibold tracking-tight text-ink">Emails</h1>
+  <p class="mt-2 max-w-prose text-sm leading-relaxed text-muted">
     Inbound email JAE parsed, matched, and classified. Nothing changes your pipeline without your
-    say-so — except a confident rejection you've opted in to auto-close, which is always
-    reversible.
+    say-so — except a confident rejection you've opted in to auto-close, which is always reversible.
   </p>
 </header>
 
-<div class="mt-6 flex flex-wrap items-center justify-between gap-3">
-  <div
-    class="inline-flex items-center gap-1 rounded-control border border-line bg-surface p-1"
-    role="tablist"
-    aria-label="Filter emails by status"
-  >
+<div
+  class="mt-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-line"
+>
+  <div class="flex flex-wrap items-center gap-x-6" role="tablist" aria-label="Filter emails by status">
     @for (opt of statusOptions; track opt.value) {
       <button
         type="button"
         role="tab"
         [attr.aria-selected]="statusFilter() === opt.value"
-        class="rounded-control px-3 py-1.5 text-xs font-medium transition-colors hover:bg-raised"
-        [class.bg-accent]="statusFilter() === opt.value"
-        [class.text-on-accent]="statusFilter() === opt.value"
+        class="-mb-px border-b-2 pb-2.5 font-mono text-xs uppercase tracking-[0.14em] transition-colors
+               hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        [class.border-accent]="statusFilter() === opt.value"
+        [class.text-accent-text]="statusFilter() === opt.value"
+        [class.border-transparent]="statusFilter() !== opt.value"
         [class.text-muted]="statusFilter() !== opt.value"
         (click)="onStatusChange(opt.value)"
       >
@@ -30,7 +30,7 @@
   </div>
 
   @if (!loading() && !loadError()) {
-    <p class="text-xs tabular-nums text-muted" aria-live="polite">
+    <p class="pb-2.5 font-mono text-xs tabular-nums text-muted" aria-live="polite">
       {{ displayEmails().length }} {{ displayEmails().length === 1 ? 'email' : 'emails' }}
     </p>
   }
@@ -41,36 +41,36 @@
 }
 
 @if (loadError()) {
-  <div class="mt-6">
+  <div class="mt-10">
     <jae-empty-state title="Couldn't load emails" [message]="loadError()!">
       <button jae-button variant="ghost" (click)="retry()">Try again</button>
     </jae-empty-state>
   </div>
 } @else if (loading()) {
-  <ul class="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+  <ul class="divide-y divide-line">
     @for (row of skeletonRows; track row) {
-      <li class="flex gap-3 p-4">
-        <jae-skeleton width="0.5rem" height="0.5rem" />
+      <li class="flex gap-3.5 py-4">
+        <jae-skeleton class="mt-1.5" width="0.5rem" height="0.5rem" />
         <div class="flex-1">
-          <jae-skeleton width="45%" height="0.9rem" />
-          <div class="mt-2"><jae-skeleton width="65%" height="0.75rem" /></div>
+          <jae-skeleton width="40%" height="0.9rem" />
+          <div class="mt-2"><jae-skeleton width="60%" height="0.7rem" /></div>
         </div>
       </li>
     }
   </ul>
 } @else if (displayEmails().length === 0) {
-  <div class="mt-6">
+  <div class="mt-10">
     <jae-empty-state title="No emails" [message]="emptyMessage()" />
   </div>
 } @else {
-  <ul class="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+  <ul class="divide-y divide-line">
     @for (email of displayEmails(); track email.id) {
       <li
-        class="flex gap-3 p-4 transition-colors hover:bg-raised"
+        class="flex gap-3.5 py-4 transition-colors hover:bg-raised"
         [class.bg-accent-soft]="isUnread(email)"
       >
         <span
-          class="mt-1.5 block h-2 w-2 flex-none rounded-full"
+          class="mt-1.5 block size-2 flex-none rounded-full"
           [class.bg-warn]="isUrgent(email)"
           [class.bg-accent]="!isUrgent(email) && isUnread(email)"
           [class.border]="!isUrgent(email) && !isUnread(email)"
@@ -84,22 +84,25 @@
               <p class="truncate text-sm text-ink" [class.font-semibold]="isUnread(email)">
                 {{ email.subject || '(no subject)' }}
               </p>
-              <p class="mt-0.5 truncate text-xs text-muted">
-                {{ email.from_addr }} · <span class="tabular-nums">{{ formatDate(email.received_at) }}</span>
+              <p class="mt-1 truncate font-mono text-xs text-muted">
+                {{ email.from_addr }}<span class="text-line"> &middot; </span
+                ><span class="tabular-nums">{{ formatDate(email.received_at) }}</span>
               </p>
             </div>
             @if (email.auto_applied) {
-              <jae-tag tone="accent">Auto-closed</jae-tag>
+              <span class="mt-0.5 flex-none font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                Auto-closed
+              </span>
             }
           </div>
 
           @if (classificationOf(email); as c) {
-            <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-              <span class="font-medium text-ink">{{ c.type }}</span>
+            <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <span class="font-mono uppercase tracking-[0.12em] text-muted">{{ c.type }}</span>
               @if (c.importance) {
-                <span class="text-line" aria-hidden="true">·</span>
+                <span class="text-line" aria-hidden="true">&middot;</span>
                 <span
-                  [class.font-semibold]="c.importance === 'high'"
+                  [class.font-medium]="c.importance === 'high'"
                   [class.text-warn]="c.importance === 'high'"
                   [class.text-muted]="c.importance !== 'high'"
                   >{{ c.importance }} importance</span
@@ -107,20 +110,20 @@
               }
             </div>
             @if (c.summary) {
-              <p class="mt-1 max-w-prose text-sm text-muted">{{ c.summary }}</p>
+              <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">{{ c.summary }}</p>
             }
           }
 
           @if (email.matched_application_id; as applicationId) {
             <a
               [routerLink]="['/applications', applicationId]"
-              class="mt-1.5 inline-block text-xs font-medium text-accent-text hover:underline"
+              class="mt-2 inline-block max-w-full truncate text-xs font-medium text-accent-text hover:underline"
             >
-              {{ matchedApplicationOf(email)?.company }} · {{ matchedApplicationOf(email)?.title }}
+              {{ matchedApplicationOf(email)?.company }} &middot; {{ matchedApplicationOf(email)?.title }}
             </a>
           }
 
-          <div class="mt-3 flex items-center gap-2">
+          <div class="mt-3.5 flex flex-wrap items-center gap-2">
             @if (email.proposed_action) {
               <button jae-button [disabled]="actingId() === email.id" (click)="apply(email)">Apply</button>
             }

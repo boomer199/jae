@@ -3,11 +3,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { InsightsService } from '../../api/services/insights.service';
 import { Insights } from '../../api/models/insights';
-import { CardComponent } from '../../ui/card/card.component';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { StatTileComponent } from '../../ui/stat-tile/stat-tile.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
-import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { FunnelBarComponent, FunnelStep } from '../../ui/charts/funnel-bar.component';
 import { BarChartComponent, Bar } from '../../ui/charts/bar-chart.component';
 import { LineChartComponent, Series } from '../../ui/charts/line-chart.component';
@@ -81,11 +79,9 @@ function usdOrDash(value: number | null | undefined): string {
   selector: 'jae-insights',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    CardComponent,
     ButtonComponent,
     StatTileComponent,
     SkeletonComponent,
-    EmptyStateComponent,
     FunnelBarComponent,
     BarChartComponent,
     LineChartComponent,
@@ -96,8 +92,9 @@ export class InsightsComponent {
   private readonly api = inject(InsightsService);
 
   readonly ranges = RANGES;
-  /** Placeholder count for the KPI-tile skeleton row while the first fetch is in flight. */
+  /** Placeholder counts for the skeleton KPI tiles and section blocks while the first fetch runs. */
   protected readonly kpiPlaceholders = [0, 1, 2, 3];
+  protected readonly sectionPlaceholders = [0, 1, 2];
 
   readonly range = signal<Range>('90d');
   readonly loading = signal(true);
@@ -114,7 +111,7 @@ export class InsightsComponent {
     this.load();
   }
 
-  /** Re-runs the fetch for the current range — wired to the error state's Retry action. */
+  /** Retry the current range after a load failure (the range toggle no-ops on the active range). */
   reload(): void {
     this.load();
   }

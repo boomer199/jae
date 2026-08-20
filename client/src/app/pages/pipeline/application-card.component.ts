@@ -31,8 +31,8 @@ export interface RemoveTagRequestedEvent {
   templateUrl: './application-card.component.html',
   host: {
     class:
-      'block cursor-grab rounded-control border border-line bg-surface p-3 transition-colors ' +
-      'hover:border-muted/40 active:cursor-grabbing',
+      'block cursor-grab rounded-card bg-surface p-3 shadow-sm transition-shadow ' +
+      'hover:shadow-md active:cursor-grabbing',
   },
 })
 export class ApplicationCardComponent {

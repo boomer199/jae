@@ -1,11 +1,11 @@
-<header class="flex flex-wrap items-start justify-between gap-4">
-  <div>
-    <h1 class="font-serif text-3xl font-semibold text-ink">Insights</h1>
-    <p class="mt-1 max-w-prose text-sm text-muted">
+<header class="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+  <div class="max-w-prose">
+    <h1 class="text-2xl font-semibold tracking-tight text-ink">Insights</h1>
+    <p class="mt-2 text-sm text-muted">
       Funnel conversion, activity, scoring calibration, sources, companies, and spend for the selected range.
     </p>
   </div>
-  <div class="flex items-center gap-1" role="tablist" aria-label="Range">
+  <div class="flex items-center gap-1 self-start sm:self-auto" role="tablist" aria-label="Range">
     @for (r of ranges; track r.key) {
       <button
         jae-button
@@ -22,240 +22,77 @@
 </header>
 
 @if (loadError(); as err) {
-  <jae-card class="mt-8 block">
-    <div class="flex flex-col items-center gap-3 px-8 py-16 text-center">
-      <p class="text-sm font-medium text-danger">{{ err }}</p>
-      <p class="max-w-prose text-sm text-muted">Check your connection and try again.</p>
-      <button jae-button type="button" variant="ghost" (click)="reload()">Retry</button>
-    </div>
-  </jae-card>
+  <div class="mt-20 flex flex-col items-center gap-4 text-center">
+    <p class="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-danger">Error</p>
+    <p class="max-w-sm text-sm text-muted">{{ err }}</p>
+    <button jae-button type="button" (click)="reload()">Try again</button>
+  </div>
+} @else if (loading()) {
+  <div class="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    @for (i of kpiPlaceholders; track i) {
+      <div class="rounded-card border border-line bg-surface px-5 py-4">
+        <jae-skeleton height="1.75rem" width="3rem" />
+        <jae-skeleton class="mt-2 block" height="0.75rem" width="70%" />
+      </div>
+    }
+  </div>
+  @for (i of sectionPlaceholders; track i) {
+    <section class="mt-10 border-t border-line pt-8">
+      <jae-skeleton height="0.75rem" width="6rem" />
+      <jae-skeleton class="mt-6 block" height="7rem" />
+    </section>
+  }
 } @else {
-  <!-- KPI headline row -->
-  <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-    @if (loading()) {
-      @for (i of kpiPlaceholders; track i) {
-        <div class="rounded-card border border-line bg-surface px-5 py-4">
-          <jae-skeleton height="1.75rem" width="3rem" />
-          <jae-skeleton class="mt-2 block" height="0.8rem" width="80%" />
-        </div>
-      }
-    } @else {
-      @for (k of kpis(); track k.label) {
-        <jae-stat-tile class="block h-full" [value]="k.value" [label]="k.label" />
-      }
+  <!-- Headline outcome rates -->
+  <div class="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    @for (k of kpis(); track k.label) {
+      <jae-stat-tile class="block h-full" [value]="k.value" [label]="k.label" />
     }
   </div>
 
-  <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
-    <!-- Funnel -->
-    <jae-card class="block">
-      <div class="border-b border-line px-5 py-4">
-        <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Funnel</h2>
+  <!-- Funnel -->
+  <section class="mt-10 border-t border-line pt-8">
+    <h2 class="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted">Funnel</h2>
+
+    <div class="mt-6">
+      @if (funnelEmpty()) {
+        <p class="text-sm text-muted">Not enough data yet — track a few applications to see funnel conversion.</p>
+      } @else {
+        <jae-funnel-bar [steps]="funnelSteps()" />
+      }
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Velocity</h3>
+        <div class="mt-3 flex flex-col gap-1.5 text-sm text-ink tabular-nums">
+          <p>Median days to first response: {{ velocity().median_days_to_first_response ?? '—' }}</p>
+          <p>Median days to interview: {{ velocity().median_days_to_interview ?? '—' }}</p>
+        </div>
       </div>
-      <div class="p-5">
-        @if (loading()) {
-          <div class="space-y-3">
-            <jae-skeleton height="0.9rem" width="40%" />
-            <jae-skeleton height="7rem" />
-          </div>
+
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Stuck applications</h3>
+        @if (stuck().length === 0) {
+          <p class="mt-3 text-sm text-muted">Not enough data yet — nothing has sat 14+ days in a stage.</p>
         } @else {
-          @if (funnelEmpty()) {
-            <p class="rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-              Not enough data yet — track a few applications to see funnel conversion.
-            </p>
-          } @else {
-            <jae-funnel-bar [steps]="funnelSteps()" />
-          }
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Velocity</h3>
-            <dl class="mt-3 grid grid-cols-2 gap-4">
-              <div>
-                <dt class="text-xs text-muted">Median days to first response</dt>
-                <dd class="mt-1 font-mono text-lg font-semibold tabular-nums text-ink">
-                  {{ velocity().median_days_to_first_response ?? '—' }}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-xs text-muted">Median days to interview</dt>
-                <dd class="mt-1 font-mono text-lg font-semibold tabular-nums text-ink">
-                  {{ velocity().median_days_to_interview ?? '—' }}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Stuck applications</h3>
-            @if (stuck().length === 0) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — nothing has sat 14+ days in a stage.
-              </p>
-            } @else {
-              <div class="mt-3 overflow-x-auto">
-                <table class="w-full min-w-[30rem] text-sm">
-                  <thead>
-                    <tr class="border-b border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="py-2 pr-3 font-medium">Company</th>
-                      <th class="py-2 pr-3 font-medium">Role</th>
-                      <th class="py-2 pr-3 font-medium">Stage</th>
-                      <th class="py-2 text-right font-medium">Days idle</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (r of stuck(); track r.application_id) {
-                      <tr class="border-b border-line last:border-b-0">
-                        <td class="py-2 pr-3 text-ink">{{ r.company }}</td>
-                        <td class="py-2 pr-3 text-ink">{{ r.title }}</td>
-                        <td class="py-2 pr-3 text-ink">{{ r.stage_name }}</td>
-                        <td class="py-2 text-right tabular-nums text-ink">{{ r.days_in_stage }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
-          </div>
-        }
-      </div>
-    </jae-card>
-
-    <!-- Activity -->
-    <jae-card class="block">
-      <div class="border-b border-line px-5 py-4">
-        <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Activity</h2>
-      </div>
-      <div class="p-5">
-        @if (loading()) {
-          <div class="space-y-3">
-            <jae-skeleton height="0.9rem" width="40%" />
-            <jae-skeleton height="7rem" />
-          </div>
-        } @else if (activityEmpty()) {
-          <jae-empty-state
-            title="No activity yet"
-            message="Not enough data yet — weekly activity will chart here once jobs are discovered."
-          />
-        } @else {
-          <jae-line-chart [weeks]="activitySeries().weeks" [series]="activitySeries().series" />
-        }
-      </div>
-    </jae-card>
-
-    <!-- Scoring -->
-    <jae-card class="block">
-      <div class="border-b border-line px-5 py-4">
-        <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Scoring</h2>
-      </div>
-      <div class="p-5">
-        @if (loading()) {
-          <div class="space-y-3">
-            <jae-skeleton height="0.9rem" width="40%" />
-            <jae-skeleton height="7rem" />
-          </div>
-        } @else {
-          @if (scoringEmpty()) {
-            <p class="rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-              Not enough data yet — score some jobs to see the AI score distribution.
-            </p>
-          } @else {
-            <jae-bar-chart [bars]="scoreBars()" />
-            <p class="mt-3 text-xs text-muted">
-              <span class="tabular-nums">{{ scoring()?.scored_count ?? 0 }}</span> scored ·
-              <span class="tabular-nums">{{ scoring()?.above_threshold_count ?? 0 }}</span> above threshold
-              (≥<span class="tabular-nums">{{ scoring()?.threshold ?? 70 }}</span>)
-            </p>
-          }
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Deterministic score distribution</h3>
-            <jae-bar-chart class="mt-3 block" [bars]="detBars()" />
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Discovery funnel</h3>
-            <jae-funnel-bar class="mt-3 block" [steps]="discoveryFunnelSteps()" />
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Do higher scores convert?</h3>
-            @if (calibrationEmpty()) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — calibration appears once scored applications have outcomes.
-              </p>
-            } @else {
-              <div class="mt-3 overflow-x-auto">
-                <table class="w-full min-w-[26rem] text-sm">
-                  <thead>
-                    <tr class="border-b border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="py-2 pr-3 font-medium">AI score</th>
-                      <th class="py-2 pr-3 text-right font-medium">Apps</th>
-                      <th class="py-2 pr-3 text-right font-medium">Interview rate</th>
-                      <th class="py-2 text-right font-medium">Response rate</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (b of calibration(); track b.bucket) {
-                      <tr class="border-b border-line last:border-b-0">
-                        <td class="py-2 pr-3 text-ink">{{ b.bucket }}</td>
-                        <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ b.applications }}</td>
-                        <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ pct(b.interview_rate) }}</td>
-                        <td class="py-2 text-right tabular-nums text-ink">{{ pct(b.response_rate) }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
-          </div>
-        }
-      </div>
-    </jae-card>
-
-    <!-- Sources -->
-    <jae-card class="block">
-      <div class="border-b border-line px-5 py-4">
-        <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Sources</h2>
-      </div>
-      <div class="p-5">
-        @if (loading()) {
-          <div class="space-y-3">
-            <jae-skeleton height="0.9rem" width="40%" />
-            <jae-skeleton height="7rem" />
-          </div>
-        } @else if (sources().length === 0) {
-          <jae-empty-state
-            title="No sources yet"
-            message="Not enough data yet — sources will appear once discovery runs."
-          />
-        } @else {
-          <div class="overflow-x-auto">
-            <table class="w-full min-w-[36rem] text-sm">
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full min-w-[30rem] text-sm">
               <thead>
-                <tr class="border-b border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-                  <th class="py-2 pr-3 font-medium">Source</th>
-                  <th class="py-2 pr-3 text-right font-medium">Jobs</th>
-                  <th class="py-2 pr-3 text-right font-medium">Tracked</th>
-                  <th class="py-2 pr-3 text-right font-medium">Interview</th>
-                  <th class="py-2 pr-3 text-right font-medium">Avg score</th>
-                  <th class="py-2 pr-3 text-right font-medium">Fetched</th>
-                  <th class="py-2 pr-3 text-right font-medium">Added</th>
-                  <th class="py-2 pr-3 text-right font-medium">Dupes</th>
-                  <th class="py-2 text-right font-medium">Errors</th>
+                <tr class="border-b border-line text-left">
+                  <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Company</th>
+                  <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Role</th>
+                  <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Stage</th>
+                  <th class="pb-2 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Days idle</th>
                 </tr>
               </thead>
-              <tbody>
-                @for (s of sources(); track s.source) {
-                  <tr class="border-b border-line last:border-b-0">
-                    <td class="py-2 pr-3 text-ink">{{ s.source }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ s.jobs }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ s.tracked }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ s.reached_interview }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ s.avg_ai_score ?? '—' }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-muted">{{ s.fetched }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-muted">{{ s.added }}</td>
-                    <td class="py-2 pr-3 text-right tabular-nums text-muted">{{ s.duplicates }}</td>
-                    <td class="py-2 text-right tabular-nums text-muted">{{ s.errors }}</td>
+              <tbody class="divide-y divide-line">
+                @for (r of stuck(); track r.application_id) {
+                  <tr>
+                    <td class="py-2.5 pr-3 text-ink">{{ r.company }}</td>
+                    <td class="py-2.5 pr-3 text-ink">{{ r.title }}</td>
+                    <td class="py-2.5 pr-3 text-muted">{{ r.stage_name }}</td>
+                    <td class="py-2.5 text-right font-mono tabular-nums text-ink">{{ r.days_in_stage }}</td>
                   </tr>
                 }
               </tbody>
@@ -263,210 +100,294 @@
           </div>
         }
       </div>
-    </jae-card>
+    </div>
+  </section>
 
-    <!-- Companies -->
-    <jae-card class="block">
-      <div class="border-b border-line px-5 py-4">
-        <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Companies</h2>
+  <!-- Activity -->
+  <section class="mt-10 border-t border-line pt-8">
+    <h2 class="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted">Activity</h2>
+    <div class="mt-6">
+      @if (activityEmpty()) {
+        <p class="text-sm text-muted">Not enough data yet — weekly activity will chart here once jobs are discovered.</p>
+      } @else {
+        <jae-line-chart [weeks]="activitySeries().weeks" [series]="activitySeries().series" />
+      }
+    </div>
+  </section>
+
+  <!-- Scoring -->
+  <section class="mt-10 border-t border-line pt-8">
+    <h2 class="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted">Scoring</h2>
+
+    <div class="mt-6">
+      @if (scoringEmpty()) {
+        <p class="text-sm text-muted">Not enough data yet — score some jobs to see the AI score distribution.</p>
+      } @else {
+        <jae-bar-chart [bars]="scoreBars()" />
+        <p class="mt-3 font-mono text-xs tabular-nums text-muted">
+          {{ scoring()?.scored_count ?? 0 }} scored · {{ scoring()?.above_threshold_count ?? 0 }} above threshold
+          (≥{{ scoring()?.threshold ?? 70 }})
+        </p>
+      }
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Deterministic score distribution</h3>
+        <jae-bar-chart class="mt-3 block" [bars]="detBars()" />
       </div>
-      <div class="p-5">
-        @if (loading()) {
-          <div class="space-y-3">
-            <jae-skeleton height="0.9rem" width="40%" />
-            <jae-skeleton height="7rem" />
-          </div>
+
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Discovery funnel</h3>
+        <jae-funnel-bar class="mt-3 block" [steps]="discoveryFunnelSteps()" />
+      </div>
+    </div>
+
+    <div class="mt-8">
+      <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Do higher scores convert?</h3>
+      @if (calibrationEmpty()) {
+        <p class="mt-3 text-sm text-muted">Not enough data yet — calibration appears once scored applications have outcomes.</p>
+      } @else {
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full min-w-[26rem] text-sm">
+            <thead>
+              <tr class="border-b border-line text-left">
+                <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">AI score</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Apps</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Interview rate</th>
+                <th class="pb-2 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Response rate</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              @for (b of calibration(); track b.bucket) {
+                <tr>
+                  <td class="py-2.5 pr-3 font-mono tabular-nums text-ink">{{ b.bucket }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ b.applications }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ pct(b.interview_rate) }}</td>
+                  <td class="py-2.5 text-right font-mono tabular-nums text-ink">{{ pct(b.response_rate) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+
+  <!-- Sources -->
+  <section class="mt-10 border-t border-line pt-8">
+    <h2 class="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted">Sources</h2>
+    <div class="mt-6">
+      @if (sources().length === 0) {
+        <p class="text-sm text-muted">Not enough data yet — sources will appear once discovery runs.</p>
+      } @else {
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[36rem] text-sm">
+            <thead>
+              <tr class="border-b border-line text-left">
+                <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Source</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Jobs</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Tracked</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Interview</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Avg score</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Fetched</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Added</th>
+                <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Dupes</th>
+                <th class="pb-2 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Errors</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              @for (s of sources(); track s.source) {
+                <tr>
+                  <td class="py-2.5 pr-3 text-ink">{{ s.source }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ s.jobs }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ s.tracked }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ s.reached_interview }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ s.avg_ai_score ?? '—' }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-muted">{{ s.fetched }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-muted">{{ s.added }}</td>
+                  <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-muted">{{ s.duplicates }}</td>
+                  <td class="py-2.5 text-right font-mono tabular-nums text-muted">{{ s.errors }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+
+  <!-- Companies -->
+  <section class="mt-10 border-t border-line pt-8">
+    <h2 class="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted">Companies</h2>
+
+    <div class="mt-6 grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Top companies</h3>
+        @if (topCompanies().length === 0) {
+          <p class="mt-3 text-sm text-muted">Not enough data yet — top companies will appear once you track applications.</p>
         } @else {
-          @if (topCompanies().length === 0) {
-            <p class="rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-              Not enough data yet — top companies will appear once you track applications.
-            </p>
-          } @else {
-            <div class="overflow-x-auto">
-              <table class="w-full min-w-[24rem] text-sm">
-                <thead>
-                  <tr class="border-b border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-                    <th class="py-2 pr-3 font-medium">Company</th>
-                    <th class="py-2 pr-3 text-right font-medium">Applications</th>
-                    <th class="py-2 text-right font-medium">Reached interview</th>
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full min-w-[24rem] text-sm">
+              <thead>
+                <tr class="border-b border-line text-left">
+                  <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Company</th>
+                  <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Applications</th>
+                  <th class="pb-2 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Reached interview</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line">
+                @for (c of topCompanies(); track c.company) {
+                  <tr>
+                    <td class="py-2.5 pr-3 text-ink">{{ c.company }}</td>
+                    <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ c.applications }}</td>
+                    <td class="py-2.5 text-right font-mono tabular-nums text-ink">{{ c.reached_interview }}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  @for (c of topCompanies(); track c.company) {
-                    <tr class="border-b border-line last:border-b-0">
-                      <td class="py-2 pr-3 text-ink">{{ c.company }}</td>
-                      <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ c.applications }}</td>
-                      <td class="py-2 text-right tabular-nums text-ink">{{ c.reached_interview }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <p class="mt-3 text-xs text-muted">
-              <span class="tabular-nums">{{ companies()?.favorites_converted ?? 0 }}</span> of
-              <span class="tabular-nums">{{ companies()?.favorites_total ?? 0 }}</span> starred favorites
-              converted to a tracked application.
-            </p>
-          }
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">By role</h3>
-            @if (byRole().length === 0) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — role breakdown appears once applications carry a role.
-              </p>
-            } @else {
-              <div class="mt-3 overflow-x-auto">
-                <table class="w-full min-w-[24rem] text-sm">
-                  <thead>
-                    <tr class="border-b border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="py-2 pr-3 font-medium">Role</th>
-                      <th class="py-2 pr-3 text-right font-medium">Applied</th>
-                      <th class="py-2 pr-3 text-right font-medium">Interview</th>
-                      <th class="py-2 text-right font-medium">Offer</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (r of byRole(); track r.role) {
-                      <tr class="border-b border-line last:border-b-0">
-                        <td class="py-2 pr-3 text-ink">{{ r.role }}</td>
-                        <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ r.applied }}</td>
-                        <td class="py-2 pr-3 text-right tabular-nums text-ink">{{ r.interview }}</td>
-                        <td class="py-2 text-right tabular-nums text-ink">{{ r.offer }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
-          </div>
-        }
-      </div>
-    </jae-card>
-
-    <!-- Spend -->
-    <jae-card class="block">
-      <div class="border-b border-line px-5 py-4">
-        <h2 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Spend</h2>
-      </div>
-      <div class="p-5">
-        @if (loading()) {
-          <div class="space-y-3">
-            <jae-skeleton height="0.9rem" width="40%" />
-            <jae-skeleton height="7rem" />
-          </div>
-        } @else {
-          <div class="rounded-control border border-line bg-bg px-4 py-3">
-            <div class="flex items-baseline justify-between text-sm">
-              <span class="text-muted">Month-to-date</span>
-              <span class="font-mono tabular-nums text-ink">
-                {{ usd(spend()?.mtd_usd) }} <span class="text-muted">/ {{ usd(spend()?.budget_usd) }}</span>
-              </span>
-            </div>
-            <div class="mt-2 h-2.5 w-full overflow-hidden rounded-control bg-raised">
-              <div class="h-full bg-accent" [style.width.%]="spendPct()"></div>
-            </div>
-            <p class="mt-2 text-xs text-muted">
-              <span class="tabular-nums">{{ spendPct() }}%</span> of budget used.
-            </p>
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">By source</h3>
-            @if (spendBars().length === 0) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — spend will appear once paid AI calls run.
-              </p>
-            } @else {
-              <jae-bar-chart class="mt-3 block" [bars]="spendBars()" />
-            }
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Spend over time</h3>
-            @if (spendEmpty()) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — a weekly spend trend will chart here once costs are logged.
-              </p>
-            } @else {
-              <div class="mt-3">
-                <jae-line-chart [weeks]="spendSeries().weeks" [series]="spendSeries().series" />
-              </div>
-            }
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Efficiency</h3>
-            <dl class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <dt class="text-xs text-muted">Cost per job scored</dt>
-                <dd class="mt-1 font-mono text-lg font-semibold tabular-nums text-ink">
-                  {{ usdOrDash(efficiency().cost_per_job_scored) }}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-xs text-muted">Cost per application</dt>
-                <dd class="mt-1 font-mono text-lg font-semibold tabular-nums text-ink">
-                  {{ usdOrDash(efficiency().cost_per_application) }}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-xs text-muted">Cost per material</dt>
-                <dd class="mt-1 font-mono text-lg font-semibold tabular-nums text-ink">
-                  {{ usdOrDash(efficiency().cost_per_material) }}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Materials</h3>
-            @if (materialsByKind().length === 0) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — materials will appear here once you generate resumes or cover letters.
-              </p>
-            } @else {
-              <div class="mt-3 flex flex-col gap-1 text-sm">
-                @for (m of materialsByKind(); track m.kind) {
-                  <div class="flex items-center justify-between">
-                    <span class="capitalize text-ink">{{ m.kind }}</span>
-                    <span class="tabular-nums text-ink">{{ m.count }}</span>
-                  </div>
                 }
-              </div>
-              <p class="mt-2 text-xs text-muted">Edited rate: {{ pct(materials().edited_rate) }}</p>
-            }
+              </tbody>
+            </table>
           </div>
+          <p class="mt-3 text-xs text-muted tabular-nums">
+            {{ companies()?.favorites_converted ?? 0 }} of {{ companies()?.favorites_total ?? 0 }} starred favorites
+            converted to a tracked application.
+          </p>
+        }
+      </div>
 
-          <div class="mt-5 border-t border-line pt-5">
-            <h3 class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Spend by model</h3>
-            @if (byModel().length === 0) {
-              <p class="mt-3 rounded-control border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-                Not enough data yet — per-model spend will appear once paid AI calls run.
-              </p>
-            } @else {
-              <div class="mt-3 overflow-x-auto">
-                <table class="w-full min-w-[16rem] text-sm">
-                  <thead>
-                    <tr class="border-b border-line text-left text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="py-2 pr-3 font-medium">Model</th>
-                      <th class="py-2 text-right font-medium">$</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (r of byModel(); track r.model) {
-                      <tr class="border-b border-line last:border-b-0">
-                        <td class="py-2 pr-3 text-ink">{{ r.model }}</td>
-                        <td class="py-2 text-right tabular-nums text-ink">{{ usd(r.usd) }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">By role</h3>
+        @if (byRole().length === 0) {
+          <p class="mt-3 text-sm text-muted">Not enough data yet — role breakdown appears once applications carry a role.</p>
+        } @else {
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full min-w-[24rem] text-sm">
+              <thead>
+                <tr class="border-b border-line text-left">
+                  <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Role</th>
+                  <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Applied</th>
+                  <th class="pb-2 pr-3 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Interview</th>
+                  <th class="pb-2 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Offer</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line">
+                @for (r of byRole(); track r.role) {
+                  <tr>
+                    <td class="py-2.5 pr-3 text-ink">{{ r.role }}</td>
+                    <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ r.applied }}</td>
+                    <td class="py-2.5 pr-3 text-right font-mono tabular-nums text-ink">{{ r.interview }}</td>
+                    <td class="py-2.5 text-right font-mono tabular-nums text-ink">{{ r.offer }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
           </div>
         }
       </div>
-    </jae-card>
-  </div>
+    </div>
+  </section>
+
+  <!-- Spend -->
+  <section class="mt-10 border-t border-line pt-8">
+    <h2 class="font-mono text-xs font-medium uppercase tracking-[0.18em] text-muted">Spend</h2>
+
+    <div class="mt-6">
+      <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">By source</h3>
+      <div class="mt-3">
+        @if (spendBars().length === 0) {
+          <p class="text-sm text-muted">Not enough data yet — spend will appear once paid AI calls run.</p>
+        } @else {
+          <jae-bar-chart [bars]="spendBars()" />
+        }
+      </div>
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Spend over time</h3>
+        <div class="mt-3">
+          @if (spendEmpty()) {
+            <p class="text-sm text-muted">Not enough data yet — a weekly spend trend will chart here once costs are logged.</p>
+          } @else {
+            <jae-line-chart [weeks]="spendSeries().weeks" [series]="spendSeries().series" />
+          }
+        </div>
+      </div>
+
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Efficiency</h3>
+        <div class="mt-3 flex flex-col gap-2 text-sm">
+          <div class="flex items-baseline justify-between gap-4">
+            <span class="text-muted">Cost per job scored</span>
+            <span class="font-mono tabular-nums text-ink">{{ usdOrDash(efficiency().cost_per_job_scored) }}</span>
+          </div>
+          <div class="flex items-baseline justify-between gap-4">
+            <span class="text-muted">Cost per application</span>
+            <span class="font-mono tabular-nums text-ink">{{ usdOrDash(efficiency().cost_per_application) }}</span>
+          </div>
+          <div class="flex items-baseline justify-between gap-4">
+            <span class="text-muted">Cost per material</span>
+            <span class="font-mono tabular-nums text-ink">{{ usdOrDash(efficiency().cost_per_material) }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Materials</h3>
+        @if (materialsByKind().length === 0) {
+          <p class="mt-3 text-sm text-muted">Not enough data yet — materials will appear here once you generate resumes or cover letters.</p>
+        } @else {
+          <div class="mt-3 flex flex-col divide-y divide-line text-sm">
+            @for (m of materialsByKind(); track m.kind) {
+              <div class="flex items-center justify-between py-2">
+                <span class="capitalize text-ink">{{ m.kind }}</span>
+                <span class="font-mono tabular-nums text-ink">{{ m.count }}</span>
+              </div>
+            }
+          </div>
+          <p class="mt-3 text-xs text-muted">Edited rate: {{ pct(materials().edited_rate) }}</p>
+        }
+      </div>
+
+      <div>
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Spend by model</h3>
+        @if (byModel().length === 0) {
+          <p class="mt-3 text-sm text-muted">Not enough data yet — per-model spend will appear once paid AI calls run.</p>
+        } @else {
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full min-w-[16rem] text-sm">
+              <thead>
+                <tr class="border-b border-line text-left">
+                  <th class="pb-2 pr-3 font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">Model</th>
+                  <th class="pb-2 text-right font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted">$</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line">
+                @for (r of byModel(); track r.model) {
+                  <tr>
+                    <td class="py-2.5 pr-3 text-ink">{{ r.model }}</td>
+                    <td class="py-2.5 text-right font-mono tabular-nums text-ink">{{ usd(r.usd) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="mt-8">
+      <div class="flex items-baseline justify-between">
+        <h3 class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Budget</h3>
+        <span class="font-mono text-xs tabular-nums text-muted">{{ spendPct() }}%</span>
+      </div>
+      <div class="mt-3 h-2 w-full overflow-hidden rounded-control bg-raised">
+        <div class="h-full bg-accent" [style.width.%]="spendPct()"></div>
+      </div>
+      <p class="mt-2 text-xs text-muted tabular-nums">
+        {{ usd(spend()?.mtd_usd) }} month-to-date of {{ usd(spend()?.budget_usd) }} budgeted.
+      </p>
+    </div>
+  </section>
 }

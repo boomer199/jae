@@ -1,6 +1,6 @@
-<header class="flex flex-wrap items-baseline justify-between gap-4">
+<header class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="font-serif text-3xl font-semibold text-ink">Inbox</h1>
+    <h1 class="text-2xl font-semibold tracking-tight text-ink">Inbox</h1>
     <p class="mt-1 text-sm text-muted">
       @if (!loading()) {
         {{ countLabel() }} · sorted {{ sortDescription() }}
@@ -9,7 +9,7 @@
       }
     </p>
   </div>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     <button jae-button variant="ghost" [disabled]="discoveryRunning() || discoveryStarting()" (click)="runDiscovery()">
       {{ discoveryStarting() ? 'Starting…' : discoveryRunning() ? 'Running…' : 'Run discovery' }}
     </button>
@@ -24,48 +24,44 @@
   </div>
 </header>
 
-@if (discoveryError() || aiRunError()) {
-  <div class="mt-3 flex flex-col gap-1">
-    @if (discoveryError()) {
-      <p class="text-xs font-semibold text-danger">{{ discoveryError() }}</p>
-    }
-    @if (aiRunError()) {
-      <p class="text-xs font-semibold text-danger">{{ aiRunError() }}</p>
-    }
-  </div>
+@if (discoveryError()) {
+  <p class="mt-3 text-xs font-medium text-danger">{{ discoveryError() }}</p>
+}
+@if (aiRunError()) {
+  <p class="mt-3 text-xs font-medium text-danger">{{ aiRunError() }}</p>
 }
 
 @if (discoveryProgress(); as progress) {
-  <div class="mt-4 rounded-card border border-line bg-surface p-4">
+  <div class="mt-4 rounded-card bg-surface p-4">
     <div class="flex items-center justify-between gap-3">
-      <span class="text-sm font-semibold text-ink">Discovery — {{ progress.stage ?? 'Working…' }}</span>
-      <span class="text-xs font-medium text-muted">{{ progress.status }}</span>
+      <span class="text-sm font-medium text-ink">Discovery — {{ progress.stage ?? 'Working…' }}</span>
+      <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{{ progress.status }}</span>
     </div>
-    <div class="mt-2 h-2 overflow-hidden rounded-control bg-raised">
+    <div class="mt-2 h-1.5 overflow-hidden rounded-control bg-raised">
       <div
         class="h-full bg-accent transition-[width] duration-300"
         [class.animate-pulse]="progress.status === 'running' && !progress.total"
         [style.width.%]="progress.total ? ((progress.done ?? 0) / progress.total) * 100 : 8"
       ></div>
     </div>
-    <div class="mt-1.5 font-mono text-xs text-muted tabular-nums">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
+    <div class="mt-1.5 font-mono text-xs tabular-nums text-muted">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
   </div>
 }
 
 @if (aiProgress(); as progress) {
-  <div class="mt-4 rounded-card border border-line bg-surface p-4">
+  <div class="mt-4 rounded-card bg-surface p-4">
     <div class="flex items-center justify-between gap-3">
-      <span class="text-sm font-semibold text-ink">AI scoring — {{ progress.stage ?? 'Working…' }}</span>
-      <span class="text-xs font-medium text-muted">{{ progress.status }}</span>
+      <span class="text-sm font-medium text-ink">AI scoring — {{ progress.stage ?? 'Working…' }}</span>
+      <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{{ progress.status }}</span>
     </div>
-    <div class="mt-2 h-2 overflow-hidden rounded-control bg-raised">
+    <div class="mt-2 h-1.5 overflow-hidden rounded-control bg-raised">
       <div
         class="h-full bg-accent transition-[width] duration-300"
         [class.animate-pulse]="progress.status === 'running' && !progress.total"
         [style.width.%]="progress.total ? ((progress.done ?? 0) / progress.total) * 100 : 8"
       ></div>
     </div>
-    <div class="mt-1.5 font-mono text-xs text-muted tabular-nums">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
+    <div class="mt-1.5 font-mono text-xs tabular-nums text-muted">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
   </div>
 }
 
@@ -79,23 +75,20 @@
   (cancelled)="cancelAiRun()"
 />
 
-<!-- One compact toolbar: queue tabs, search, sort, and a Filters toggle that reveals the rest. -->
-<div class="mt-6 flex flex-wrap items-end gap-3">
-  <div
-    class="flex items-center gap-1 rounded-control border border-line bg-surface p-1"
-    role="tablist"
-    aria-label="Review status"
-  >
+<!-- Quiet toolbar: status tabs · search · sort · filters toggle -->
+<div class="mt-6 flex flex-wrap items-end gap-x-3 gap-y-2">
+  <div class="flex items-center gap-1" role="tablist" aria-label="Review status">
     @for (opt of reviewStatusOptions; track opt.value) {
       <button
         type="button"
         role="tab"
         [attr.aria-selected]="reviewStatus() === opt.value"
-        class="rounded-control px-3 py-1.5 text-xs font-semibold transition-colors"
+        class="rounded-control px-3 py-1.5 text-sm font-medium transition-colors"
         [class.bg-accent]="reviewStatus() === opt.value"
         [class.text-on-accent]="reviewStatus() === opt.value"
         [class.text-muted]="reviewStatus() !== opt.value"
         [class.hover:bg-raised]="reviewStatus() !== opt.value"
+        [class.hover:text-ink]="reviewStatus() !== opt.value"
         (click)="onReviewStatusChange(opt.value)"
       >
         {{ opt.label }}
@@ -103,153 +96,140 @@
     }
   </div>
 
-  <label class="min-w-48 flex-1">
+  <div class="grow"></div>
+
+  <label class="block">
     <span class="sr-only">Search</span>
     <input
       type="text"
       placeholder="Search company or title"
-      class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-             placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
+      class="w-56 rounded-control border border-line bg-surface px-3 py-1.5 text-sm text-ink
+             placeholder:text-muted focus:outline-2 focus:outline-accent"
       [value]="q()"
       (input)="onSearchInput($any($event.target).value)"
     />
   </label>
 
-  <div class="w-40">
+  <div class="w-36">
     <jae-select label="Sort" [options]="sortOptions" [value]="sort()" (valueChange)="onSortChange($event)" />
   </div>
 
   <button
     type="button"
-    aria-label="Toggle filters"
-    [attr.aria-expanded]="showFilters()"
-    class="inline-flex items-center gap-2 rounded-control border bg-surface px-3 py-2 text-sm font-medium
-           text-ink transition-colors hover:bg-raised"
-    [class.border-line]="activeFilterCount() === 0"
-    [class.border-accent]="activeFilterCount() > 0"
+    class="inline-flex items-center gap-2 rounded-control border border-line bg-surface px-3 py-1.5 text-sm
+           font-medium text-ink transition-colors hover:bg-raised"
+    [class.bg-raised]="filtersOpen()"
+    aria-controls="inbox-filter-panel"
+    [attr.aria-expanded]="filtersOpen()"
     (click)="toggleFilters()"
   >
-    <span>Filters</span>
+    Filters
     @if (activeFilterCount() > 0) {
-      <span
-        class="inline-flex min-w-4 items-center justify-center rounded-control bg-accent px-1 text-[11px]
-               font-semibold leading-none text-on-accent tabular-nums"
-      >
+      <span class="rounded-control bg-raised px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-ink">
         {{ activeFilterCount() }}
       </span>
     }
-    <svg
-      class="h-3.5 w-3.5 text-muted transition-transform duration-150"
-      [class.rotate-180]="showFilters()"
-      viewBox="0 0 12 12"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
   </button>
 </div>
 
-@if (showFilters()) {
-  <div class="mt-3 rounded-card border border-line bg-surface p-4">
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      <label class="block">
-        <span class="mb-1.5 block text-xs font-semibold text-muted">Title contains</span>
-        <input
-          type="text"
-          placeholder="e.g. Software Engineer"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="title()"
-          (input)="onTitleInput($any($event.target).value)"
-        />
-      </label>
-      <label class="block">
-        <span class="mb-1.5 block text-xs font-semibold text-muted">Location contains</span>
-        <input
-          type="text"
-          placeholder="e.g. Remote"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="location()"
-          (input)="onLocationInput($any($event.target).value)"
-        />
-      </label>
-      <label class="block">
-        <span class="mb-1.5 block text-xs font-semibold text-muted">Source type</span>
-        <input
-          type="text"
-          placeholder="e.g. workday"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="sourceType()"
-          (input)="onSourceTypeInput($any($event.target).value)"
-        />
-      </label>
-      <label class="block">
-        <span class="mb-1.5 block text-xs font-semibold text-muted">Min score</span>
-        <input
-          type="number"
-          min="0"
-          max="100"
-          placeholder="0–100"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="minDeterministicScore() ?? ''"
-          (input)="onMinDeterministicScoreInput($any($event.target).value)"
-        />
-      </label>
-      <label class="block">
-        <span class="mb-1.5 block text-xs font-semibold text-muted">Min AI score</span>
-        <input
-          type="number"
-          min="0"
-          max="100"
-          placeholder="0–100"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="minAiScore() ?? ''"
-          (input)="onMinAiScoreInput($any($event.target).value)"
-        />
-      </label>
-      <label class="block">
-        <span class="mb-1.5 block text-xs font-semibold text-muted">Posted after</span>
-        <input
-          type="date"
-          class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 focus:border-accent focus:outline-2 focus:outline-accent"
-          [value]="postedAfter()"
-          (change)="onDateChange($any($event.target).value)"
-        />
-      </label>
-    </div>
-    <div class="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
-      <label class="flex items-center gap-2 text-sm text-ink">
-        <input
-          type="checkbox"
-          aria-label="Favorites only"
-          class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
-          [checked]="favoritesOnly()"
-          (change)="onFavoritesOnlyChange($any($event.target).checked)"
-        />
-        Favorites only
-      </label>
-      @if (hasActiveFilters()) {
-        <button
-          type="button"
-          class="text-xs font-semibold text-muted hover:text-ink hover:underline"
-          (click)="clearFilters()"
-        >
-          Clear filters
-        </button>
-      }
-    </div>
+@if (filtersOpen()) {
+  <div id="inbox-filter-panel" class="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+    <label class="block w-48">
+      <span class="mb-1.5 block text-xs font-medium text-muted">Title contains</span>
+      <input
+        type="text"
+        placeholder="e.g. Software Engineer"
+        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="title()"
+        (input)="onTitleInput($any($event.target).value)"
+      />
+    </label>
+    <label class="block w-40">
+      <span class="mb-1.5 block text-xs font-medium text-muted">Location contains</span>
+      <input
+        type="text"
+        placeholder="e.g. Remote"
+        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="location()"
+        (input)="onLocationInput($any($event.target).value)"
+      />
+    </label>
+    <label class="block w-36">
+      <span class="mb-1.5 block text-xs font-medium text-muted">Source type</span>
+      <input
+        type="text"
+        placeholder="e.g. workday"
+        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="sourceType()"
+        (input)="onSourceTypeInput($any($event.target).value)"
+      />
+    </label>
+    <label class="block w-28">
+      <span class="mb-1.5 block text-xs font-medium text-muted">Min score</span>
+      <input
+        type="number"
+        min="0"
+        max="100"
+        placeholder="0–100"
+        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm tabular-nums text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="minDeterministicScore() ?? ''"
+        (input)="onMinDeterministicScoreInput($any($event.target).value)"
+      />
+    </label>
+    <label class="block w-28">
+      <span class="mb-1.5 block text-xs font-medium text-muted">Min AI score</span>
+      <input
+        type="number"
+        min="0"
+        max="100"
+        placeholder="0–100"
+        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm tabular-nums text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="minAiScore() ?? ''"
+        (input)="onMinAiScoreInput($any($event.target).value)"
+      />
+    </label>
+    <label class="block w-44">
+      <span class="mb-1.5 block text-xs font-medium text-muted">Posted after</span>
+      <input
+        type="date"
+        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm tabular-nums text-ink
+               focus:outline-2 focus:outline-accent"
+        [value]="postedAfter()"
+        (change)="onDateChange($any($event.target).value)"
+      />
+    </label>
+    <label class="flex items-center gap-2 pb-2 text-sm text-ink">
+      <input
+        type="checkbox"
+        aria-label="Favorites only"
+        class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
+        [checked]="favoritesOnly()"
+        (change)="onFavoritesOnlyChange($any($event.target).checked)"
+      />
+      Favorites only
+    </label>
+    @if (hasActiveFilters()) {
+      <button
+        type="button"
+        class="pb-2 text-xs font-medium text-muted hover:text-ink hover:underline"
+        (click)="clearFilters()"
+      >
+        Clear filters
+      </button>
+    }
   </div>
 }
 
 @if (selected().size > 0) {
-  <div class="mt-3 flex items-center justify-between gap-3 rounded-control border border-line bg-accent-soft px-4 py-2">
-    <span class="text-xs font-semibold text-accent-text">{{ selected().size }} selected</span>
+  <div class="mt-4 flex items-center justify-between gap-3 rounded-control bg-raised px-4 py-2">
+    <span class="text-xs font-medium text-muted">
+      <span class="font-mono tabular-nums text-ink">{{ selected().size }}</span> selected
+    </span>
     <div class="flex items-center gap-2">
       <button jae-button variant="primary" (click)="trackSelected()">Track selected</button>
       <button jae-button variant="danger" (click)="rejectSelected()">Reject selected</button>
@@ -258,50 +238,28 @@
 }
 
 @if (loading()) {
-  <div class="mt-6 overflow-hidden rounded-card border border-line bg-surface">
-    <div class="border-b border-line px-4 py-2.5">
-      <jae-skeleton height="0.7rem" width="8rem" />
-    </div>
-    @for (i of [1, 2, 3, 4, 5]; track i) {
-      <div class="flex items-center gap-3 border-b border-line px-4 py-3.5 last:border-b-0">
-        <jae-skeleton height="1rem" width="1.25rem" />
-        <jae-skeleton class="flex-1" height="1rem" />
-        <jae-skeleton height="1.25rem" width="3rem" />
-        <jae-skeleton height="1.25rem" width="3rem" />
-      </div>
-    }
+  <div class="mt-6 flex flex-col gap-2">
+    <jae-skeleton height="3rem" />
+    <jae-skeleton height="3rem" />
+    <jae-skeleton height="3rem" />
   </div>
-} @else if (listError()) {
+} @else if (items().length === 0 && listError()) {
   <jae-empty-state class="mt-6 block" title="Couldn't load jobs" [message]="listError()!">
-    <button jae-button variant="ghost" (click)="retry()">Try again</button>
+    <button jae-button variant="ghost" (click)="retryLoad()">Retry</button>
   </jae-empty-state>
 } @else if (items().length === 0) {
-  @if (hasActiveFilters() || q() || reviewStatus() !== 'new') {
-    <jae-empty-state
-      class="mt-6 block"
-      title="No matching jobs"
-      message="No jobs match your current tab, search, and filters."
-    >
-      @if (hasActiveFilters()) {
-        <button jae-button variant="ghost" (click)="clearFilters()">Clear filters</button>
-      }
-    </jae-empty-state>
-  } @else {
-    <jae-empty-state
-      class="mt-6 block"
-      title="No jobs yet"
-      message="Nothing has been discovered yet. Jobs fill in as the catalog crawls — you can request a company to have it added."
-    >
-      <a routerLink="/settings/request-company" class="text-sm font-semibold text-accent-text hover:underline">
-        Request a company →
-      </a>
-    </jae-empty-state>
-  }
+  <jae-empty-state class="mt-6 block" [title]="emptyTitle()" [message]="emptyMessage()">
+    @if (isFiltered()) {
+      <button jae-button variant="ghost" (click)="clearFiltersAndSearch()">Clear filters</button>
+    } @else {
+      <a routerLink="/settings/request-company" class="text-sm font-medium text-accent-text hover:underline">Request a company →</a>
+    }
+  </jae-empty-state>
 } @else {
-  <div class="mt-6 overflow-hidden rounded-card border border-line bg-surface">
+  <div class="mt-6 rounded-card bg-surface">
     <div
-      class="grid grid-cols-[2rem_2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3 border-b border-line
-             px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted"
+      class="grid grid-cols-[1.5rem_2rem_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_6.5rem_3.5rem_3rem_5.5rem_10rem]
+             items-center gap-3 border-b border-line px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted"
     >
       <input
         type="checkbox"
@@ -315,64 +273,84 @@
       <span>Title</span>
       <span>Location</span>
       <span>Source</span>
-      <span class="text-right">Det.</span>
+      <span class="text-right">Det</span>
       <span class="text-right">AI</span>
       <span class="text-right">Posted</span>
       <span class="text-right">Triage</span>
     </div>
-    @for (job of items(); track job.id; let i = $index) {
-      <div
-        class="grid cursor-pointer grid-cols-[2rem_2rem_1fr_1.4fr_1fr_8rem_4rem_4rem_7rem_11rem] items-center gap-3
-               border-b border-line px-4 py-3 transition-colors last:border-b-0 hover:bg-raised"
-        [class.bg-raised]="i === focusedIndex()"
-        [attr.aria-selected]="i === focusedIndex() ? true : null"
-        role="link"
-        tabindex="0"
-        (click)="goToJob(job.id)"
-        (keydown.enter)="goToJob(job.id)"
-      >
-        <input
-          type="checkbox"
-          [attr.aria-label]="'Select ' + job.title"
-          class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
-          [checked]="isSelected(job.id)"
-          (click)="$event.stopPropagation()"
-          (change)="toggleSelect(job.id, $any($event.target).checked)"
-        />
-        <button
-          jae-star-button
-          title="Toggle favorite"
-          [filled]="favoritesStore.isFavorited(job.company)"
-          [company]="job.company || ''"
-          (toggled)="toggleFavorite(job.company)"
-        ></button>
-        <span class="truncate font-semibold text-ink">{{ job.company }}</span>
-        @if (job.apply_url) {
-          <a
-            [href]="job.apply_url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="truncate text-sm font-medium text-accent-text hover:underline"
+    <div class="divide-y divide-line">
+      @for (job of items(); track job.id; let i = $index) {
+        <div
+          class="group grid grid-cols-[1.5rem_2rem_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_6.5rem_3.5rem_3rem_5.5rem_10rem]
+                 cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-raised"
+          [class.bg-accent-soft]="i === focusedIndex()"
+          [attr.aria-selected]="i === focusedIndex() ? true : null"
+          role="link"
+          tabindex="0"
+          (click)="goToJob(job.id)"
+          (keydown.enter)="goToJob(job.id)"
+        >
+          <input
+            type="checkbox"
+            [attr.aria-label]="'Select ' + job.title"
+            class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
+            [checked]="isSelected(job.id)"
             (click)="$event.stopPropagation()"
-            >{{ job.title }}</a
+            (change)="toggleSelect(job.id, $any($event.target).checked)"
+          />
+          <button
+            jae-star-button
+            title="Toggle favorite"
+            [filled]="favoritesStore.isFavorited(job.company)"
+            [company]="job.company || ''"
+            (toggled)="toggleFavorite(job.company)"
+          ></button>
+          <span class="truncate font-medium text-ink">{{ job.company }}</span>
+          @if (job.apply_url) {
+            <a
+              [href]="job.apply_url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="truncate text-sm text-muted hover:text-ink hover:underline"
+              (click)="$event.stopPropagation()"
+              >{{ job.title }}</a
+            >
+          } @else {
+            <span class="truncate text-sm text-muted">{{ job.title }}</span>
+          }
+          <span class="truncate text-sm text-muted">{{ job.location || '—' }}</span>
+          <jae-tag>{{ job.source_key }}</jae-tag>
+          <span
+            class="justify-self-end font-mono text-sm tabular-nums"
+            [class.text-ink]="hasScore(job.deterministic_score)"
+            [class.text-muted]="!hasScore(job.deterministic_score)"
+            aria-label="Deterministic score"
+            >{{ job.deterministic_score ?? '—' }}</span
           >
-        } @else {
-          <span class="truncate text-sm text-ink">{{ job.title }}</span>
-        }
-        <span class="truncate text-sm text-muted">{{ job.location || '—' }}</span>
-        <jae-tag>{{ job.source_key }}</jae-tag>
-        <jae-score-badge class="justify-self-end" [score]="job.deterministic_score" label="Deterministic score" />
-        <jae-score-badge class="justify-self-end" [score]="job.ai_score" label="AI score" />
-        <span class="text-right font-mono text-xs text-muted tabular-nums">{{ job.date_posted || '—' }}</span>
-        <span class="flex items-center justify-end gap-2">
-          <button jae-button variant="ghost" (click)="$event.stopPropagation(); track(job.id)">Track</button>
-          <button jae-button variant="danger" (click)="$event.stopPropagation(); reject(job.id)">Reject</button>
-        </span>
-      </div>
-    }
+          <span
+            class="justify-self-end font-mono text-sm tabular-nums"
+            [class.text-ink]="hasScore(job.ai_score)"
+            [class.text-muted]="!hasScore(job.ai_score)"
+            aria-label="AI score"
+            >{{ job.ai_score ?? '—' }}</span
+          >
+          <span class="justify-self-end font-mono text-xs tabular-nums text-muted">{{ job.date_posted || '—' }}</span>
+          <span class="flex items-center justify-end gap-2">
+            <button jae-button variant="ghost" (click)="$event.stopPropagation(); track(job.id)">Track</button>
+            <button jae-button variant="ghost" (click)="$event.stopPropagation(); reject(job.id)">Reject</button>
+          </span>
+        </div>
+      }
+    </div>
   </div>
   <div #sentinel class="h-px"></div>
+  @if (listError()) {
+    <div class="mt-3 flex items-center justify-center gap-3 text-xs font-medium text-danger">
+      <span>{{ listError() }}</span>
+      <button type="button" class="text-muted hover:text-ink hover:underline" (click)="loadMore()">Retry</button>
+    </div>
+  }
   @if (loadingMore()) {
-    <p class="mt-3 text-center text-xs font-medium text-muted">Loading more…</p>
+    <p class="mt-3 text-center font-mono text-xs uppercase tracking-[0.12em] text-muted">Loading more…</p>
   }
 }

@@ -1,88 +1,76 @@
-<header>
-  <h1 class="font-sans text-3xl font-semibold text-ink">Dashboard</h1>
+<header class="flex items-baseline justify-between gap-4">
+  <div>
+    <p class="font-mono text-xs font-medium uppercase tracking-[0.16em] text-muted">Morning briefing</p>
+    <h1 class="mt-1.5 text-3xl font-semibold tracking-tight text-ink">Dashboard</h1>
+  </div>
   @if (!loading() && !loadError()) {
-    <p class="mt-1 text-sm text-muted">{{ summary() }}</p>
+    <p class="hidden text-sm text-muted sm:block">{{ summary() }}</p>
   }
 </header>
 
-@if (loadError(); as err) {
-  <div class="mt-8">
-    <jae-empty-state [title]="err" message="Refresh the page to try again." />
+@if (loadError()) {
+  <div class="mt-12 max-w-prose">
+    <p class="font-mono text-xs font-medium uppercase tracking-[0.14em] text-danger">Error</p>
+    <p class="mt-2 text-ink">{{ loadError() }}</p>
+    <p class="mt-1 text-sm text-muted">Refresh the page to try again.</p>
   </div>
 } @else if (loading()) {
-  <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+  <div class="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
     @for (i of [1, 2, 3, 4, 5]; track i) {
       <div class="rounded-card border border-line bg-surface px-5 py-4">
         <jae-skeleton height="1.75rem" width="3rem" />
-        <jae-skeleton class="mt-2 block" height="0.7rem" width="80%" />
+        <jae-skeleton class="mt-2 block" height="0.7rem" width="70%" />
       </div>
     }
   </div>
-  <div class="mt-4 grid gap-4 lg:grid-cols-12">
+  <div class="mt-12 grid gap-x-10 gap-y-12 lg:grid-cols-12">
     <div class="flex flex-col gap-4 lg:col-span-7">
-      <jae-card class="block p-5"><jae-skeleton height="9rem" /></jae-card>
-      <jae-card class="block p-5"><jae-skeleton height="9rem" /></jae-card>
+      <jae-skeleton height="0.7rem" width="9rem" />
+      <jae-skeleton height="4rem" />
+      <jae-skeleton height="4rem" />
     </div>
     <div class="flex flex-col gap-4 lg:col-span-5">
-      <jae-card class="block p-5"><jae-skeleton height="6rem" /></jae-card>
-      <jae-card class="block p-5"><jae-skeleton height="6rem" /></jae-card>
+      <jae-skeleton height="0.7rem" width="6rem" />
+      <jae-skeleton height="3.5rem" />
+      <jae-skeleton height="3.5rem" />
     </div>
   </div>
 } @else {
-  <!-- At-a-glance metrics — each tile routes to where you act on it -->
-  <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+  <!-- At-a-glance figures — each routes to the page where you act on it -->
+  <div class="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
     <a routerLink="/inbox" class="block">
-      <jae-stat-tile
-        class="block h-full transition-colors hover:border-accent"
-        [value]="(counts()?.new_jobs ?? 0).toString()"
-        label="New jobs"
-      />
+      <jae-stat-tile class="block h-full" [value]="(counts()?.new_jobs ?? 0).toString()" label="New jobs" />
     </a>
     <a routerLink="/pipeline" class="block">
-      <jae-stat-tile
-        class="block h-full transition-colors hover:border-accent"
-        [value]="(counts()?.active_applications ?? 0).toString()"
-        label="In flight"
-      />
+      <jae-stat-tile class="block h-full" [value]="(counts()?.active_applications ?? 0).toString()" label="In flight" />
     </a>
     <a routerLink="/pipeline" class="block">
-      <jae-stat-tile
-        class="block h-full transition-colors hover:border-accent"
-        [value]="(counts()?.followups_due ?? 0).toString()"
-        label="Follow-ups due"
-      />
+      <jae-stat-tile class="block h-full" [value]="(counts()?.followups_due ?? 0).toString()" label="Follow-ups due" />
     </a>
     <a routerLink="/emails" class="block">
-      <jae-stat-tile
-        class="block h-full transition-colors hover:border-accent"
-        [value]="(counts()?.emails_unread ?? 0).toString()"
-        label="Unread emails"
-      />
+      <jae-stat-tile class="block h-full" [value]="(counts()?.emails_unread ?? 0).toString()" label="Unread emails" />
     </a>
     <a routerLink="/favorites" class="block">
-      <jae-stat-tile
-        class="block h-full transition-colors hover:border-accent"
-        [value]="(counts()?.favorites ?? 0).toString()"
-        label="Favorites"
-      />
+      <jae-stat-tile class="block h-full" [value]="(counts()?.favorites ?? 0).toString()" label="Favorites" />
     </a>
   </div>
 
-  <div class="mt-4 grid gap-4 lg:grid-cols-12">
-    <!-- Primary: things to act on today -->
-    <div class="flex flex-col gap-4 lg:col-span-7">
-      <jae-card class="block">
-        <div class="border-b border-line px-5 py-3.5">
-          <h2 class="font-sans text-base font-semibold text-ink">New matches today</h2>
+  <div class="mt-12 grid gap-x-10 gap-y-12 lg:grid-cols-12">
+    <!-- Left: what to act on -->
+    <div class="flex flex-col gap-12 lg:col-span-7">
+      <section>
+        <div class="flex items-baseline justify-between gap-4 border-b border-line pb-3">
+          <h2 class="font-mono text-xs font-medium uppercase tracking-[0.14em] text-muted">New matches today</h2>
+          <a routerLink="/inbox" class="font-mono text-xs uppercase tracking-[0.12em] text-muted hover:text-ink">All jobs</a>
         </div>
         @if (topMatches().length) {
-          <ul>
+          <ul class="divide-y divide-line">
             @for (m of topMatches(); track m.job_id) {
-              <li class="border-b border-line last:border-b-0">
-                <a routerLink="/inbox" class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-raised">
+              <li>
+                <a routerLink="/inbox" class="group flex items-center gap-4 py-3.5">
                   <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium text-ink">{{ m.title }}</p>
-                    <p class="truncate text-xs text-muted">{{ m.company }}{{ m.location ? ' · ' + m.location : '' }}</p>
+                    <p class="truncate text-ink transition-colors group-hover:text-accent-text">{{ m.title }}</p>
+                    <p class="truncate text-sm text-muted">{{ m.company }}{{ m.location ? ' · ' + m.location : '' }}</p>
                   </div>
                   <jae-score-badge [score]="m.ai_score ?? m.deterministic_score" />
                 </a>
@@ -90,58 +78,58 @@
             }
           </ul>
         } @else {
-          <div class="p-4">
+          <div class="pt-6">
             <jae-empty-state title="Nothing new today" message="Discovery will surface fresh matches through the day." />
           </div>
         }
-      </jae-card>
+      </section>
 
-      <jae-card class="block">
-        <div class="border-b border-line px-5 py-3.5">
-          <h2 class="font-sans text-base font-semibold text-ink">Follow-ups due</h2>
+      <section>
+        <div class="border-b border-line pb-3">
+          <h2 class="font-mono text-xs font-medium uppercase tracking-[0.14em] text-muted">Follow-ups due</h2>
         </div>
         @if (followupsDue().length) {
-          <ul>
+          <ul class="divide-y divide-line">
             @for (f of followupsDue(); track f.followup_id) {
-              <li class="border-b border-line last:border-b-0">
-                <a routerLink="/pipeline" class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-raised">
+              <li>
+                <a routerLink="/pipeline" class="group flex items-center gap-4 py-3.5">
                   <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium text-ink">{{ f.title }}</p>
-                    <p class="truncate text-xs text-muted">{{ f.company }} · {{ followupLabel(f.kind) }}</p>
+                    <p class="truncate text-ink transition-colors group-hover:text-accent-text">{{ f.title }}</p>
+                    <p class="truncate text-sm text-muted">{{ f.company }} · {{ followupLabel(f.kind) }}</p>
                   </div>
-                  <span class="shrink-0 text-xs text-muted tabular-nums">{{ formatDue(f.due_at) }}</span>
+                  <span class="shrink-0 font-mono text-sm text-muted tabular-nums">{{ formatDue(f.due_at) }}</span>
                 </a>
               </li>
             }
           </ul>
         } @else {
-          <div class="p-4">
+          <div class="pt-6">
             <jae-empty-state title="You're caught up" message="No follow-ups are due right now." />
           </div>
         }
-      </jae-card>
+      </section>
     </div>
 
-    <!-- Secondary: status readouts -->
-    <div class="flex flex-col gap-4 lg:col-span-5">
-      <jae-card class="block">
-        <div class="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <h2 class="font-sans text-base font-semibold text-ink">Pipeline</h2>
-          <a routerLink="/pipeline" class="text-xs font-medium text-accent-text hover:underline">Open board</a>
+    <!-- Right: where things stand -->
+    <div class="flex flex-col gap-12 lg:col-span-5">
+      <section>
+        <div class="flex items-baseline justify-between gap-4 border-b border-line pb-3">
+          <h2 class="font-mono text-xs font-medium uppercase tracking-[0.14em] text-muted">Pipeline</h2>
+          <a routerLink="/pipeline" class="font-mono text-xs uppercase tracking-[0.12em] text-muted hover:text-ink">Open board</a>
         </div>
-        <div class="p-5">
+        <div class="pt-4">
           @if (pipelineTotal() > 0) {
-            <div class="pipeline-bar flex h-2.5 overflow-hidden rounded-control bg-raised">
+            <div class="pipeline-bar flex h-2 overflow-hidden rounded-control bg-raised ring-1 ring-inset ring-line">
               @for (stage of pipeline(); track stage.stage_key; let i = $index) {
                 <div class="basis-0 {{ segmentColor(i) }}" [style.flexGrow]="stage.count"></div>
               }
             </div>
-            <ul class="mt-4 flex flex-col gap-2">
+            <ul class="mt-4 divide-y divide-line">
               @for (stage of pipeline(); track stage.stage_key; let i = $index) {
-                <li class="flex items-center gap-2.5 text-sm">
-                  <span class="size-2.5 shrink-0 rounded-[3px] {{ segmentColor(i) }}"></span>
+                <li class="flex items-center gap-3 py-2 text-sm">
+                  <span class="size-2 shrink-0 rounded-[2px] {{ segmentColor(i) }}"></span>
                   <span class="flex-1 truncate text-muted">{{ stage.stage_name }}</span>
-                  <span class="tabular-nums text-ink">{{ stage.count }}</span>
+                  <span class="font-mono text-ink tabular-nums">{{ stage.count }}</span>
                 </li>
               }
             </ul>
@@ -149,15 +137,15 @@
             <jae-empty-state title="No applications yet" message="Track a job from the Inbox to start your pipeline." />
           }
         </div>
-      </jae-card>
+      </section>
 
-      <jae-card class="block">
-        <div class="border-b border-line px-5 py-3.5">
-          <h2 class="font-sans text-base font-semibold text-ink">Budget</h2>
+      <section>
+        <div class="border-b border-line pb-3">
+          <h2 class="font-mono text-xs font-medium uppercase tracking-[0.14em] text-muted">Budget</h2>
         </div>
-        <div class="p-5">
+        <div class="pt-4">
           @if (budget(); as b) {
-            <div class="budget-bar h-2.5 w-full overflow-hidden rounded-control bg-raised">
+            <div class="budget-bar h-2 w-full overflow-hidden rounded-control bg-raised ring-1 ring-inset ring-line">
               <div
                 class="h-full"
                 [class.bg-warn]="b.over_threshold"
@@ -165,25 +153,25 @@
                 [style.width.%]="budgetPct()"
               ></div>
             </div>
-            <div class="mt-4 grid grid-cols-3 gap-3">
-              <div>
-                <div class="font-mono text-lg font-semibold tabular-nums text-ink">{{ usd(b.month_to_date_usd) }}</div>
-                <div class="mt-0.5 text-xs font-medium text-muted">This month</div>
+            <dl class="mt-5 grid grid-cols-3 divide-x divide-line">
+              <div class="pr-4">
+                <dd class="font-mono text-xl font-semibold text-ink tabular-nums">{{ usd(b.month_to_date_usd) }}</dd>
+                <dt class="mt-1 font-mono text-[0.7rem] uppercase tracking-[0.12em] text-muted">This month</dt>
               </div>
-              <div>
-                <div class="font-mono text-lg font-semibold tabular-nums text-ink">{{ usd(b.budget_usd) }}</div>
-                <div class="mt-0.5 text-xs font-medium text-muted">Budget</div>
+              <div class="px-4">
+                <dd class="font-mono text-xl font-semibold text-ink tabular-nums">{{ usd(b.budget_usd) }}</dd>
+                <dt class="mt-1 font-mono text-[0.7rem] uppercase tracking-[0.12em] text-muted">Budget</dt>
               </div>
-              <div>
-                <div class="font-mono text-lg font-semibold tabular-nums text-ink">{{ usd(b.remaining_usd) }}</div>
-                <div class="mt-0.5 text-xs font-medium text-muted">Remaining</div>
+              <div class="pl-4">
+                <dd class="font-mono text-xl font-semibold text-ink tabular-nums">{{ usd(b.remaining_usd) }}</dd>
+                <dt class="mt-1 font-mono text-[0.7rem] uppercase tracking-[0.12em] text-muted">Remaining</dt>
               </div>
-            </div>
+            </dl>
           } @else {
             <jae-empty-state title="No budget set" message="Set a monthly budget in Settings to run background AI." />
           }
         </div>
-      </jae-card>
+      </section>
     </div>
   </div>
 }

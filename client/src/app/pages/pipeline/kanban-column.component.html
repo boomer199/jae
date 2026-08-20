@@ -1,31 +1,27 @@
-<div class="flex w-72 flex-none flex-col" [class.opacity-70]="stage().group === 'closed'">
-  <header class="flex items-center justify-between gap-2 pb-2.5">
-    <h2
-      class="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide"
-      [class.text-ink]="stage().group !== 'closed'"
-      [class.text-muted]="stage().group === 'closed'"
+<div class="flex w-72 flex-none flex-col" [class.opacity-60]="stage().group === 'closed'">
+  <header class="flex items-center justify-between gap-2 px-1 pb-3">
+    <div class="flex min-w-0 items-baseline gap-2">
+      <span class="truncate font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+        {{ stage().display_name }}
+      </span>
+      <span class="flex-none font-mono text-[11px] tabular-nums text-muted">{{ applications().length }}</span>
+    </div>
+    <button
+      type="button"
+      class="flex h-6 w-6 flex-none items-center justify-center rounded-control text-muted transition-colors
+             hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+      [class.bg-raised]="compact()"
+      [class.text-ink]="compact()"
+      [attr.aria-pressed]="compact()"
+      [attr.aria-label]="compact() ? 'Expand column' : 'Compact column'"
+      (click)="toggleCompact()"
     >
-      {{ stage().display_name }}
-    </h2>
-    <span class="flex flex-none items-center gap-2">
-      <span class="font-mono text-xs tabular-nums text-muted">{{ applications().length }}</span>
-      <button
-        type="button"
-        class="flex h-5 w-5 items-center justify-center rounded-control border border-line
-               text-muted hover:bg-raised hover:text-ink focus:outline-2 focus:outline-accent"
-        [class.bg-raised]="compact()"
-        [class.text-ink]="compact()"
-        [attr.aria-pressed]="compact()"
-        [attr.aria-label]="compact() ? 'Expand column' : 'Compact column'"
-        (click)="toggleCompact()"
-      >
-        <svg viewBox="0 0 16 16" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="1.5">
-          <line x1="3" y1="5" x2="13" y2="5" />
-          <line x1="3" y1="8" x2="13" y2="8" />
-          <line x1="3" y1="11" x2="13" y2="11" />
-        </svg>
-      </button>
-    </span>
+      <svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="1.5">
+        <line x1="3" y1="5" x2="13" y2="5" />
+        <line x1="3" y1="8" x2="13" y2="8" />
+        <line x1="3" y1="11" x2="13" y2="11" />
+      </svg>
+    </button>
   </header>
   <div
     cdkDropList
@@ -33,7 +29,7 @@
     [cdkDropListData]="applications()"
     [cdkDropListConnectedTo]="connectedListIds()"
     (cdkDropListDropped)="dropped.emit($event)"
-    class="flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto border-t border-line pt-2.5"
+    class="flex min-h-24 flex-1 flex-col gap-3 rounded-card p-1"
   >
     @for (application of applications(); track application.id) {
       <jae-application-card
@@ -50,10 +46,9 @@
       />
     } @empty {
       <div
-        class="flex min-h-20 flex-1 items-center justify-center rounded-control border border-dashed
-               border-line px-3 py-6 text-center text-xs text-muted"
+        class="flex flex-1 items-center justify-center rounded-card border border-dashed border-line px-3 py-10 text-center"
       >
-        No applications
+        <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Nothing here</span>
       </div>
     }
   </div>

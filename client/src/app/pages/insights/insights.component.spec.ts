@@ -190,14 +190,9 @@ describe('InsightsComponent', () => {
     const { fixture } = setup(FULL);
     await fixture.whenStable();
     fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    const text = el.textContent ?? '';
-    // Velocity + efficiency render as label/value pairs (<dt>/<dd>), not colon-joined lines.
-    expect(text).toContain('Median days to first response');
-    expect(text).toContain('Median days to interview');
-    const values = Array.from(el.querySelectorAll('dd')).map((d) => d.textContent?.trim());
-    expect(values).toContain('6');
-    expect(values).toContain('14');
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Median days to first response: 6');
+    expect(text).toContain('Median days to interview: 14');
     expect(text).toContain('Acme Corp');
     expect(text).toContain('Backend Engineer');
     expect(text).toContain('Backend');

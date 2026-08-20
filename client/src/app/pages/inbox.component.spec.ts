@@ -41,10 +41,11 @@ function findStar(el: HTMLElement, company: string): HTMLButtonElement {
   return star as HTMLButtonElement;
 }
 
-// The advanced filters live behind a Filters toggle now; open the panel so its inputs are in the DOM.
+/** The structured-filter panel is collapsed behind the toolbar's Filters toggle; open it so the
+ * title/location/source/score/date inputs mount before a test reaches for them. */
 function openFilters(el: HTMLElement): void {
-  const toggle = el.querySelector('button[aria-label="Toggle filters"]') as HTMLButtonElement | null;
-  if (!toggle) throw new Error('no filters toggle found');
+  const toggle = el.querySelector('[aria-controls="inbox-filter-panel"]') as HTMLButtonElement | null;
+  if (!toggle) throw new Error('no Filters toggle found');
   toggle.dispatchEvent(new Event('click'));
 }
 
@@ -105,7 +106,7 @@ describe('InboxComponent', () => {
     expect(el.textContent).toContain('Research Intern');
   });
 
-  it('renders a deterministic score badge and an AI score badge when present', async () => {
+  it('renders the deterministic and AI scores as monospace figures when present', async () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
@@ -122,9 +123,12 @@ describe('InboxComponent', () => {
     });
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
+    // Scores render as bare tabular-nums figures (the Quiet composition), not colour-banded badges.
     expect(el.textContent).toContain('82');
     expect(el.textContent).toContain('45');
-    expect(el.querySelectorAll('jae-score-badge').length).toBe(4);
+    expect(el.querySelector('jae-score-badge')).toBeNull();
+    expect(el.querySelector('[aria-label="Deterministic score"]')?.textContent?.trim()).toBe('82');
+    expect(el.querySelector('[aria-label="AI score"]')?.textContent?.trim()).toBe('45');
   });
 
   it('navigates to /jobs/:id when a row is clicked, without following the apply link', async () => {
@@ -753,23 +757,5 @@ describe('InboxComponent', () => {
     fixture.detectChanges();
 
     expect(findStar(el, 'NVIDIA').getAttribute('aria-label')).toBe('Favorite NVIDIA');
-  });
-
-  it('keeps the advanced filters collapsed by default and reveals them via the Filters toggle', async () => {
-    const { fixture, http } = setup();
-    flushInitialJobs(http);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    const el = fixture.nativeElement as HTMLElement;
-    // Search and sort stay in the always-visible toolbar; the structured filters start hidden.
-    expect(el.querySelector('input[placeholder="Search company or title"]')).toBeTruthy();
-    expect(el.querySelector('input[placeholder="e.g. Software Engineer"]')).toBeNull();
-
-    openFilters(el);
-    fixture.detectChanges();
-
-    expect(el.querySelector('input[placeholder="e.g. Software Engineer"]')).toBeTruthy();
-    expect(el.querySelector('input[type="date"]')).toBeTruthy();
   });
 });

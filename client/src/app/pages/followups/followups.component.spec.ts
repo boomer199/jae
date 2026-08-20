@@ -45,7 +45,7 @@ function flushInitialLoad(http: HttpTestingController, followUps: unknown[] = [F
 }
 
 describe('FollowUpsComponent', () => {
-  it('renders the pending follow-ups list: company, title, due, kind tag, link to application', async () => {
+  it('renders the pending follow-ups list under a dated group: company, title, due, kind, link to application', async () => {
     const { fixture, http } = setup();
     flushInitialLoad(http);
     await fixture.whenStable();
@@ -55,9 +55,9 @@ describe('FollowUpsComponent', () => {
     expect(el.textContent).toContain('Application nudge');
     expect(el.textContent).toContain('NVIDIA');
     expect(el.textContent).toContain('SWE Intern');
-    expect(el.textContent).toContain('Due');
-    // The redundant "pending" status is decluttered away; the kind renders as a tag.
-    expect(el.querySelector('jae-tag')?.textContent).toContain('nudge');
+    // The July 2026 due date is in the past, so the row lands in the Overdue group.
+    expect(el.textContent).toContain('Overdue');
+    expect(el.textContent).toContain('nudge');
     const link = el.querySelector('a[href="/applications/42"]');
     expect(link).toBeTruthy();
   });

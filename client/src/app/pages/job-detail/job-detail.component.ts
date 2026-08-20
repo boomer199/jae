@@ -1,7 +1,8 @@
 /**
- * Job detail — read-only view of one discovered posting: full description, the deterministic
- * per-dimension breakdown, the AI explanation/strengths/concerns/flags (empty states when
- * unscored), and the materials panel with transparent auto-track-then-generate for untracked jobs.
+ * Job detail — quiet read-only view of one discovered posting: a title-led header with the two
+ * scores as mono figures, the scraped description in one readable column, the deterministic
+ * per-dimension breakdown, the AI assessment, and a quiet rail of metadata + a levels.fyi
+ * compensation link; keeps the favorite star and the auto-track-then-generate materials panel.
  */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -10,9 +11,6 @@ import { JobsService } from '../../api/services/jobs.service';
 import { TriageService } from '../../api/services/triage.service';
 import { ApplicationsService } from '../../api/services/applications.service';
 import { JobDetail } from '../../api/models/job-detail';
-import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
-import { TagComponent } from '../../ui/tag/tag.component';
-import { CardComponent } from '../../ui/card/card.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { StarButtonComponent } from '../../ui/star-button/star-button.component';
@@ -36,23 +34,6 @@ function humanize(key: string): string {
   return spaced.length > 0 ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
 }
 
-/**
- * Deep-links a company to its levels.fyi salaries page. The slug is the company name with
- * diacritics and punctuation stripped and whitespace collapsed to hyphens; a blank/missing
- * company yields null (the compensation section is then hidden rather than linking nowhere).
- */
-export function companyLevelsFyiUrl(company: string | null | undefined): string | null {
-  const slug = (company ?? '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .trim()
-    .replace(/[\s-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug ? `https://www.levels.fyi/companies/${slug}/salaries` : null;
-}
-
 interface BreakdownRow {
   key: string;
   label: string;
@@ -63,16 +44,7 @@ interface BreakdownRow {
 @Component({
   selector: 'jae-job-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    RouterLink,
-    ScoreBadgeComponent,
-    TagComponent,
-    CardComponent,
-    SkeletonComponent,
-    EmptyStateComponent,
-    StarButtonComponent,
-    MaterialsPanelComponent,
-  ],
+  imports: [RouterLink, SkeletonComponent, EmptyStateComponent, StarButtonComponent, MaterialsPanelComponent],
   templateUrl: './job-detail.component.html',
 })
 export class JobDetailComponent {
@@ -130,21 +102,17 @@ export class JobDetailComponent {
     return !!job && (job.ai_score != null || !!job.ai_explanation);
   });
 
-  /** levels.fyi salaries deep-link for this posting's company, or null when the company is blank
-   * (the compensation section hides itself in that case). */
-  readonly levelsFyiUrl = computed(() => companyLevelsFyiUrl(this.job()?.company));
-
-  /** Localized date for the quiet metadata rail; '—' for a missing/unparseable timestamp. */
-  formatDate(iso: string | null | undefined): string {
-    if (!iso) return '—';
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
-  }
-
-  /** Clamps a deterministic raw score to a 0–100 bar width for the breakdown meter. */
-  barWidth(raw: number): number {
-    return Math.max(0, Math.min(100, raw));
-  }
+  /** Deep-links the posting's company to its levels.fyi salary page for a quick compensation
+   * sanity-check. Read-only, grounded in the company name — no API call, no cost. */
+  readonly levelsUrl = computed<string | null>(() => {
+    const company = this.job()?.company?.trim();
+    if (!company) return null;
+    const slug = company
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return slug ? `https://www.levels.fyi/companies/${slug}/salaries` : null;
+  });
 
   constructor() {
     this.favoritesStore.ensureLoaded();
@@ -173,6 +141,14 @@ export class JobDetailComponent {
   toggleFavorite(company: string | undefined): void {
     if (!company) return;
     void this.favoritesStore.toggle(company);
+  }
+
+  /** Renders an ISO date/datetime as a stable, locale-free calendar date (YYYY-MM-DD) for the
+   * mono metadata rail; falls back to the raw value, or an em dash when absent. */
+  protected formatDate(value: string | null | undefined): string {
+    if (!value) return '—';
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+    return match ? match[1] : value;
   }
 
   /** For a job already marked tracked, finds its Application id up front so the materials panel

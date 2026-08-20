@@ -16,7 +16,6 @@ import { DraftEstimate } from '../../api/models/draft-estimate';
 import { DraftRunProgress } from '../../api/models/draft-run-progress';
 import { ApplicationListItem } from '../../api/models/application-list-item';
 import { ButtonComponent } from '../../ui/button/button.component';
-import { CardComponent } from '../../ui/card/card.component';
 import { TagComponent } from '../../ui/tag/tag.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
@@ -42,7 +41,7 @@ type Kind = Exclude<FollowUpCreate['kind'], undefined>;
 
 type GroupKey = 'overdue' | 'today' | 'week' | 'later';
 
-/** A due-date bucket of follow-ups, rendered under a quiet section label. */
+/** A due-date bucket of pending follow-ups, rendered under a quiet mono section label. */
 interface FollowUpGroup {
   key: GroupKey;
   label: string;
@@ -54,15 +53,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 @Component({
   selector: 'jae-followups',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    RouterLink,
-    ButtonComponent,
-    CardComponent,
-    TagComponent,
-    SkeletonComponent,
-    EmptyStateComponent,
-    CostConfirmDialogComponent,
-  ],
+  imports: [RouterLink, ButtonComponent, TagComponent, SkeletonComponent, EmptyStateComponent, CostConfirmDialogComponent],
   templateUrl: './followups.component.html',
 })
 export class FollowUpsComponent implements OnDestroy {
@@ -76,11 +67,15 @@ export class FollowUpsComponent implements OnDestroy {
   readonly loading = signal(true);
   readonly loadError = signal<string | null>(null);
 
-  /** Placeholder rows rendered while the list loads. */
-  readonly skeletonRows = [0, 1, 2];
+  /** Total pending follow-ups — a mono figure in the header eyebrow. */
+  readonly pendingCount = computed(() => this.followUps().length);
 
-  /** Pending follow-ups bucketed by due date (overdue → today → this week → later),
-   * each bucket sorted soonest-first, so the list reads as a dated to-do queue. */
+  /** Placeholder groups/rows rendered while the list loads. */
+  readonly skeletonGroups = [0, 1];
+  readonly skeletonRows = [0, 1];
+
+  /** Pending follow-ups bucketed by due date (overdue → today → this week → later), each
+   * bucket sorted soonest-first, so the list reads as a dated queue of what needs a nudge. */
   readonly groupedFollowUps = computed<FollowUpGroup[]>(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

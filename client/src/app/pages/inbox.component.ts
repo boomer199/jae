@@ -19,7 +19,6 @@ import { AiRunProgress } from '../api/models/ai-run-progress';
 import { TagComponent } from '../ui/tag/tag.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
 import { SkeletonComponent } from '../ui/skeleton/skeleton.component';
-import { ScoreBadgeComponent } from '../ui/score-badge/score-badge.component';
 import { SelectComponent, SelectOption } from '../ui/select/select.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { CostConfirmDialogComponent } from '../ui/cost-confirm-dialog/cost-confirm-dialog.component';
@@ -77,7 +76,6 @@ function parseScoreInput(value: string): number | null {
     TagComponent,
     EmptyStateComponent,
     SkeletonComponent,
-    ScoreBadgeComponent,
     SelectComponent,
     ButtonComponent,
     CostConfirmDialogComponent,
@@ -122,8 +120,8 @@ export class InboxComponent implements OnDestroy {
       !!this.postedAfter() ||
       this.favoritesOnly(),
   );
-  /** How many advanced filters (everything but free-text search) are active — drives the count on
-   * the Filters toggle so a collapsed panel still tells you it's narrowing the list. */
+  /** Count of active structured filters (search q is a separate toolbar control), shown on the
+   * Filters toggle so the collapsed panel still advertises how many facets are narrowing the list. */
   readonly activeFilterCount = computed(() => {
     let n = 0;
     if (this.title()) n++;
@@ -135,12 +133,38 @@ export class InboxComponent implements OnDestroy {
     if (this.favoritesOnly()) n++;
     return n;
   });
-  /** Advanced-filter panel visibility — kept collapsed by default, but opens on mount when the
-   * restored view already has filters so they aren't silently hidden. */
-  readonly showFilters = signal(this.hasActiveFilters());
+  /** True when the list is narrowed by search or any filter — drives the filter-aware empty state. */
+  readonly isFiltered = computed(() => this.hasActiveFilters() || this.q().trim().length > 0);
+  /** Collapsed by default so the toolbar stays quiet; the Filters toggle opens the panel. */
+  readonly filtersOpen = signal(false);
   readonly sortOptions = SORT_OPTIONS;
   readonly reviewStatus = signal<ReviewStatus>(this.initial.reviewStatus);
   readonly reviewStatusOptions = REVIEW_STATUS_OPTIONS;
+
+  readonly emptyTitle = computed(() => {
+    if (this.isFiltered()) return 'No matching jobs';
+    switch (this.reviewStatus()) {
+      case 'tracked':
+        return 'No tracked jobs';
+      case 'rejected':
+        return 'No rejected jobs';
+      case 'all':
+        return 'No jobs yet';
+      default:
+        return 'No new jobs';
+    }
+  });
+  readonly emptyMessage = computed(() => {
+    if (this.isFiltered()) return 'No jobs match your current search and filters. Try loosening them.';
+    switch (this.reviewStatus()) {
+      case 'tracked':
+        return 'Jobs you track from the inbox collect here.';
+      case 'rejected':
+        return 'Jobs you reject collect here.';
+      default:
+        return 'Nothing has been discovered yet. Add or run a data source to start filling your inbox.';
+    }
+  });
 
   /** Index into items() that keyboard j/k moves; -1 means nothing is focused yet. */
   readonly focusedIndex = signal(-1);
@@ -278,10 +302,25 @@ export class InboxComponent implements OnDestroy {
   }
 
   toggleFilters(): void {
-    this.showFilters.update((open) => !open);
+    this.filtersOpen.update((open) => !open);
   }
 
-  retry(): void {
+  /** Empty-state reset: clears the search box AND every structured filter, then refetches. */
+  clearFiltersAndSearch(): void {
+    clearTimeout(this.searchTimer);
+    for (const timer of Object.values(this.filterTimers)) clearTimeout(timer);
+    this.q.set('');
+    this.title.set('');
+    this.location.set('');
+    this.sourceType.set('');
+    this.minDeterministicScore.set(null);
+    this.minAiScore.set(null);
+    this.postedAfter.set('');
+    this.favoritesOnly.set(false);
+    this.resetAndFetch();
+  }
+
+  retryLoad(): void {
     this.resetAndFetch();
   }
 
@@ -311,6 +350,11 @@ export class InboxComponent implements OnDestroy {
 
   isSelected(id: number | undefined): boolean {
     return id != null && this.selected().has(id);
+  }
+
+  /** A row shows its score in ink (vs. a muted dash) only when a real number is present. */
+  hasScore(score: number | null | undefined): boolean {
+    return score !== null && score !== undefined;
   }
 
   toggleSelect(id: number | undefined, checked: boolean): void {

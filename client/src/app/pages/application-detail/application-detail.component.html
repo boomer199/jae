@@ -1,271 +1,257 @@
-<div class="mx-auto max-w-6xl">
-  <a routerLink="/pipeline" class="text-xs font-semibold text-accent-text hover:underline">← Back to pipeline</a>
+<a routerLink="/pipeline" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">
+  <span aria-hidden="true">←</span> Back to pipeline
+</a>
 
-  @if (loading()) {
-    <div class="mt-6 flex flex-col gap-4">
-      <jae-skeleton height="2.25rem" width="40%" />
-      <jae-skeleton height="1rem" width="25%" />
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div class="flex flex-col gap-4 lg:col-span-2">
-          <jae-skeleton height="10rem" />
-          <jae-skeleton height="8rem" />
-        </div>
-        <jae-skeleton height="14rem" />
-      </div>
+@if (loading()) {
+  <div class="mt-8 flex flex-col gap-3">
+    <jae-skeleton height="1.25rem" width="30%" />
+    <jae-skeleton height="2.25rem" width="55%" />
+    <jae-skeleton height="8rem" />
+    <jae-skeleton height="6rem" />
+  </div>
+} @else if (notFound()) {
+  <jae-empty-state
+    class="mt-8 block"
+    title="Application not found"
+    message="This application doesn't exist, or it doesn't belong to your account."
+  />
+} @else if (application(); as app) {
+  <!-- Calm header: company is the one H1; role muted; current stage a quiet tag; moving stage is
+       the single primary (olive) control. -->
+  <header class="mt-6 flex flex-col gap-6 border-b border-line pb-8 sm:flex-row sm:items-start sm:justify-between">
+    <div class="min-w-0">
+      <p class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Application</p>
+      <h1 class="mt-1.5 text-3xl font-semibold tracking-tight text-ink">{{ app.job?.company }}</h1>
+      <p class="mt-1 text-sm text-muted">{{ app.job?.title }}</p>
     </div>
-  } @else if (notFound()) {
-    <jae-empty-state
-      class="mt-6 block"
-      title="Application not found"
-      message="This application doesn't exist, or it doesn't belong to your account."
-    />
-  } @else if (application(); as app) {
-    <!-- Header: company, role, current stage, and the primary move-stage control -->
-    <header class="mt-2 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-      <div class="min-w-0">
-        <h1 class="text-3xl font-semibold tracking-tight text-ink">{{ app.job?.company }}</h1>
-        <p class="mt-1 text-base text-muted">{{ app.job?.title }}</p>
-        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted">
-          <jae-tag tone="accent">{{ app.stage?.display_name }}</jae-tag>
-          @if (app.days_in_stage !== undefined) {
-            <span class="tabular-nums">{{ app.days_in_stage }}d in stage</span>
-          }
-          @if (app.job?.location) {
-            <span aria-hidden="true">·</span>
-            <span>{{ app.job?.location }}</span>
+
+    <div class="flex flex-none flex-col gap-2 sm:items-end">
+      <p class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Stage</p>
+      <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+        <jae-tag>{{ app.stage?.display_name }}</jae-tag>
+        <label class="block">
+          <span class="sr-only">Move to stage</span>
+          <select
+            aria-label="Move to stage"
+            class="cursor-pointer rounded-control bg-accent px-3 py-2 text-sm font-medium text-on-accent
+                   transition-colors hover:bg-accent-hover focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+            (change)="onStageChange($any($event.target).value)"
+          >
+            @for (stage of stages(); track stage.id) {
+              <option [value]="stage.id" [selected]="stage.id === app.stage?.id">{{ stage.display_name }}</option>
+            }
+          </select>
+        </label>
+      </div>
+      @if (app.days_in_stage !== undefined) {
+        <span class="font-mono text-[11px] text-muted tabular-nums">{{ app.days_in_stage }} days in stage</span>
+      }
+    </div>
+  </header>
+
+  <div class="mt-10 grid gap-x-12 gap-y-12 lg:grid-cols-12">
+    <!-- Act-on column: the things you do on this application. -->
+    <div class="flex flex-col gap-14 lg:col-span-8">
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Materials</h2>
+        <div class="mt-5">
+          <jae-materials-panel [applicationId]="app.id ?? null" />
+        </div>
+      </section>
+
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Notes</h2>
+        <div class="mt-5 flex max-w-xl flex-col gap-2">
+          <jae-text-area label="New note" [rows]="3" [(value)]="newNoteBody" />
+          <button jae-button variant="ghost" class="self-start" [disabled]="addingNote() || !newNoteBody().trim()" (click)="addNote()">
+            {{ addingNote() ? 'Adding…' : 'Add note' }}
+          </button>
+        </div>
+
+        <div class="mt-6 divide-y divide-line">
+          @for (note of app.notes ?? []; track note.id) {
+            <div class="py-3 first:pt-0">
+              <p class="whitespace-pre-wrap text-sm text-ink">{{ note.body }}</p>
+              <p class="mt-1 font-mono text-[11px] text-muted tabular-nums">{{ formatDate(note.created_at) }}</p>
+            </div>
+          } @empty {
+            <p class="text-sm text-muted">No notes yet.</p>
           }
         </div>
-      </div>
+      </section>
 
-      <label class="block flex-none">
-        <span class="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Move to stage</span>
-        <select
-          aria-label="Move to stage"
-          class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                 focus:border-accent focus:outline-2 focus:outline-accent"
-          (change)="onStageChange($any($event.target).value)"
-        >
-          @for (stage of stages(); track stage.id) {
-            <option [value]="stage.id" [selected]="stage.id === app.stage?.id">{{ stage.display_name }}</option>
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Follow-ups</h2>
+
+        <div class="mt-5 divide-y divide-line" aria-label="Follow-ups">
+          @for (followUp of followUps(); track followUp.id) {
+            <div class="py-5 first:pt-0">
+              <p class="font-medium text-ink">{{ followUp.title }}</p>
+              <p class="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted tabular-nums">
+                Due {{ formatDate(followUp.due_at) }} · {{ followUp.status }} · {{ followUp.kind }}
+              </p>
+
+              <div class="mt-3 flex flex-col gap-3">
+                <label class="block">
+                  <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Subject</span>
+                  <input
+                    aria-label="Draft subject"
+                    class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                           focus:outline-2 focus:outline-accent"
+                    [value]="followUp.draft_subject ?? ''"
+                    (input)="onFollowUpSubjectInput(followUp, $any($event.target).value)"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Body</span>
+                  <textarea
+                    aria-label="Draft body"
+                    rows="4"
+                    class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                           focus:outline-2 focus:outline-accent"
+                    [value]="followUp.draft_body ?? ''"
+                    (input)="onFollowUpBodyInput(followUp, $any($event.target).value)"
+                  ></textarea>
+                </label>
+              </div>
+
+              <div class="mt-3 flex items-center gap-2">
+                <button jae-button variant="ghost" (click)="markFollowUpDone(followUp)">Mark done</button>
+                <button jae-button variant="ghost" (click)="dismissFollowUp(followUp)">Dismiss</button>
+              </div>
+            </div>
+          } @empty {
+            <p class="text-sm text-muted">No follow-ups yet.</p>
           }
-        </select>
-      </label>
-    </header>
+        </div>
 
-    <div class="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <!-- Primary column: the things you actively work on -->
-      <div class="flex flex-col gap-6 lg:col-span-2">
-        <jae-card class="p-5">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Materials</h2>
-          <div class="mt-4">
-            <jae-materials-panel [applicationId]="app.id ?? null" />
+        <div class="mt-6 flex max-w-xl flex-wrap items-end gap-3">
+          <label class="block flex-1">
+            <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Title</span>
+            <input
+              aria-label="Follow-up title"
+              type="text"
+              class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                     focus:outline-2 focus:outline-accent"
+              [value]="newFollowUpTitle()"
+              (input)="newFollowUpTitle.set($any($event.target).value)"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Due</span>
+            <input
+              aria-label="Follow-up due date"
+              type="date"
+              class="rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink tabular-nums
+                     focus:outline-2 focus:outline-accent"
+              [value]="newFollowUpDueAt()"
+              (input)="newFollowUpDueAt.set($any($event.target).value)"
+            />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Kind</span>
+            <select
+              aria-label="Follow-up kind"
+              class="rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                     focus:outline-2 focus:outline-accent"
+              (change)="newFollowUpKind.set($any($event.target).value)"
+            >
+              @for (kind of kindOptions; track kind) {
+                <option [value]="kind" [selected]="kind === newFollowUpKind()">{{ kind }}</option>
+              }
+            </select>
+          </label>
+          <button
+            jae-button
+            variant="ghost"
+            [disabled]="addingFollowUp() || !newFollowUpTitle().trim() || !newFollowUpDueAt()"
+            (click)="addFollowUp()"
+          >
+            {{ addingFollowUp() ? 'Adding…' : 'Add follow-up' }}
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Quiet reference rail: the job, its scores, tags, and history. -->
+    <aside class="flex flex-col gap-12 lg:col-span-4">
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Job</h2>
+        <p class="mt-4 text-sm text-muted">{{ app.job?.location || '—' }}</p>
+
+        <dl class="mt-4 grid grid-cols-2 gap-4">
+          <div>
+            <dt class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Deterministic</dt>
+            <dd class="mt-1.5"><jae-score-badge [score]="app.job?.deterministic_score" label="Deterministic score" /></dd>
           </div>
-        </jae-card>
+          <div>
+            <dt class="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted">AI</dt>
+            <dd class="mt-1.5"><jae-score-badge [score]="app.job?.ai_score" label="AI score" /></dd>
+          </div>
+        </dl>
 
-        <jae-card class="p-5">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Notes</h2>
-          <div class="mt-4 flex flex-col gap-2">
-            <jae-text-area label="New note" [rows]="3" [(value)]="newNoteBody" />
-            <button jae-button class="self-start" [disabled]="addingNote() || !newNoteBody().trim()" (click)="addNote()">
-              {{ addingNote() ? 'Adding…' : 'Add note' }}
+        <p class="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-ink">{{ app.job?.description || 'No description available.' }}</p>
+        <a
+          [routerLink]="['/jobs', app.job?.id]"
+          class="mt-4 inline-block text-sm font-medium text-accent-text hover:underline"
+        >
+          View full posting →
+        </a>
+      </section>
+
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Tags</h2>
+        <div class="mt-4 flex flex-wrap gap-2" aria-label="Current tags">
+          @for (tag of app.tags ?? []; track tag.id) {
+            <jae-tag [removable]="true" [removeLabel]="'Remove ' + tag.name" (remove)="removeTag(tag.id!)">{{ tag.name }}</jae-tag>
+          } @empty {
+            <p class="text-sm text-muted">No tags yet.</p>
+          }
+        </div>
+
+        <div class="mt-4 flex flex-col gap-3">
+          <label class="block">
+            <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Add existing</span>
+            <select
+              aria-label="Add tag"
+              class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+                     focus:outline-2 focus:outline-accent"
+              (change)="onAddTagSelect($any($event.target).value, $any($event.target))"
+            >
+              <option value="" selected>Add tag ▾</option>
+              @for (tag of addableTags(); track tag.id) {
+                <option [value]="tag.id">{{ tag.name }}</option>
+              }
+            </select>
+          </label>
+
+          <div class="flex items-end gap-2">
+            <div class="flex-1"><jae-text-field label="New tag" [(value)]="newTagName" /></div>
+            <button jae-button variant="ghost" [disabled]="addingTag() || !newTagName().trim()" (click)="createTag()">
+              {{ addingTag() ? 'Creating…' : 'Create' }}
             </button>
           </div>
-          <div class="mt-4 flex flex-col gap-2">
-            @for (note of app.notes ?? []; track note.id) {
-              <div class="rounded-control border border-line bg-bg px-3 py-2.5">
-                <p class="whitespace-pre-wrap text-sm text-ink">{{ note.body }}</p>
-                <p class="mt-1 font-mono text-[11px] text-muted">{{ formatDate(note.created_at) }}</p>
-              </div>
-            } @empty {
-              <p class="text-sm text-muted">No notes yet.</p>
-            }
-          </div>
-        </jae-card>
+        </div>
+      </section>
 
-        <jae-card class="p-5">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Follow-ups</h2>
-          @if (loadingFollowUps()) {
-            <div class="mt-4"><jae-skeleton height="5rem" /></div>
-          } @else {
-            <div class="mt-4 flex flex-col gap-3" aria-label="Follow-ups">
-              @for (followUp of followUps(); track followUp.id) {
-                <div class="rounded-control border border-line bg-bg p-4">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="font-semibold text-ink">{{ followUp.title }}</p>
-                    <jae-tag>{{ followUp.status }}</jae-tag>
-                  </div>
-                  <p class="mt-1 text-xs text-muted">Due {{ formatDate(followUp.due_at) }} · {{ followUp.kind }}</p>
-
-                  <div class="mt-3 flex flex-col gap-2">
-                    <label class="block">
-                      <span class="mb-1.5 block text-xs font-semibold text-muted">Subject</span>
-                      <input
-                        aria-label="Draft subject"
-                        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                               focus:border-accent focus:outline-2 focus:outline-accent"
-                        [value]="followUp.draft_subject ?? ''"
-                        (input)="onFollowUpSubjectInput(followUp, $any($event.target).value)"
-                      />
-                    </label>
-                    <label class="block">
-                      <span class="mb-1.5 block text-xs font-semibold text-muted">Body</span>
-                      <textarea
-                        aria-label="Draft body"
-                        rows="4"
-                        class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                               focus:border-accent focus:outline-2 focus:outline-accent"
-                        [value]="followUp.draft_body ?? ''"
-                        (input)="onFollowUpBodyInput(followUp, $any($event.target).value)"
-                      ></textarea>
-                    </label>
-                  </div>
-
-                  <div class="mt-3 flex items-center gap-2">
-                    <button jae-button (click)="markFollowUpDone(followUp)">Mark done</button>
-                    <button jae-button variant="ghost" (click)="dismissFollowUp(followUp)">Dismiss</button>
-                  </div>
-                </div>
-              } @empty {
-                <p class="text-sm text-muted">No follow-ups yet.</p>
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">History</h2>
+        <div class="mt-4 divide-y divide-line">
+          @for (transition of historyDesc(); track $index) {
+            <div class="flex flex-wrap items-center gap-2 py-2.5 text-sm text-ink first:pt-0">
+              <span>{{ stageName(transition.from) }}</span>
+              <span class="text-muted" aria-hidden="true">→</span>
+              <span>{{ stageName(transition.to) }}</span>
+              @if (transition.note) {
+                <span class="text-muted">· {{ transition.note }}</span>
               }
+              <span class="ml-auto font-mono text-[11px] text-muted tabular-nums">{{ formatDate(transition.created_at) }}</span>
             </div>
+          } @empty {
+            <p class="text-sm text-muted">No stage moves yet.</p>
           }
-
-          <div class="mt-4 border-t border-line pt-4">
-            <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Add follow-up</p>
-            <div class="mt-3 flex flex-wrap items-end gap-3">
-              <label class="block min-w-[12rem] flex-1">
-                <span class="mb-1.5 block text-xs font-semibold text-muted">Title</span>
-                <input
-                  aria-label="Follow-up title"
-                  type="text"
-                  class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
-                         focus:border-accent focus:outline-2 focus:outline-accent"
-                  [value]="newFollowUpTitle()"
-                  (input)="newFollowUpTitle.set($any($event.target).value)"
-                />
-              </label>
-              <label class="block">
-                <span class="mb-1.5 block text-xs font-semibold text-muted">Due</span>
-                <input
-                  aria-label="Follow-up due date"
-                  type="date"
-                  class="rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
-                         focus:border-accent focus:outline-2 focus:outline-accent"
-                  [value]="newFollowUpDueAt()"
-                  (input)="newFollowUpDueAt.set($any($event.target).value)"
-                />
-              </label>
-              <label class="block">
-                <span class="mb-1.5 block text-xs font-semibold text-muted">Kind</span>
-                <select
-                  aria-label="Follow-up kind"
-                  class="rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
-                         focus:border-accent focus:outline-2 focus:outline-accent"
-                  (change)="newFollowUpKind.set($any($event.target).value)"
-                >
-                  @for (kind of kindOptions; track kind) {
-                    <option [value]="kind" [selected]="kind === newFollowUpKind()">{{ kind }}</option>
-                  }
-                </select>
-              </label>
-              <button
-                jae-button
-                [disabled]="addingFollowUp() || !newFollowUpTitle().trim() || !newFollowUpDueAt()"
-                (click)="addFollowUp()"
-              >
-                {{ addingFollowUp() ? 'Adding…' : 'Add follow-up' }}
-              </button>
-            </div>
-          </div>
-        </jae-card>
-      </div>
-
-      <!-- Side rail: reference metadata -->
-      <aside class="flex flex-col gap-6">
-        <jae-card class="p-5">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Job</h2>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <jae-score-badge [score]="app.job?.deterministic_score" label="Deterministic score" />
-            <jae-score-badge [score]="app.job?.ai_score" label="AI score" />
-          </div>
-          @if (app.job?.location) {
-            <p class="mt-3 text-sm text-ink">{{ app.job?.location }}</p>
-          }
-          <p class="mt-3 line-clamp-6 whitespace-pre-wrap text-sm text-muted">
-            {{ app.job?.description || 'No description available.' }}
-          </p>
-          <a
-            [routerLink]="['/jobs', app.job?.id]"
-            class="mt-3 inline-block text-sm font-semibold text-accent-text hover:underline"
-          >
-            View full posting →
-          </a>
-        </jae-card>
-
-        <jae-card class="p-5">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Tags</h2>
-          <div class="mt-3 flex flex-wrap gap-2" aria-label="Current tags">
-            @for (tag of app.tags ?? []; track tag.id) {
-              <jae-tag [removable]="true" [removeLabel]="'Remove ' + tag.name" (remove)="removeTag(tag.id!)">{{ tag.name }}</jae-tag>
-            } @empty {
-              <p class="text-sm text-muted">No tags yet.</p>
-            }
-          </div>
-
-          <div class="mt-4 flex flex-col gap-3">
-            <label class="block">
-              <span class="mb-1.5 block text-xs font-semibold text-muted">Add existing tag</span>
-              <select
-                aria-label="Add tag"
-                class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
-                       focus:border-accent focus:outline-2 focus:outline-accent"
-                (change)="onAddTagSelect($any($event.target).value, $any($event.target))"
-              >
-                <option value="" selected>Add tag ▾</option>
-                @for (tag of addableTags(); track tag.id) {
-                  <option [value]="tag.id">{{ tag.name }}</option>
-                }
-              </select>
-            </label>
-
-            <div>
-              <jae-text-field label="New tag" [(value)]="newTagName" />
-              <button
-                jae-button
-                variant="ghost"
-                class="mt-2"
-                [disabled]="addingTag() || !newTagName().trim()"
-                (click)="createTag()"
-              >
-                {{ addingTag() ? 'Creating…' : 'Create tag' }}
-              </button>
-            </div>
-          </div>
-        </jae-card>
-
-        <jae-card class="p-5">
-          <h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">History</h2>
-          <ol class="mt-3 flex flex-col">
-            @for (transition of historyDesc(); track $index) {
-              <li
-                class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b border-line py-2.5 text-sm
-                       text-ink last:border-b-0"
-              >
-                <span>{{ stageName(transition.from) }}</span>
-                <span class="text-muted">→</span>
-                <span>{{ stageName(transition.to) }}</span>
-                @if (transition.note) {
-                  <span class="text-muted">· {{ transition.note }}</span>
-                }
-                <span class="ml-auto font-mono text-[11px] text-muted">{{ formatDate(transition.created_at) }}</span>
-              </li>
-            } @empty {
-              <p class="text-sm text-muted">No stage moves yet.</p>
-            }
-          </ol>
-        </jae-card>
-      </aside>
-    </div>
-  }
-</div>
+        </div>
+      </section>
+    </aside>
+  </div>
+}

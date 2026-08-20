@@ -1,7 +1,8 @@
 /**
- * Email inbox (/emails) — the triage list over ingested EmailMessages: classification badge,
- * matched-application link, auto-applied indicator, a status filter, and per-email
- * Apply/Dismiss/Undo against `PATCH /api/emails/:id`.
+ * Email inbox (/emails) — a calm triage reading list over ingested EmailMessages: unread weight +
+ * accent dot, an urgent (high-importance) warn marker, classification label, matched-application
+ * link, auto-closed indicator, a status filter, and per-email Apply/Dismiss/Undo against
+ * `PATCH /api/emails/:id`.
  */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -12,7 +13,6 @@ import { EmailApplicationSummary } from '../../api/models/email-application-summ
 import { EmailAction } from '../../api/models/email-action';
 import { ListEmails$Params } from '../../api/fn/emails/list-emails';
 import { ButtonComponent } from '../../ui/button/button.component';
-import { TagComponent } from '../../ui/tag/tag.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { EmailsUnreadStore } from '../emails-unread.store';
@@ -35,7 +35,7 @@ const ACTION_ERROR_MESSAGE = 'Could not update this email.';
 @Component({
   selector: 'jae-emails',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, TagComponent, SkeletonComponent, EmptyStateComponent],
+  imports: [RouterLink, ButtonComponent, SkeletonComponent, EmptyStateComponent],
   templateUrl: './emails.component.html',
 })
 export class EmailsComponent {

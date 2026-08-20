@@ -13,7 +13,6 @@ import { MaterialsEstimate } from '../../api/models/materials-estimate';
 import { MaterialsRunProgress } from '../../api/models/materials-run-progress';
 import { MaterialsRunRequest } from '../../api/models/materials-run-request';
 import { ButtonComponent } from '../../ui/button/button.component';
-import { CardComponent } from '../../ui/card/card.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { CostConfirmDialogComponent } from '../../ui/cost-confirm-dialog/cost-confirm-dialog.component';
 
@@ -36,7 +35,7 @@ const COPY_RESET_MS = 2000;
 @Component({
   selector: 'jae-materials-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, SkeletonComponent, CostConfirmDialogComponent, RouterLink],
+  imports: [ButtonComponent, SkeletonComponent, CostConfirmDialogComponent, RouterLink],
   templateUrl: './materials-panel.component.html',
 })
 export class MaterialsPanelComponent implements OnDestroy {

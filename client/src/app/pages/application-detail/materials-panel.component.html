@@ -1,8 +1,8 @@
 <div class="flex flex-wrap items-center gap-2">
-  <button jae-button [disabled]="actionsDisabled()" (click)="requestEstimate('tailored_resume')">
+  <button jae-button variant="ghost" [disabled]="actionsDisabled()" (click)="requestEstimate('tailored_resume')">
     Generate résumé
   </button>
-  <button jae-button [disabled]="actionsDisabled()" (click)="requestEstimate('cover_letter')">
+  <button jae-button variant="ghost" [disabled]="actionsDisabled()" (click)="requestEstimate('cover_letter')">
     Generate cover letter
   </button>
   <button jae-button variant="ghost" [disabled]="actionsDisabled()" (click)="toggleQuestionBox()">
@@ -11,7 +11,7 @@
 </div>
 
 @if (showQuestionBox()) {
-  <div class="mt-3 flex max-w-xl flex-col gap-2">
+  <div class="mt-4 flex max-w-xl flex-col gap-2">
     <textarea
       aria-label="Question"
       rows="3"
@@ -22,6 +22,7 @@
     ></textarea>
     <button
       jae-button
+      variant="ghost"
       class="self-start"
       [disabled]="actionsDisabled() || !question().trim()"
       (click)="requestEstimate('qa', question())"
@@ -53,55 +54,55 @@
 />
 
 @if (progress(); as p) {
-  <jae-card class="mt-4 block p-4">
+  <div class="mt-5 rounded-card bg-raised p-4">
     <div class="flex items-center justify-between gap-3">
-      <span class="text-sm font-semibold text-ink">{{ p.stage ?? 'Working…' }}</span>
-      <span class="text-xs font-medium text-muted">{{ p.status }}</span>
+      <span class="text-sm font-medium text-ink">{{ p.stage ?? 'Working…' }}</span>
+      <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{{ p.status }}</span>
     </div>
     @if (p.status === 'running') {
-      <div class="mt-2 h-2 overflow-hidden rounded-control bg-raised">
-        <div class="h-full animate-pulse bg-accent" style="width: 8%"></div>
+      <div class="mt-2 h-1.5 overflow-hidden rounded-control bg-line">
+        <div class="h-full animate-pulse bg-ink/40" style="width: 8%"></div>
       </div>
     }
-  </jae-card>
+  </div>
 }
 
 @if (loadingMaterials()) {
-  <div class="mt-4 flex flex-col gap-2">
+  <div class="mt-5">
     <jae-skeleton height="4rem" />
   </div>
 } @else if (loadError()) {
-  <p class="mt-4 text-sm font-semibold text-danger">{{ loadError() }}</p>
+  <p class="mt-5 text-sm font-semibold text-danger">{{ loadError() }}</p>
 } @else {
-  <div class="mt-4 flex flex-col gap-3" aria-label="Materials">
+  <div class="mt-5 divide-y divide-line" aria-label="Materials">
     @for (material of sortedMaterials(); track material.id) {
-      <jae-card class="block p-4">
-        <div class="flex items-center justify-between gap-3">
-          <span class="text-sm font-semibold text-ink">{{ kindLabel(material) }}</span>
-          <span class="font-mono text-[11px] text-muted">{{ formatDate(material.generated_at) }}</span>
+      <div class="py-4 first:pt-0">
+        <div class="flex items-baseline justify-between gap-3">
+          <span class="text-sm font-medium text-ink">{{ kindLabel(material) }}</span>
+          <span class="font-mono text-[11px] text-muted tabular-nums">{{ formatDate(material.generated_at) }}</span>
         </div>
         @if (sentenceMatchNote(material); as note) {
           <p class="mt-1 text-xs text-muted">{{ note }}</p>
         }
         @if (material.kind === 'qa') {
           <p class="mt-2 whitespace-pre-wrap text-sm text-ink">{{ answerText(material) }}</p>
-          <button jae-button variant="ghost" class="mt-2" (click)="copyAnswer(material)">
+          <button jae-button variant="ghost" class="mt-3" (click)="copyAnswer(material)">
             {{ copiedId() === material.id ? 'Copied' : 'Copy' }}
           </button>
         } @else {
-          <button jae-button variant="ghost" class="mt-2" (click)="downloadDocx(material)">
+          <button jae-button variant="ghost" class="mt-3" (click)="downloadDocx(material)">
             Download DOCX
           </button>
           @if (material.kind === 'tailored_resume') {
             @let changes = bulletChanges(material);
             @if (changes.length) {
-              <div class="mt-3 flex flex-col gap-2">
-                <p class="text-xs font-semibold text-muted">
+              <div class="mt-4 flex flex-col gap-2">
+                <p class="text-xs text-muted">
                   {{ changes.length }} bullet{{ changes.length === 1 ? '' : 's' }} tailored — every edit is
                   the same length or shorter, so your résumé's layout is unchanged:
                 </p>
                 @for (change of changes; track change.index) {
-                  <div class="rounded-control border border-line p-2 text-xs leading-relaxed">
+                  <div class="rounded-control bg-raised p-2.5 text-xs leading-relaxed">
                     <p class="text-danger"><span class="select-none">−&nbsp;</span>{{ change.before }}</p>
                     <p class="text-ok"><span class="select-none">+&nbsp;</span>{{ change.after }}</p>
                   </div>
@@ -112,7 +113,7 @@
             }
           }
         }
-      </jae-card>
+      </div>
     } @empty {
       <p class="text-sm text-muted">No materials generated yet.</p>
     }
