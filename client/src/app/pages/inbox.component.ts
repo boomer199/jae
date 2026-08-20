@@ -25,9 +25,10 @@ import { ButtonComponent } from '../ui/button/button.component';
 import { CostConfirmDialogComponent } from '../ui/cost-confirm-dialog/cost-confirm-dialog.component';
 import { StarButtonComponent } from '../ui/star-button/star-button.component';
 import { FavoritesStoreService } from './favorites-store.service';
+import { InboxPrefsService, InboxSort, InboxReviewStatus } from './inbox-prefs.service';
 
-type SortValue = NonNullable<ListJobs$Params['sort']>;
-type ReviewStatus = NonNullable<ListJobs$Params['review_status']>;
+type SortValue = InboxSort;
+type ReviewStatus = InboxReviewStatus;
 
 const SORT_OPTIONS: SelectOption[] = [
   { value: 'recent', label: 'Newest' },
@@ -91,21 +92,26 @@ export class InboxComponent implements OnDestroy {
   private readonly triageApi = inject(TriageService);
   private readonly router = inject(Router);
   protected readonly favoritesStore = inject(FavoritesStoreService);
+  private readonly prefs = inject(InboxPrefsService);
+
+  /** Seeds the filter/search/sort signals below from the root prefs service so a return visit
+   * (navigate to a posting and back) restores exactly the view the user left. */
+  private readonly initial = this.prefs.snapshot();
 
   readonly items = signal<JobListItem[]>([]);
   readonly total = signal(0);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
   readonly listError = signal<string | null>(null);
-  readonly sort = signal<SortValue>('recent');
-  readonly q = signal('');
-  readonly title = signal('');
-  readonly location = signal('');
-  readonly sourceType = signal('');
-  readonly minDeterministicScore = signal<number | null>(null);
-  readonly minAiScore = signal<number | null>(null);
-  readonly postedAfter = signal('');
-  readonly favoritesOnly = signal(false);
+  readonly sort = signal<SortValue>(this.initial.sort);
+  readonly q = signal(this.initial.q);
+  readonly title = signal(this.initial.title);
+  readonly location = signal(this.initial.location);
+  readonly sourceType = signal(this.initial.sourceType);
+  readonly minDeterministicScore = signal<number | null>(this.initial.minDeterministicScore);
+  readonly minAiScore = signal<number | null>(this.initial.minAiScore);
+  readonly postedAfter = signal(this.initial.postedAfter);
+  readonly favoritesOnly = signal(this.initial.favoritesOnly);
   readonly hasActiveFilters = computed(
     () =>
       !!this.title() ||
@@ -117,7 +123,7 @@ export class InboxComponent implements OnDestroy {
       this.favoritesOnly(),
   );
   readonly sortOptions = SORT_OPTIONS;
-  readonly reviewStatus = signal<ReviewStatus>('new');
+  readonly reviewStatus = signal<ReviewStatus>(this.initial.reviewStatus);
   readonly reviewStatusOptions = REVIEW_STATUS_OPTIONS;
 
   /** Index into items() that keyboard j/k moves; -1 means nothing is focused yet. */
@@ -162,6 +168,23 @@ export class InboxComponent implements OnDestroy {
   constructor() {
     this.fetchPage(1);
     this.favoritesStore.ensureLoaded();
+
+    // Mirror every filter/search/sort/review-status change into the root prefs service, so the
+    // next mount (return from a posting) re-seeds from it. Reads all signals => re-runs on any change.
+    effect(() => {
+      this.prefs.set({
+        sort: this.sort(),
+        q: this.q(),
+        title: this.title(),
+        location: this.location(),
+        sourceType: this.sourceType(),
+        minDeterministicScore: this.minDeterministicScore(),
+        minAiScore: this.minAiScore(),
+        postedAfter: this.postedAfter(),
+        favoritesOnly: this.favoritesOnly(),
+        reviewStatus: this.reviewStatus(),
+      });
+    });
 
     effect(() => {
       const el = this.sentinel()?.nativeElement;

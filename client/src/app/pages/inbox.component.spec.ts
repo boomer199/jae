@@ -42,6 +42,10 @@ function findStar(el: HTMLElement, company: string): HTMLButtonElement {
 }
 
 describe('InboxComponent', () => {
+  // InboxPrefsService is root-provided and persists to localStorage; clear it so each test starts
+  // from the default view rather than inheriting a prior test's persisted filter/sort.
+  beforeEach(() => localStorage.clear());
+
   it('lists discovered jobs', async () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
@@ -145,7 +149,7 @@ describe('InboxComponent', () => {
     expect(navSpy).toHaveBeenCalledWith(['/jobs', 7]);
   });
 
-  it('defaults to "recent" sort and re-fetches with the selected sort when changed', async () => {
+  it('defaults to deterministic-score sort (best matches first) and re-fetches with the selected sort when changed', async () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
@@ -158,7 +162,9 @@ describe('InboxComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(listJobsSpy).toHaveBeenCalledWith(expect.objectContaining({ sort: 'recent' }));
+    // Score, highest first, is the default so the best matches sit at the top on first load.
+    expect(listJobsSpy).toHaveBeenCalledWith(expect.objectContaining({ sort: 'deterministic_score' }));
+    expect(fixture.componentInstance.sort()).toBe('deterministic_score');
 
     const select = (fixture.nativeElement as HTMLElement).querySelector('select') as HTMLSelectElement;
     expect(select).toBeTruthy();
@@ -168,6 +174,43 @@ describe('InboxComponent', () => {
     await fixture.whenStable();
 
     expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'ai_score', page: 1 }));
+  });
+
+  it('restores the filter/sort view when the component is re-created (navigate to a posting and back)', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const jobsService = TestBed.inject(JobsService);
+    const listJobsSpy = vi
+      .spyOn(jobsService, 'listJobs')
+      .mockReturnValue(of({ items: [], page: 1, per_page: 25, total: 0 }));
+
+    // Mount the inbox and change the view: a Title filter plus a sort switch.
+    const first = TestBed.createComponent(InboxComponent);
+    first.detectChanges();
+    await first.whenStable();
+
+    const firstEl = first.nativeElement as HTMLElement;
+    const titleInput = firstEl.querySelector('input[placeholder="e.g. Software Engineer"]') as HTMLInputElement;
+    titleInput.value = 'Engineer';
+    titleInput.dispatchEvent(new Event('input'));
+    const sortSelect = firstEl.querySelector('select') as HTMLSelectElement;
+    sortSelect.value = 'ai_score';
+    sortSelect.dispatchEvent(new Event('change'));
+    first.detectChanges();
+    await first.whenStable();
+
+    // Navigate away: destroying the component leaves the root InboxPrefsService (and its state) alive.
+    first.destroy();
+
+    // Navigate back: a fresh component in the SAME TestBed injector re-seeds from the retained service.
+    const second = TestBed.createComponent(InboxComponent);
+    second.detectChanges();
+    await second.whenStable();
+
+    expect(second.componentInstance.title()).toBe('Engineer');
+    expect(second.componentInstance.sort()).toBe('ai_score');
+    expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Engineer', sort: 'ai_score' }));
   });
 
   it('debounces search input and re-fetches from page 1 with q', async () => {
