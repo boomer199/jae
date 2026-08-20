@@ -15,7 +15,6 @@ import { OauthCallbackComponent } from './auth/oauth-callback.component';
 import { HomeComponent } from './pages/home/home.component';
 import { WelcomeComponent } from './pages/welcome.component';
 import { SettingsComponent } from './pages/settings/settings.component';
-import { ProfileSectionComponent } from './pages/settings/sections/profile.component';
 import { AnthropicSectionComponent } from './pages/settings/sections/anthropic.component';
 import { ResumeSectionComponent } from './pages/settings/sections/resume.component';
 import { WritingSamplesSectionComponent } from './pages/settings/sections/writing-samples.component';
@@ -72,8 +71,7 @@ export const routes: Routes = [
         path: 'settings',
         component: SettingsComponent,
         children: [
-          { path: '', pathMatch: 'full', redirectTo: 'profile' },
-          { path: 'profile', component: ProfileSectionComponent },
+          { path: '', pathMatch: 'full', redirectTo: 'resume' },
           { path: 'anthropic', component: AnthropicSectionComponent },
           { path: 'writing-samples', component: WritingSamplesSectionComponent },
           { path: 'resume', component: ResumeSectionComponent },

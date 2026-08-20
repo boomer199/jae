@@ -19,8 +19,7 @@ const GROUPS: SettingsGroup[] = [
   {
     heading: 'You',
     links: [
-      { label: 'Profile & facts', path: 'profile' },
-      { label: 'Resume', path: 'resume' },
+      { label: 'Candidate Profile', path: 'resume' },
       { label: 'Writing samples', path: 'writing-samples' },
       { label: 'Application materials', path: 'materials' },
     ],

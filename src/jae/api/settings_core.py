@@ -46,10 +46,15 @@ class Profile(MethodView):
     @blp.response(200, ProfileSchema)
     @jwt_required()
     def put(self, data: dict[str, Any]) -> CandidateProfile:
+        # Partial update: only overwrite fields the caller actually sent (None = omitted), so the
+        # facts editor and the structured-profile editor never clobber each other's slice.
         profile = _profile()
-        profile.facts = data["facts"]
-        profile.resume_text = data["resume_text"]
-        profile.structured_profile = data["structured_profile"]
+        if data["facts"] is not None:
+            profile.facts = data["facts"]
+        if data["resume_text"] is not None:
+            profile.resume_text = data["resume_text"]
+        if data["structured_profile"] is not None:
+            profile.structured_profile = data["structured_profile"]
         db.session.commit()
         return profile
 

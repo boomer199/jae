@@ -92,7 +92,7 @@ describe('StructuredProfileComponent', () => {
     expect(el.querySelectorAll('.project-row').length).toBe(0);
   });
 
-  it('editing a scalar field and Save calls putProfile with the update, preserving facts/resume_text', async () => {
+  it('editing a scalar field and Save calls putProfile with ONLY the structured profile (partial)', async () => {
     const { fixture, http } = setup();
     flushProfile(http);
     await fixture.whenStable();
@@ -104,8 +104,9 @@ describe('StructuredProfileComponent', () => {
     saveButton?.dispatchEvent(new Event('click'));
 
     const req = http.expectOne((r) => r.url.endsWith('/api/settings/profile') && r.method === 'PUT');
-    expect(req.request.body.facts).toBe('Existing facts text');
-    expect(req.request.body.resume_text).toBe('Existing resume text');
+    // Partial update: facts/resume_text belong to the Candidate Profile page, not sent from here.
+    expect(req.request.body.facts).toBeUndefined();
+    expect(req.request.body.resume_text).toBeUndefined();
     expect(req.request.body.structured_profile.identity.name).toBe('Grace Hopper');
     // Untouched nested data survives the save.
     expect(req.request.body.structured_profile.languages.expert).toEqual(['TypeScript', 'Python']);

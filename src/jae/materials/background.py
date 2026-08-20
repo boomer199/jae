@@ -24,7 +24,7 @@ from jae.core.models import (
     WritingSample,
 )
 from jae.extensions import db
-from jae.materials import estimate, letter, resume
+from jae.materials import docx_edit, estimate, letter, resume
 from jae.scoring import ai as scoring_ai
 from jae.scoring.defaults import MODEL_PRICES
 
@@ -55,17 +55,35 @@ class NoBaseResumeError(Exception):
     """Raised for kind="tailored_resume" when the user has no uploaded ResumeDocument."""
 
 
+def _resume_text_from_docx(resume_doc: ResumeDocument | None) -> str | None:
+    """Flatten the uploaded base-résumé DOCX to plain text for grounding, or None if there's no
+    document (or it can't be parsed). Replaces the retired paste-résumé field: the résumé text used
+    by materials now comes straight from the file uploaded under Application materials."""
+    if resume_doc is None or not resume_doc.docx:
+        return None
+    try:
+        paras = docx_edit.parse_paragraphs(resume_doc.docx)
+    except Exception:
+        return None
+    lines = [p["text"] for p in paras if p["text"].strip()]
+    text = "\n".join(lines).strip()
+    return text or None
+
+
 def _profile_dict(
-    candidate: CandidateProfile | None, user_email: str | None = None
+    candidate: CandidateProfile | None,
+    user_email: str | None = None,
+    resume_text: str | None = None,
 ) -> dict[str, Any]:
-    """The candidate's structured_profile, plus resume_text folded in under the
-    "resume_text" key -- Task 6's generate_grounded reads profile["resume_text"] for factual
-    grounding, and it lives on CandidateProfile as a separate column, not inside
-    structured_profile. `user_email` (the account email) is seeded into profile["contact"]["email"]
-    so the generated cover letter's header carries it even when the structured profile omits it."""
+    """The candidate's structured_profile, plus résumé text under the "resume_text" key for
+    factual grounding. `resume_text` (extracted from the uploaded base-résumé DOCX) is preferred;
+    it falls back to the legacy CandidateProfile.resume_text column when no document is uploaded.
+    `user_email` (the account email) is seeded into profile["contact"]["email"] so the generated
+    cover letter's header carries it even when the structured profile omits it."""
     profile: dict[str, Any] = dict(candidate.structured_profile) if candidate is not None else {}
-    if candidate is not None and candidate.resume_text:
-        profile["resume_text"] = candidate.resume_text
+    text = resume_text or (candidate.resume_text if candidate is not None else None)
+    if text:
+        profile["resume_text"] = text
     if user_email:
         contact = dict(profile.get("contact") or {})
         contact.setdefault("email", user_email)
@@ -120,7 +138,10 @@ def run_materials(
 
     candidate = db.session.query(CandidateProfile).filter_by(user_id=user_id).one_or_none()
     account = db.session.get(User, user_id)
-    profile = _profile_dict(candidate, account.email if account else None)
+    resume_doc = db.session.query(ResumeDocument).filter_by(user_id=user_id).one_or_none()
+    profile = _profile_dict(
+        candidate, account.email if account else None, _resume_text_from_docx(resume_doc)
+    )
     sample_rows = db.session.query(WritingSample).filter_by(user_id=user_id).all()
     samples = [{"kind": s.kind, "title": s.title, "body": s.body} for s in sample_rows]
 

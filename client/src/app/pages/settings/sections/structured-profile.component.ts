@@ -72,8 +72,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 })
 export class StructuredProfileComponent {
   private readonly api = inject(SettingsCoreService);
-  private facts = '';
-  private resumeText = '';
   private nextProjectId = 0;
 
   readonly loading = signal(true);
@@ -87,6 +85,9 @@ export class StructuredProfileComponent {
   readonly identityGradDate = signal('');
   readonly identityDegree = signal('');
   readonly identityGpa = signal('');
+  // Contact (used verbatim in the cover-letter header, alongside the account email).
+  readonly identityPhone = signal('');
+  readonly identityLocation = signal('');
 
   // Skills — languages
   readonly langExpert = signal('');
@@ -138,8 +139,6 @@ export class StructuredProfileComponent {
 
   constructor() {
     this.api.getProfile().subscribe((profile) => {
-      this.facts = profile.facts ?? '';
-      this.resumeText = profile.resume_text ?? '';
       this.hydrate(asRecord(profile.structured_profile));
       this.loading.set(false);
     });
@@ -157,17 +156,11 @@ export class StructuredProfileComponent {
     this.saving.set(true);
     this.saved.set(false);
     try {
+      // Partial update: only the structured profile — the Candidate Profile "facts" editor above
+      // saves its own slice, so we never round-trip (and risk clobbering) facts/resume_text here.
       const profile = await firstValueFrom(
-        this.api.putProfile({
-          body: {
-            facts: this.facts,
-            resume_text: this.resumeText,
-            structured_profile: this.buildStructuredProfile(),
-          },
-        }),
+        this.api.putProfile({ body: { structured_profile: this.buildStructuredProfile() } }),
       );
-      this.facts = profile.facts ?? '';
-      this.resumeText = profile.resume_text ?? '';
       this.hydrate(asRecord(profile.structured_profile));
       this.saved.set(true);
     } finally {
@@ -193,6 +186,8 @@ export class StructuredProfileComponent {
     this.identityGradDate.set(toStr(identity['graduation_date']));
     this.identityDegree.set(toStr(identity['degree']));
     this.identityGpa.set(toNumText(identity['gpa']));
+    this.identityPhone.set(toStr(identity['phone']));
+    this.identityLocation.set(toStr(identity['location']));
 
     const languages = asRecord(structured['languages']);
     this.langExpert.set(toListText(languages['expert']));
@@ -252,6 +247,8 @@ export class StructuredProfileComponent {
         graduation_date: this.identityGradDate(),
         degree: this.identityDegree(),
         gpa: numOrUndefined(this.identityGpa()),
+        phone: this.identityPhone(),
+        location: this.identityLocation(),
       },
       languages: {
         expert: fromListText(this.langExpert()),

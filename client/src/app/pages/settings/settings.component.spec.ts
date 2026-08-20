@@ -13,7 +13,13 @@ describe('SettingsComponent', () => {
     const fixture = TestBed.createComponent(SettingsComponent);
     await fixture.whenStable();
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    for (const label of ['Profile', 'Anthropic', 'Writing samples', 'Resume', 'Role types', 'Stages']) {
+    for (const label of [
+      'Candidate Profile',
+      'Anthropic',
+      'Writing samples',
+      'Role types',
+      'Stages',
+    ]) {
       expect(text).toContain(label);
     }
   });

@@ -1,18 +1,22 @@
 <header>
-  <h2 class="text-xl font-semibold tracking-tight text-ink">Resume</h2>
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Candidate Profile</h2>
   <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
-    Paste your resume as plain text. It grounds tailored materials alongside your facts and
-    writing samples.
+    Who you are and what you're after. Facts and the structured profile below ground scoring and
+    the materials JAE drafts. Your base résumé is uploaded under
+    <span class="text-ink">Application materials</span>.
   </p>
 </header>
 
 @if (loading()) {
   <jae-card class="mt-8 max-w-2xl p-6">
-    <jae-skeleton height="18rem" />
+    <jae-skeleton height="10rem" />
   </jae-card>
 } @else {
   <jae-card class="mt-8 max-w-2xl p-6">
-    <jae-text-area label="Resume text" [rows]="18" [(value)]="resumeText" />
+    <p class="mb-2 text-xs text-muted">
+      Anything you want JAE to know and weave into drafts — awards, context, preferences.
+    </p>
+    <jae-text-area label="Facts &amp; extra info" [rows]="8" [(value)]="facts" />
     <div class="mt-4 flex items-center gap-3 border-t border-line pt-4">
       <button jae-button [disabled]="saving()" (click)="save()">
         {{ saving() ? 'Saving…' : 'Save' }}

@@ -10,12 +10,16 @@ MODEL_CHOICES = ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8"]
 
 
 class ProfileSchema(Schema):
-    facts = fields.String(load_default="")
-    resume_text = fields.String(load_default="")
+    # load_default=None so PUT is a PARTIAL update — an absent field is left unchanged rather than
+    # wiped. This lets the Candidate Profile page's "facts" editor and the structured-profile editor
+    # each save just their own slice without clobbering the other. Dump is unaffected (returns the
+    # stored value). See settings_core.Profile.put.
+    facts = fields.String(load_default=None)
+    resume_text = fields.String(load_default=None)
     # Free-form, frontend-populated vialis-style profile (identity, languages,
     # frameworks_and_tools, domains, locations, company prefs, compensation, work_style,
     # projects, aspirations) — deliberately not schema'd key-by-key, see scoring/profile.py.
-    structured_profile = fields.Dict(load_default=dict)
+    structured_profile = fields.Dict(load_default=None)
 
 
 class ApiKeyStatusSchema(Schema):
