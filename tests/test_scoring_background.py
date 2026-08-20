@@ -7,6 +7,7 @@ Anthropic SDK seam (ai.make_client / ai.score_content) is patched throughout; no
 """
 
 import threading
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -37,7 +38,7 @@ def _add_settings(user_id: int, *, with_key: bool) -> None:
     db.session.add(settings)
 
 
-def _add_job(user_id: int, dedup_hash: str, score: int) -> Job:
+def _add_job(user_id: int, dedup_hash: str, score: int, *, discovered_at: Any = None) -> Job:
     # description embeds dedup_hash so build_user_content(job) is distinct per job -- tests key
     # off that to identify "which job" a worker call was for without touching the Job ORM. The
     # deterministic_score lives on this user's overlay row, never on the catalog Job itself.
@@ -48,6 +49,8 @@ def _add_job(user_id: int, dedup_hash: str, score: int) -> Job:
         description=f"Great role {dedup_hash}",
         source_key="greenhouse",
     )
+    if discovered_at is not None:
+        job.discovered_at = discovered_at
     db.session.add(job)
     db.session.flush()
     state = get_or_create_job_user_state(user_id, job.id)
@@ -230,6 +233,60 @@ def test_run_ai_scoring_clamps_to_expected_count_confirmed_at_estimate_time(
         assert len(scored_states) == 3
 
 
+def test_run_ai_scoring_respects_the_default_recency_window(app: Flask, monkeypatch: Any) -> None:
+    """The default since_days=7 excludes an eligible-but-stale job from the run entirely --
+    not just from the estimate preview."""
+    with app.app_context():
+        user = _make_user("stale@example.com")
+        _add_settings(user.id, with_key=True)
+        get_or_create_default_profile(user.id)
+        now = datetime.now(UTC)
+        recent = _add_job(user.id, "recent", 90, discovered_at=now - timedelta(days=2))
+        stale = _add_job(user.id, "stale", 90, discovered_at=now - timedelta(days=30))
+        db.session.commit()
+
+        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai,
+            "score_content",
+            lambda client, content, system_prompt, model: (
+                ai.AiResult(score=88, explanation="ok", strengths=[], concerns=[], flags=[]),
+                (10, 5),
+            ),
+        )
+
+        scored = background.run_ai_scoring(user.id)
+        assert scored == 1
+        assert _state(user.id, recent.id).ai_score == 88
+        assert _state(user.id, stale.id).ai_score is None
+
+
+def test_run_ai_scoring_since_days_none_scores_the_stale_job_too(
+    app: Flask, monkeypatch: Any
+) -> None:
+    with app.app_context():
+        user = _make_user("stale-all@example.com")
+        _add_settings(user.id, with_key=True)
+        get_or_create_default_profile(user.id)
+        now = datetime.now(UTC)
+        stale = _add_job(user.id, "stale", 90, discovered_at=now - timedelta(days=30))
+        db.session.commit()
+
+        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai,
+            "score_content",
+            lambda client, content, system_prompt, model: (
+                ai.AiResult(score=88, explanation="ok", strengths=[], concerns=[], flags=[]),
+                (10, 5),
+            ),
+        )
+
+        scored = background.run_ai_scoring(user.id, since_days=None)
+        assert scored == 1
+        assert _state(user.id, stale.id).ai_score == 88
+
+
 def test_run_ai_scoring_fails_fast_for_unpriced_model_before_any_paid_call(
     app: Flask, monkeypatch: Any
 ) -> None:
@@ -390,7 +447,9 @@ def test_start_run_is_atomic_under_concurrent_calls(app: Flask, monkeypatch: Any
     without the lock this check-then-add is a classic TOCTOU race that would double-spend."""
     block = threading.Event()
 
-    def fake_execute(app_: Flask, user_id: int, token: str, expected_count: Any) -> None:
+    def fake_execute(
+        app_: Flask, user_id: int, token: str, expected_count: Any, since_days: Any
+    ) -> None:
         block.wait(timeout=5)
         background._RUNNING_USERS.discard(user_id)
 

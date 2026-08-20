@@ -19,7 +19,7 @@ from jae.extensions import db
 from jae.jobs.overlay import get_or_create_job_user_state
 from jae.scoring import ai
 from jae.scoring.defaults import MODEL_PRICES
-from jae.scoring.estimate import eligible_jobs
+from jae.scoring.estimate import DEFAULT_SINCE_DAYS, eligible_jobs
 from jae.scoring.profile import build_context, get_or_create_default_profile
 
 # Bounded worker pool for the (network-only) API calls; identical cost serial vs parallel, so
@@ -69,6 +69,7 @@ def run_ai_scoring(
     progress: dict[str, Any] | None = None,
     expected_count: int | None = None,
     max_jobs: int | None = None,
+    since_days: int | None = DEFAULT_SINCE_DAYS,
 ) -> int:
     """Resolve profile + key, score the capped eligible set, persist ai_*/scored_at onto each
     job's job_user_state overlay row for this user (via get_or_create_job_user_state, never onto
@@ -80,6 +81,8 @@ def run_ai_scoring(
     shown in the cost-confirm dialog. `max_jobs`, when given, is a second independent cap (the
     budget-derived count for a scheduled run): the effective run size is
     min(eligible, per_run_cap, max_jobs); `None` (the manual/API path) leaves the cap unchanged.
+    `since_days` is the recency window forwarded to eligible_jobs (default 7 days; None = no
+    cap) so the run never scores further back than what the estimate the user confirmed showed.
     Returns the number of jobs successfully scored."""
     settings = db.session.query(UserSettings).filter_by(user_id=user_id).one_or_none()
     if settings is None or not settings.anthropic_api_key_encrypted:
@@ -93,7 +96,7 @@ def run_ai_scoring(
         .all()
     )
     ctx = build_context(user_id)
-    eligible = eligible_jobs(user_id, profile)
+    eligible = eligible_jobs(user_id, profile, since_days=since_days)
     jobs = eligible[: profile.per_run_cap]
     if expected_count is not None:
         jobs = jobs[: max(0, expected_count)]
@@ -201,11 +204,19 @@ def run_ai_scoring(
     return scored
 
 
-def _execute(app: Flask, user_id: int, token: str, expected_count: int | None) -> None:
+def _execute(
+    app: Flask,
+    user_id: int,
+    token: str,
+    expected_count: int | None,
+    since_days: int | None,
+) -> None:
     state = _RUNS[token]
     with app.app_context():
         try:
-            scored = run_ai_scoring(user_id, progress=state, expected_count=expected_count)
+            scored = run_ai_scoring(
+                user_id, progress=state, expected_count=expected_count, since_days=since_days
+            )
             state["scored"] = scored
             state["status"] = "done"
         except Exception as exc:
@@ -215,11 +226,18 @@ def _execute(app: Flask, user_id: int, token: str, expected_count: int | None) -
             _RUNNING_USERS.discard(user_id)
 
 
-def start_run(app: Flask, user_id: int, *, expected_count: int | None = None) -> str:
+def start_run(
+    app: Flask,
+    user_id: int,
+    *,
+    expected_count: int | None = None,
+    since_days: int | None = DEFAULT_SINCE_DAYS,
+) -> str:
     """Spawn a daemon thread running the gated AI-scoring batch; return a progress token.
     Raises AlreadyRunningError if a run is already in progress for this user. `expected_count`
     is the confirmed count from the cost-confirm dialog, threaded through to run_ai_scoring to
-    clamp the run and close the estimate-to-run TOCTOU window."""
+    clamp the run and close the estimate-to-run TOCTOU window. `since_days` is the recency
+    window (default 7 days; None = no cap), also threaded straight through to run_ai_scoring."""
     with _RUNNING_USERS_LOCK:
         if user_id in _RUNNING_USERS:
             raise AlreadyRunningError(
@@ -238,7 +256,7 @@ def start_run(app: Flask, user_id: int, *, expected_count: int | None = None) ->
         "user_id": user_id,
     }
     thread = threading.Thread(
-        target=_execute, args=(app, user_id, token, expected_count), daemon=True
+        target=_execute, args=(app, user_id, token, expected_count, since_days), daemon=True
     )
     thread.start()
     return token

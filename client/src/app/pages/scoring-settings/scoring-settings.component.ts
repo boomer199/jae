@@ -35,6 +35,17 @@ const DIMENSION_LABELS: Record<string, string> = {
 
 const THRESHOLD_DEBOUNCE_MS = 400;
 
+// BYO-key AI scoring costs money, so the run defaults to only recently discovered jobs rather
+// than the whole backlog; "0" is the wire sentinel for "all time" (see AiRunRequestSchema).
+const DEFAULT_SINCE_DAYS = 7;
+const SINCE_DAYS_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: '1', label: '1 day' },
+  { value: '7', label: '7 days' },
+  { value: '30', label: '30 days' },
+  { value: '90', label: '90 days' },
+  { value: '0', label: 'All time' },
+];
+
 function humanize(key: string): string {
   const spaced = key.replace(/_/g, ' ');
   return spaced.length > 0 ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
@@ -69,6 +80,11 @@ export class ScoringSettingsComponent implements OnDestroy {
   readonly dims = signal<DimensionState[]>([]);
   readonly aiThreshold = signal(70);
   readonly perRunCap = signal(200);
+
+  readonly sinceDaysOptions = SINCE_DAYS_OPTIONS;
+  readonly sinceDaysText = signal(String(DEFAULT_SINCE_DAYS));
+  // 0 on the wire means "all time" (no recency cap) -- see AiRunRequestSchema.since_days.
+  readonly sinceDays = computed(() => Number(this.sinceDaysText()));
 
   readonly estimating = signal(false);
   readonly estimateError = signal<string | null>(null);
@@ -176,10 +192,15 @@ export class ScoringSettingsComponent implements OnDestroy {
     }
   }
 
+  onSinceDaysChange(raw: string): void {
+    this.sinceDaysText.set(raw);
+    this.refreshEstimate();
+  }
+
   protected refreshEstimate(): void {
     this.estimating.set(true);
     this.estimateError.set(null);
-    this.scoringApi.getAiEstimate().subscribe({
+    this.scoringApi.getAiEstimate({ since_days: this.sinceDays() }).subscribe({
       next: (est) => {
         this.aiEstimate.set(est);
         this.estimating.set(false);
@@ -207,7 +228,7 @@ export class ScoringSettingsComponent implements OnDestroy {
     if (this.aiRunning() || this.startingAiRun()) return;
     this.aiRunError.set(null);
     this.loadingRunEstimate.set(true);
-    this.scoringApi.getAiEstimate().subscribe({
+    this.scoringApi.getAiEstimate({ since_days: this.sinceDays() }).subscribe({
       next: (est) => {
         this.loadingRunEstimate.set(false);
         this.aiEstimate.set(est);
@@ -230,19 +251,22 @@ export class ScoringSettingsComponent implements OnDestroy {
     this.startingAiRun.set(true);
     // Pass the count the user actually confirmed in the dialog through to the run request, so
     // the backend can clamp to it -- closing the estimate->run TOCTOU window where more jobs
-    // could have become eligible between the estimate and the confirm click.
+    // could have become eligible between the estimate and the confirm click. since_days rides
+    // along too, so the run scores exactly the recency window the estimate priced out.
     const expectedCount = this.aiEstimate()?.capped ?? 0;
-    this.scoringApi.runAiScoring({ body: { expected_count: expectedCount } }).subscribe({
-      next: (res) => {
-        this.startingAiRun.set(false);
-        this.aiRunProgress.set({ status: 'running', done: 0, total: 0, stage: 'starting' });
-        this.pollAiRun(res.token ?? '');
-      },
-      error: (err: HttpErrorResponse) => {
-        this.startingAiRun.set(false);
-        this.aiRunError.set(err.status === 422 ? NO_KEY_MESSAGE : 'Could not start AI scoring.');
-      },
-    });
+    this.scoringApi
+      .runAiScoring({ body: { expected_count: expectedCount, since_days: this.sinceDays() } })
+      .subscribe({
+        next: (res) => {
+          this.startingAiRun.set(false);
+          this.aiRunProgress.set({ status: 'running', done: 0, total: 0, stage: 'starting' });
+          this.pollAiRun(res.token ?? '');
+        },
+        error: (err: HttpErrorResponse) => {
+          this.startingAiRun.set(false);
+          this.aiRunError.set(err.status === 422 ? NO_KEY_MESSAGE : 'Could not start AI scoring.');
+        },
+      });
   }
 
   private pollAiRun(token: string): void {

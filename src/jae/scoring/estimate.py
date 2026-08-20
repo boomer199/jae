@@ -5,6 +5,7 @@ gate.
 """
 
 import math
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from jae.core.models import Job, JobUserState, ScoringDimension, ScoringProfile, UserSettings
@@ -15,11 +16,20 @@ from jae.scoring.profile import build_context
 
 _DEFAULT_MODEL = "claude-haiku-4-5"
 
+# BYO-key AI scoring costs the user money, so new users default to only scoring recently
+# discovered jobs rather than burning spend re-scoring a whole backlog on day one.
+DEFAULT_SINCE_DAYS = 7
 
-def eligible_jobs(user_id: int, profile: ScoringProfile) -> list[Job]:
+
+def eligible_jobs(
+    user_id: int, profile: ScoringProfile, since_days: int | None = DEFAULT_SINCE_DAYS
+) -> list[Job]:
     """Active catalog jobs whose overlay row for this user has cleared the deterministic
-    threshold but hasn't been AI-scored yet, ranked by deterministic score descending."""
-    return (
+    threshold but hasn't been AI-scored yet, ranked by deterministic score descending.
+    `since_days`, when not None, additionally requires Job.discovered_at to fall within that
+    many days of now -- the recency window that caps how much a run can spend re-scoring old
+    postings; None means no recency cap (score every eligible job, the pre-window behavior)."""
+    query = (
         db.session.query(Job)
         .join(
             JobUserState,
@@ -28,9 +38,11 @@ def eligible_jobs(user_id: int, profile: ScoringProfile) -> list[Job]:
         .filter(Job.is_active.is_(True))
         .filter(JobUserState.deterministic_score >= profile.ai_threshold)
         .filter(JobUserState.ai_score.is_(None))
-        .order_by(JobUserState.deterministic_score.desc())
-        .all()
     )
+    if since_days is not None:
+        cutoff = datetime.now(UTC) - timedelta(days=since_days)
+        query = query.filter(Job.discovered_at >= cutoff)
+    return query.order_by(JobUserState.deterministic_score.desc()).all()
 
 
 def tokens_for(text: str) -> int:
@@ -46,8 +58,10 @@ def _resolve_model(user_id: int, profile: ScoringProfile) -> str:
     return configured or _DEFAULT_MODEL
 
 
-def estimate_run(user_id: int, profile: ScoringProfile) -> dict[str, Any]:
-    jobs = eligible_jobs(user_id, profile)
+def estimate_run(
+    user_id: int, profile: ScoringProfile, since_days: int | None = DEFAULT_SINCE_DAYS
+) -> dict[str, Any]:
+    jobs = eligible_jobs(user_id, profile, since_days=since_days)
     capped = jobs[: profile.per_run_cap]
     model = _resolve_model(user_id, profile)
 

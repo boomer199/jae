@@ -68,6 +68,69 @@ describe('ScoringSettingsComponent', () => {
     expect(el.textContent).toContain('est $0.03');
   });
 
+  it('defaults the recency window to 7 days and re-fetches the estimate when it changes', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const select = el.querySelector('select[aria-label="Recency window for AI scoring"]') as HTMLSelectElement;
+    expect(select).toBeTruthy();
+    expect(select.value).toBe('7');
+
+    select.value = '30';
+    select.dispatchEvent(new Event('change'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'));
+    expect(req.request.params.get('since_days')).toBe('30');
+    req.flush({ eligible: 9, capped: 9, model: 'claude-haiku-4-5', est_cost_usd: 0.09 });
+    await fixture.whenStable();
+
+    expect(el.textContent).toContain('≈9');
+  });
+
+  it('sends the selected recency window (0 = all time) through to the confirmed run', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      await flushInitialLoad(http);
+      fixture.detectChanges();
+
+      const el = () => fixture.nativeElement as HTMLElement;
+      const select = el().querySelector('select[aria-label="Recency window for AI scoring"]') as HTMLSelectElement;
+      select.value = '0';
+      select.dispatchEvent(new Event('change'));
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+        .flush({ eligible: 20, capped: 20, model: 'claude-haiku-4-5', est_cost_usd: 0.2 });
+      fixture.detectChanges();
+
+      const runButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Run AI scoring');
+      runButton?.dispatchEvent(new Event('click'));
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
+        .flush({ eligible: 20, capped: 20, model: 'claude-haiku-4-5', est_cost_usd: 0.2 });
+      fixture.detectChanges();
+
+      const confirmButton = Array.from(el().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Confirm');
+      confirmButton?.dispatchEvent(new Event('click'));
+
+      const runReq = http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST');
+      expect(runReq.request.body).toEqual({ expected_count: 20, since_days: 0 });
+      runReq.flush({ token: 'tok-all-time' });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+
+      http
+        .expectOne((r) => r.url.endsWith('/api/scoring/ai/run/tok-all-time'))
+        .flush({ status: 'done', done: 20, total: 20, stage: 'done', scored: 20 });
+      fixture.detectChanges();
+      http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('Save calls updateScoringProfile', async () => {
     const { fixture, http } = setup();
     await flushInitialLoad(http);
@@ -116,8 +179,9 @@ describe('ScoringSettingsComponent', () => {
 
       const runReq = http.expectOne((r) => r.url.endsWith('/api/scoring/ai/run') && r.method === 'POST');
       // The confirmed count from the cost-confirm dialog (capped=5) must be sent through so the
-      // backend can clamp the run to it -- closing the estimate->run TOCTOU window.
-      expect(runReq.request.body).toEqual({ expected_count: 5 });
+      // backend can clamp the run to it -- closing the estimate->run TOCTOU window. since_days
+      // defaults to 7 (the "Discovered within" select's default value).
+      expect(runReq.request.body).toEqual({ expected_count: 5, since_days: 7 });
       runReq.flush({ token: 'tok1' });
       await vi.advanceTimersByTimeAsync(0);
       fixture.detectChanges();
