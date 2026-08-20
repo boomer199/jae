@@ -1,7 +1,7 @@
 /**
  * Favorites page — a debounced company search (FavoritesService) to add new favorites, plus the
  * starred-companies list (FavoritesStoreService) sorted alphabetically with a client-side
- * substring filter and a Remove action per row; empty state when there are none.
+ * substring filter and a filled star-button to unfavorite per row; empty state when there are none.
  */
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FavoritesStoreService } from '../favorites-store.service';
@@ -9,6 +9,9 @@ import { FavoritesService } from '../../api/services/favorites.service';
 import { CompanySearchResult } from '../../api/models/company-search-result';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+import { StarButtonComponent } from '../../ui/star-button/star-button.component';
+import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
+import { TagComponent } from '../../ui/tag/tag.component';
 
 /** Mirrors the backend's `q` minLength on `GET /api/favorites/company-search`. */
 const SEARCH_MIN_CHARS = 2;
@@ -17,7 +20,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 @Component({
   selector: 'jae-favorites',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, EmptyStateComponent],
+  imports: [ButtonComponent, EmptyStateComponent, StarButtonComponent, SkeletonComponent, TagComponent],
   templateUrl: './favorites.component.html',
 })
 export class FavoritesComponent implements OnDestroy {
