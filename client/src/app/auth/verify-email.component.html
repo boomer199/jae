@@ -1,21 +1,21 @@
-<div class="flex min-h-dvh items-center justify-center bg-bg px-4">
-  <div class="w-full max-w-[380px] rounded-card border border-line bg-surface p-8 text-center">
-    <div class="mb-6 font-serif text-2xl font-semibold text-ink">JAE</div>
+<div class="flex min-h-dvh flex-col items-center justify-center bg-bg px-4 py-12">
+  <a routerLink="/" class="mb-8 text-xl font-semibold tracking-tight text-ink">JAE</a>
+  <div class="w-full max-w-[400px] rounded-card border border-line bg-surface p-8 text-center">
     @switch (state()) {
       @case ('checking') {
         <p class="text-sm text-muted">Verifying your email…</p>
       }
       @case ('ok') {
-        <h1 class="mb-2 text-sm font-semibold text-ink">Email verified</h1>
+        <h1 class="mb-2 text-lg font-semibold text-ink">Email verified</h1>
         <p class="text-sm text-muted">Your email address is confirmed. You're all set.</p>
       }
       @case ('failed') {
-        <h1 class="mb-2 text-sm font-semibold text-ink">Verification failed</h1>
+        <h1 class="mb-2 text-lg font-semibold text-ink">Verification failed</h1>
         <p class="text-sm text-muted">This verification link is invalid or has expired.</p>
       }
     }
-    <p class="mt-6 text-xs text-muted">
-      <a routerLink="/login" class="font-medium text-accent-text hover:underline">Continue to sign in</a>
-    </p>
   </div>
+  <p class="mt-6 text-center text-xs text-muted">
+    <a routerLink="/login" class="font-medium text-accent-text hover:underline">Continue to sign in</a>
+  </p>
 </div>

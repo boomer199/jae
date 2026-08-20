@@ -1,0 +1,100 @@
+<div class="min-h-dvh bg-bg text-ink">
+  <!-- Top bar -->
+  <header class="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
+    <a routerLink="/" class="text-lg font-semibold tracking-tight text-ink">JAE</a>
+    <nav class="flex items-center gap-1.5">
+      <a
+        routerLink="/login"
+        class="rounded-control px-3 py-2 text-sm font-medium text-ink transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >Log in</a
+      >
+      <a
+        routerLink="/register"
+        class="rounded-control bg-accent px-4 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >Get started</a
+      >
+    </nav>
+  </header>
+
+  <!-- Hero -->
+  <section class="mx-auto max-w-3xl px-6 pt-16 pb-16 text-center sm:pt-24">
+    <p class="mb-5 text-xs font-semibold tracking-[0.18em] text-muted uppercase">Job-search copilot</p>
+    <h1 class="text-4xl font-semibold tracking-tight text-balance text-ink sm:text-5xl sm:leading-[1.08]">
+      Run your job search like a system, not a spreadsheet.
+    </h1>
+    <p class="mx-auto mt-6 max-w-xl text-base leading-relaxed text-pretty text-muted">
+      JAE finds openings across company hiring systems, scores them against what you want, and helps
+      you carry each one from first sighting to follow-up — drafting your materials in your own words
+      along the way.
+    </p>
+
+    <div class="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      <a
+        routerLink="/register"
+        class="inline-flex w-full items-center justify-center rounded-control bg-accent px-6 py-3 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto"
+        >Get started</a
+      >
+      <a
+        routerLink="/login"
+        class="inline-flex w-full items-center justify-center rounded-control border border-line bg-surface px-6 py-3 text-sm font-semibold text-ink transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto"
+        >Log in</a
+      >
+    </div>
+
+    <!-- Signature: the search, as JAE runs it -->
+    <ol class="mx-auto mt-12 flex max-w-xl flex-wrap items-center justify-center gap-x-3 gap-y-2 font-mono text-xs tracking-tight text-muted">
+      @for (step of pipeline; track step; let last = $last) {
+        <li class="text-ink">{{ step }}</li>
+        @if (!last) {
+          <li aria-hidden="true" class="text-accent-text">&rarr;</li>
+        }
+      }
+    </ol>
+    <p class="mt-4 text-xs text-muted">Free to start. AI scoring and drafting are optional and always cost-gated.</p>
+  </section>
+
+  <!-- Features -->
+  <section class="border-t border-line bg-surface">
+    <div class="mx-auto max-w-5xl px-6 py-16">
+      <h2 class="text-xs font-semibold tracking-[0.18em] text-muted uppercase">What JAE does</h2>
+      <div class="mt-8 grid gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
+        @for (feature of features; track feature.label) {
+          <article class="flex flex-col gap-2 bg-surface p-6">
+            <span class="font-mono text-xs tracking-wide text-accent-text uppercase">{{ feature.label }}</span>
+            <h3 class="text-base font-semibold text-ink">{{ feature.title }}</h3>
+            <p class="text-sm leading-relaxed text-muted">{{ feature.body }}</p>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing CTA -->
+  <section class="border-t border-line">
+    <div class="mx-auto flex max-w-5xl flex-col items-start gap-6 px-6 py-16 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h2 class="text-2xl font-semibold tracking-tight text-ink">Start with the free pass.</h2>
+        <p class="mt-2 max-w-md text-sm leading-relaxed text-muted">
+          Create an account, tell JAE the roles you want, and let the deterministic scorer do the
+          first read. Turn on AI only when you want to.
+        </p>
+      </div>
+      <a
+        routerLink="/register"
+        class="inline-flex shrink-0 items-center justify-center rounded-control bg-accent px-6 py-3 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >Get started</a
+      >
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="border-t border-line">
+    <div class="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-8 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
+      <span>JAE — Job Application Engine</span>
+      <nav class="flex items-center gap-5">
+        <a routerLink="/login" class="font-medium text-accent-text hover:underline">Log in</a>
+        <a routerLink="/register" class="font-medium text-accent-text hover:underline">Get started</a>
+      </nav>
+    </div>
+  </footer>
+</div>

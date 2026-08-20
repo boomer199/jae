@@ -37,9 +37,9 @@ describe('app routes', () => {
     }
   });
 
-  it('redirects an unauthenticated visitor at the root to /login', async () => {
+  it('shows the public homepage to an unauthenticated visitor at the root', async () => {
     TestBed.inject(AuthStore).logout();
     const harness = await RouterTestingHarness.create('/');
-    expect(harness.routeNativeElement?.textContent).toContain('Sign in');
+    expect(harness.routeNativeElement?.textContent).toContain('What JAE does');
   });
 });
