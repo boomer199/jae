@@ -1,0 +1,148 @@
+/** Admin console page — the owner's single screen for system stats, user management (toggle
+ * admin / enable-disable), source health toggles, and the reused pending source-suggestion queue.
+ * Every action calls an admin-gated /api/admin endpoint (or the existing source-suggestion ones). */
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { AdminService } from '../../api/services/admin.service';
+import { SourceSuggestionsService } from '../../api/services/source-suggestions.service';
+import { AdminUser } from '../../api/models/admin-user';
+import { AdminStats } from '../../api/models/admin-stats';
+import { AdminSource } from '../../api/models/admin-source';
+import { SourceSuggestion } from '../../api/models/source-suggestion';
+import { CardComponent } from '../../ui/card/card.component';
+import { ButtonComponent } from '../../ui/button/button.component';
+import { StatTileComponent } from '../../ui/stat-tile/stat-tile.component';
+
+interface StatTile {
+  label: string;
+  value: string;
+}
+
+@Component({
+  selector: 'jae-admin',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DatePipe, CardComponent, ButtonComponent, StatTileComponent],
+  templateUrl: './admin.component.html',
+})
+export class AdminComponent {
+  private readonly api = inject(AdminService);
+  private readonly suggestions = inject(SourceSuggestionsService);
+
+  readonly stats = signal<AdminStats | null>(null);
+  readonly users = signal<AdminUser[]>([]);
+  readonly sources = signal<AdminSource[]>([]);
+  readonly pending = signal<SourceSuggestion[]>([]);
+  readonly error = signal<string | null>(null);
+  readonly busy = signal(false);
+
+  constructor() {
+    this.loadAll();
+  }
+
+  private loadAll(): void {
+    this.api.adminGetStats().subscribe({
+      next: (s) => this.stats.set(s),
+      error: () => this.error.set("Couldn't load admin data."),
+    });
+    this.api.adminListUsers().subscribe({ next: (u) => this.users.set(u) });
+    this.api.adminListSources().subscribe({ next: (s) => this.sources.set(s) });
+    this.suggestions.listPendingSourceSuggestions().subscribe({ next: (p) => this.pending.set(p) });
+  }
+
+  readonly statTiles = computed<StatTile[]>(() => {
+    const s = this.stats();
+    if (!s) return [];
+    return [
+      { label: 'Users', value: String(s.total_users ?? 0) },
+      { label: 'Active', value: String(s.active_users ?? 0) },
+      { label: 'Admins', value: String(s.admin_users ?? 0) },
+      { label: 'Catalog jobs', value: String(s.total_jobs ?? 0) },
+      { label: 'Active sources', value: String(s.active_sources ?? 0) },
+      { label: 'Applications', value: String(s.total_applications ?? 0) },
+      { label: 'Notifications', value: String(s.total_notifications ?? 0) },
+      { label: 'AI spend', value: `$${(s.total_ai_spend_usd ?? 0).toFixed(2)}` },
+    ];
+  });
+
+  toggleAdmin(user: AdminUser): void {
+    if (this.busy() || user.id == null) return;
+    this.busy.set(true);
+    this.error.set(null);
+    this.api
+      .adminSetUserAdmin({ user_id: user.id, body: { is_admin: !user.is_admin } })
+      .subscribe({
+        next: (updated) => this.replaceUser(updated),
+        error: (e) => this.fail(e),
+      });
+  }
+
+  toggleActive(user: AdminUser): void {
+    if (this.busy() || user.id == null) return;
+    this.busy.set(true);
+    this.error.set(null);
+    this.api
+      .adminSetUserActive({ user_id: user.id, body: { is_active: !user.is_active } })
+      .subscribe({
+        next: (updated) => this.replaceUser(updated),
+        error: (e) => this.fail(e),
+      });
+  }
+
+  toggleSource(source: AdminSource): void {
+    if (this.busy() || source.id == null) return;
+    this.busy.set(true);
+    this.error.set(null);
+    this.api
+      .adminSetSourceActive({ source_id: source.id, body: { is_active: !source.is_active } })
+      .subscribe({
+        next: (updated) =>
+          this.sources.update((rows) => rows.map((r) => (r.id === updated.id ? updated : r))),
+        error: () => this.fail(null),
+        complete: () => this.busy.set(false),
+      });
+  }
+
+  approve(item: SourceSuggestion): void {
+    if (this.busy() || item.id == null) return;
+    this.busy.set(true);
+    this.suggestions.approveSourceSuggestion({ suggestion_id: item.id }).subscribe({
+      next: () => this.dropPending(item.id!),
+      error: () => this.fail(null),
+      complete: () => this.busy.set(false),
+    });
+  }
+
+  reject(item: SourceSuggestion): void {
+    if (this.busy() || item.id == null) return;
+    this.busy.set(true);
+    this.suggestions
+      .rejectSourceSuggestion({ suggestion_id: item.id, body: { note: '' } })
+      .subscribe({
+        next: () => this.dropPending(item.id!),
+        error: () => this.fail(null),
+        complete: () => this.busy.set(false),
+      });
+  }
+
+  private replaceUser(updated: AdminUser): void {
+    this.users.update((rows) =>
+      rows.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)),
+    );
+    this.busy.set(false);
+    this.api.adminGetStats().subscribe({ next: (s) => this.stats.set(s) });
+  }
+
+  private dropPending(id: number): void {
+    this.pending.update((rows) => rows.filter((r) => r.id !== id));
+  }
+
+  private fail(err: unknown): void {
+    const status = (err as { status?: number } | null)?.status;
+    this.error.set(
+      status === 409 ? 'That change was refused (last admin or own account).' : 'That change failed.',
+    );
+    this.busy.set(false);
+    // Re-sync from the server so the UI reflects the true state after a refused change.
+    this.api.adminListUsers().subscribe({ next: (u) => this.users.set(u) });
+  }
+}

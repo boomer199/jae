@@ -1,0 +1,196 @@
+<header>
+  <h1 class="font-serif text-3xl font-semibold text-ink">Admin</h1>
+  <p class="mt-1 max-w-prose text-sm text-muted">
+    System metrics, account management, source health, and the source-suggestion review queue.
+  </p>
+</header>
+
+@if (error(); as err) {
+  <p class="mt-6 rounded-control border border-line bg-danger/10 px-4 py-2 text-sm text-danger">
+    {{ err }}
+  </p>
+}
+
+<section class="mt-6" aria-label="System stats">
+  <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    @for (t of statTiles(); track t.label) {
+      <jae-stat-tile class="block h-full" [value]="t.value" [label]="t.label" />
+    }
+  </div>
+  @if (stats(); as s) {
+    <p class="mt-3 text-xs text-muted">
+      Last discovery run:
+      @if (s.last_import_run?.started_at) {
+        <span class="font-mono text-ink">{{ s.last_import_run?.started_at | date: 'short' }}</span>
+        <span> — {{ s.last_import_run?.status }}</span>
+      } @else {
+        <span class="text-ink">never</span>
+      }
+    </p>
+  }
+</section>
+
+<section class="mt-8" aria-label="Users">
+  <jae-card class="block">
+    <div class="border-b border-line px-4 py-3">
+      <h2 class="font-serif text-lg font-semibold text-ink">Users</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+            <th class="px-4 py-2 font-medium">Email</th>
+            <th class="px-4 py-2 font-medium">Name</th>
+            <th class="px-4 py-2 font-medium">Created</th>
+            <th class="px-4 py-2 font-medium">Role</th>
+            <th class="px-4 py-2 font-medium">Status</th>
+            <th class="px-4 py-2 font-medium">Apps</th>
+            <th class="px-4 py-2 text-right font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (u of users(); track u.id) {
+            <tr class="border-b border-line/60 last:border-0">
+              <td class="px-4 py-2 text-ink">{{ u.email }}</td>
+              <td class="px-4 py-2 text-muted">{{ u.display_name }}</td>
+              <td class="px-4 py-2 font-mono text-xs text-muted">{{ u.created_at | date: 'mediumDate' }}</td>
+              <td class="px-4 py-2">
+                @if (u.is_admin) {
+                  <span class="font-medium text-accent-text">Admin</span>
+                } @else {
+                  <span class="text-muted">User</span>
+                }
+              </td>
+              <td class="px-4 py-2">
+                <span class="inline-flex items-center gap-1.5">
+                  <span
+                    class="inline-block h-2 w-2 rounded-full"
+                    [class.bg-ok]="u.is_active"
+                    [class.bg-danger]="!u.is_active"
+                  ></span>
+                  <span [class.text-ink]="u.is_active" [class.text-muted]="!u.is_active">
+                    {{ u.is_active ? 'Active' : 'Disabled' }}
+                  </span>
+                </span>
+              </td>
+              <td class="px-4 py-2 font-mono text-xs tabular-nums text-muted">{{ u.application_count }}</td>
+              <td class="px-4 py-2">
+                <div class="flex justify-end gap-2">
+                  <button jae-button variant="ghost" type="button" [disabled]="busy()" (click)="toggleAdmin(u)">
+                    {{ u.is_admin ? 'Revoke admin' : 'Make admin' }}
+                  </button>
+                  <button
+                    jae-button
+                    [variant]="u.is_active ? 'danger' : 'primary'"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="toggleActive(u)"
+                  >
+                    {{ u.is_active ? 'Disable' : 'Enable' }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </jae-card>
+</section>
+
+<section class="mt-8" aria-label="Sources">
+  <jae-card class="block">
+    <div class="border-b border-line px-4 py-3">
+      <h2 class="font-serif text-lg font-semibold text-ink">Sources</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-line text-left text-xs uppercase tracking-wide text-muted">
+            <th class="px-4 py-2 font-medium">Key</th>
+            <th class="px-4 py-2 font-medium">Type</th>
+            <th class="px-4 py-2 font-medium">Last run</th>
+            <th class="px-4 py-2 font-medium">Health</th>
+            <th class="px-4 py-2 font-medium">Status</th>
+            <th class="px-4 py-2 text-right font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (src of sources(); track src.id) {
+            <tr class="border-b border-line/60 last:border-0">
+              <td class="px-4 py-2 text-ink">{{ src.key }}</td>
+              <td class="px-4 py-2 text-muted">{{ src.source_type }}</td>
+              <td class="px-4 py-2 font-mono text-xs text-muted">
+                {{ src.last_run_at ? (src.last_run_at | date: 'short') : '—' }}
+              </td>
+              <td class="px-4 py-2">
+                <span
+                  [class.text-ok]="src.last_status === 'ok'"
+                  [class.text-danger]="src.last_status && src.last_status !== 'ok'"
+                  [class.text-muted]="!src.last_status"
+                >
+                  {{ src.last_status ?? '—' }}
+                </span>
+              </td>
+              <td class="px-4 py-2">
+                <span class="inline-flex items-center gap-1.5">
+                  <span
+                    class="inline-block h-2 w-2 rounded-full"
+                    [class.bg-ok]="src.is_active"
+                    [class.bg-warn]="!src.is_active"
+                  ></span>
+                  <span [class.text-ink]="src.is_active" [class.text-muted]="!src.is_active">
+                    {{ src.is_active ? 'Active' : 'Paused' }}
+                  </span>
+                </span>
+              </td>
+              <td class="px-4 py-2">
+                <div class="flex justify-end">
+                  <button jae-button variant="ghost" type="button" [disabled]="busy()" (click)="toggleSource(src)">
+                    {{ src.is_active ? 'Pause' : 'Activate' }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6" class="px-4 py-6 text-center text-sm text-muted">No sources yet.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </jae-card>
+</section>
+
+<section class="mt-8" aria-label="Suggestions">
+  <jae-card class="block">
+    <div class="border-b border-line px-4 py-3">
+      <h2 class="font-serif text-lg font-semibold text-ink">Pending suggestions</h2>
+    </div>
+    <div class="p-4">
+      @if (pending().length === 0) {
+        <p class="text-sm text-muted">No pending source suggestions.</p>
+      } @else {
+        <ul class="flex flex-col gap-2">
+          @for (item of pending(); track item.id) {
+            <li class="flex items-center justify-between gap-3 rounded-control border border-line px-3 py-2">
+              <div class="min-w-0">
+                <p class="truncate text-sm text-ink">{{ item.label || item.key }}</p>
+                <p class="truncate text-xs text-muted">{{ item.source_type }} · {{ item.key }}</p>
+              </div>
+              <div class="flex flex-none gap-2">
+                <button jae-button variant="primary" type="button" [disabled]="busy()" (click)="approve(item)">
+                  Approve
+                </button>
+                <button jae-button variant="ghost" type="button" [disabled]="busy()" (click)="reject(item)">
+                  Reject
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </jae-card>
+</section>

@@ -53,6 +53,15 @@
       <jae-health-indicator />
       <span>Next batch <span class="font-mono text-ink">—</span></span>
       <span>AI spend <span class="font-mono text-ink">$0.00</span> / mo</span>
+      @if (isAdmin()) {
+        <a
+          routerLink="/admin"
+          routerLinkActive="text-accent-text"
+          class="pt-1 font-medium hover:text-ink"
+        >
+          Admin
+        </a>
+      }
       <a
         routerLink="/settings"
         routerLinkActive="text-accent-text"

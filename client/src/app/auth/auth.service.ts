@@ -2,7 +2,7 @@
  * AuthStore — signal-based auth state: holds the access token in memory and
  * the refresh token in localStorage; login/register/refresh/loadMe/logout.
  */
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService as AuthApi } from '../api/services/auth.service';
 
@@ -11,6 +11,7 @@ const REFRESH_KEY = 'jae_refresh';
 export interface Setup {
   has_api_key: boolean;
   role_type_count: number;
+  is_admin?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -18,6 +19,8 @@ export class AuthStore {
   private readonly api = inject(AuthApi);
   readonly accessToken = signal<string | null>(null);
   readonly setup = signal<Setup | null>(null);
+  /** True once loadMe() sees an admin caller; drives the shell's Admin nav link. */
+  readonly isAdmin = computed(() => this.setup()?.is_admin === true);
 
   get refreshToken(): string | null {
     return localStorage.getItem(REFRESH_KEY);

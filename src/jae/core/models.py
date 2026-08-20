@@ -55,6 +55,7 @@ class User(db.Model):  # type: ignore[name-defined, misc]
     display_name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class UserSettings(db.Model):  # type: ignore[name-defined, misc]
