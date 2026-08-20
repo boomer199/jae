@@ -9,7 +9,6 @@ import { AdminUser } from '../../api/models/admin-user';
 import { AdminStats } from '../../api/models/admin-stats';
 import { AdminSource } from '../../api/models/admin-source';
 import { SourceSuggestion } from '../../api/models/source-suggestion';
-import { CardComponent } from '../../ui/card/card.component';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { StatTileComponent } from '../../ui/stat-tile/stat-tile.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
@@ -31,7 +30,6 @@ const SOURCE_TYPE_OPTIONS = ['greenhouse', 'lever', 'ashby', 'workday', 'smartre
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe,
-    CardComponent,
     ButtonComponent,
     StatTileComponent,
     SkeletonComponent,
