@@ -146,14 +146,17 @@ class JobSource(db.Model):  # type: ignore[name-defined, misc]
 
 
 class SourceSuggestion(db.Model):  # type: ignore[name-defined, misc]
-    """A user-submitted job-source suggestion awaiting admin review; approval promotes it to a
-    global JobSource (user_id=None), picked up by the next hourly crawl -- no immediate fetch."""
+    """A user's request to add a company to the global catalog: the user submits a simple
+    company_name (+ optional careers_url); an admin maps it to a source_type/key at approval time,
+    which promotes it to a global JobSource (user_id=None) picked up by the next hourly crawl."""
 
     __tablename__ = "source_suggestion"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
-    source_type: Mapped[str] = mapped_column(String(32))
-    key: Mapped[str] = mapped_column(String(128))
+    company_name: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    careers_url: Mapped[str | None] = mapped_column(Text, default=None)
+    source_type: Mapped[str | None] = mapped_column(String(32), default=None)
+    key: Mapped[str | None] = mapped_column(String(128), default=None)
     label: Mapped[str] = mapped_column(String(255), default="")
     config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")

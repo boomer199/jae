@@ -56,7 +56,7 @@ const SOURCES: AdminSource[] = [
 ];
 
 const PENDING: SourceSuggestion[] = [
-  { id: 5, key: 'newco', label: 'NewCo', source_type: 'greenhouse', status: 'pending' },
+  { id: 5, company_name: 'NewCo', careers_url: 'https://newco.com/careers', status: 'pending' },
 ];
 
 function setup() {
@@ -118,14 +118,23 @@ describe('AdminComponent', () => {
     expect(spy).toHaveBeenCalledWith({ source_id: 9, body: { is_active: false } });
   });
 
-  it('approves a pending suggestion and drops it from the list', async () => {
+  it('approves a pending request with the admin-supplied source mapping and drops it', async () => {
     const { fixture, suggestions } = setup();
     await fixture.whenStable();
     const spy = vi
       .spyOn(suggestions, 'approveSourceSuggestion')
       .mockReturnValue(of({ ...PENDING[0], status: 'approved' }));
+    // No mapping yet -> approve is a no-op.
     fixture.componentInstance.approve(PENDING[0]);
-    expect(spy).toHaveBeenCalledWith({ suggestion_id: 5 });
+    expect(spy).not.toHaveBeenCalled();
+
+    fixture.componentInstance.setMapType(5, 'greenhouse');
+    fixture.componentInstance.setMapKey(5, 'newco');
+    fixture.componentInstance.approve(PENDING[0]);
+    expect(spy).toHaveBeenCalledWith({
+      suggestion_id: 5,
+      body: { source_type: 'greenhouse', key: 'newco', label: undefined },
+    });
     expect(fixture.componentInstance.pending().length).toBe(0);
   });
 });

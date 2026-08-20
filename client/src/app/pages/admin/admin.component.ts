@@ -18,6 +18,9 @@ interface StatTile {
   value: string;
 }
 
+/** Known ATS source types an admin can map a company request onto at approval. */
+const SOURCE_TYPE_OPTIONS = ['greenhouse', 'lever', 'ashby', 'workday', 'smartrecruiters', 'gem'];
+
 @Component({
   selector: 'jae-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,6 +37,12 @@ export class AdminComponent {
   readonly pending = signal<SourceSuggestion[]>([]);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
+
+  // Per-request approval mapping the admin fills in before approving (keyed by suggestion id).
+  readonly sourceTypeOptions = SOURCE_TYPE_OPTIONS;
+  readonly mapType = signal<Record<number, string>>({});
+  readonly mapKey = signal<Record<number, string>>({});
+  readonly mapLabel = signal<Record<number, string>>({});
 
   constructor() {
     this.loadAll();
@@ -102,21 +111,73 @@ export class AdminComponent {
       });
   }
 
+  mapTypeOf(id: number): string {
+    return this.mapType()[id] ?? '';
+  }
+
+  mapKeyOf(id: number): string {
+    return this.mapKey()[id] ?? '';
+  }
+
+  mapLabelOf(id: number): string {
+    return this.mapLabel()[id] ?? '';
+  }
+
+  setMapType(id: number, value: string): void {
+    this.mapType.update((m) => ({ ...m, [id]: value }));
+  }
+
+  setMapKey(id: number, value: string): void {
+    this.mapKey.update((m) => ({ ...m, [id]: value }));
+  }
+
+  setMapLabel(id: number, value: string): void {
+    this.mapLabel.update((m) => ({ ...m, [id]: value }));
+  }
+
+  canApprove(id: number): boolean {
+    return this.mapTypeOf(id).length > 0 && this.mapKeyOf(id).trim().length > 0;
+  }
+
   approve(item: SourceSuggestion): void {
-    if (this.busy() || item.id == null) return;
+    const id = item.id;
+    if (this.busy() || id == null || !this.canApprove(id)) return;
     this.busy.set(true);
-    this.suggestions.approveSourceSuggestion({ suggestion_id: item.id }).subscribe({
-      next: () => this.dropPending(item.id!),
-      error: () => this.fail(null),
-      complete: () => this.busy.set(false),
-    });
+    this.suggestions
+      .approveSourceSuggestion({
+        suggestion_id: id,
+        body: {
+          source_type: this.mapTypeOf(id),
+          key: this.mapKeyOf(id).trim(),
+          label: this.mapLabelOf(id).trim() || undefined,
+        },
+      })
+      .subscribe({
+        next: () => this.dropPending(id),
+        error: (e) => this.failApprove(e),
+        complete: () => this.busy.set(false),
+      });
+  }
+
+  private failApprove(err: unknown): void {
+    const status = (err as { status?: number } | null)?.status;
+    this.error.set(
+      status === 409
+        ? 'That source is already in the catalog.'
+        : status === 422
+          ? 'Unknown source type — pick a supported ATS.'
+          : 'That approval failed.',
+    );
+    this.busy.set(false);
   }
 
   reject(item: SourceSuggestion): void {
     if (this.busy() || item.id == null) return;
+    const note = window.prompt('Optional note for the rejection (leave blank to skip):');
+    if (note === null) return;
     this.busy.set(true);
     this.suggestions
-      .rejectSourceSuggestion({ suggestion_id: item.id, body: { note: '' } })
+      .rejectSourceSuggestion({ suggestion_id: item.id, body: { note: note.trim() || undefined } })
       .subscribe({
         next: () => this.dropPending(item.id!),
         error: () => this.fail(null),

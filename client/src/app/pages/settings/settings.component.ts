@@ -23,6 +23,7 @@ const SECTIONS: SettingsSection[] = [
   { label: 'Automation', path: 'automation' },
   { label: 'Notifications', path: 'notifications' },
   { label: 'Email intake', path: 'email-intake' },
+  { label: 'Request a company', path: 'request-company' },
 ];
 
 @Component({
