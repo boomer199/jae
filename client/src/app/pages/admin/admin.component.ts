@@ -12,6 +12,11 @@ import { SourceSuggestion } from '../../api/models/source-suggestion';
 import { CardComponent } from '../../ui/card/card.component';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { StatTileComponent } from '../../ui/stat-tile/stat-tile.component';
+import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
+import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
+import { TagComponent } from '../../ui/tag/tag.component';
+import { SelectComponent, SelectOption } from '../../ui/select/select.component';
+import { TextFieldComponent } from '../../ui/text-field/text-field.component';
 
 interface StatTile {
   label: string;
@@ -24,7 +29,17 @@ const SOURCE_TYPE_OPTIONS = ['greenhouse', 'lever', 'ashby', 'workday', 'smartre
 @Component({
   selector: 'jae-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, CardComponent, ButtonComponent, StatTileComponent],
+  imports: [
+    DatePipe,
+    CardComponent,
+    ButtonComponent,
+    StatTileComponent,
+    SkeletonComponent,
+    EmptyStateComponent,
+    TagComponent,
+    SelectComponent,
+    TextFieldComponent,
+  ],
   templateUrl: './admin.component.html',
 })
 export class AdminComponent {
@@ -37,9 +52,16 @@ export class AdminComponent {
   readonly pending = signal<SourceSuggestion[]>([]);
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
+  readonly loading = signal(true);
+
+  /** Placeholder slots so the stat row can render skeleton tiles before the first payload lands. */
+  readonly statPlaceholders = Array.from({ length: 8 }, (_, i) => i);
 
   // Per-request approval mapping the admin fills in before approving (keyed by suggestion id).
-  readonly sourceTypeOptions = SOURCE_TYPE_OPTIONS;
+  readonly sourceTypeSelectOptions: SelectOption[] = [
+    { value: '', label: 'Select type…' },
+    ...SOURCE_TYPE_OPTIONS.map((t) => ({ value: t, label: t })),
+  ];
   readonly mapType = signal<Record<number, string>>({});
   readonly mapKey = signal<Record<number, string>>({});
   readonly mapLabel = signal<Record<number, string>>({});
@@ -49,13 +71,26 @@ export class AdminComponent {
   }
 
   private loadAll(): void {
+    this.loading.set(true);
+    let remaining = 4;
+    const settle = (): void => {
+      if (--remaining === 0) this.loading.set(false);
+    };
     this.api.adminGetStats().subscribe({
       next: (s) => this.stats.set(s),
-      error: () => this.error.set("Couldn't load admin data."),
+      error: () => {
+        this.error.set("Couldn't load admin data.");
+        settle();
+      },
+      complete: settle,
     });
-    this.api.adminListUsers().subscribe({ next: (u) => this.users.set(u) });
-    this.api.adminListSources().subscribe({ next: (s) => this.sources.set(s) });
-    this.suggestions.listPendingSourceSuggestions().subscribe({ next: (p) => this.pending.set(p) });
+    this.api.adminListUsers().subscribe({ next: (u) => this.users.set(u), error: settle, complete: settle });
+    this.api
+      .adminListSources()
+      .subscribe({ next: (s) => this.sources.set(s), error: settle, complete: settle });
+    this.suggestions
+      .listPendingSourceSuggestions()
+      .subscribe({ next: (p) => this.pending.set(p), error: settle, complete: settle });
   }
 
   readonly statTiles = computed<StatTile[]>(() => {
