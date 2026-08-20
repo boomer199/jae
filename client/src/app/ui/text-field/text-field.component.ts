@@ -1,4 +1,4 @@
-/** Ink & Iris form primitive — labeled single-line input with two-way bound value and optional error. */
+/** Light-minimal form primitive — labeled single-line input with two-way bound value and optional error. */
 
 import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 

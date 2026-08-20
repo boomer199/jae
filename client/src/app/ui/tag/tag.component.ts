@@ -1,4 +1,4 @@
-/** Ink & Iris label primitive — small neutral or accent-toned tag, never pill-shaped per the design
+/** Light-minimal label primitive — small neutral or accent-toned tag, never pill-shaped per the design
  * rules. Optionally `removable`: the chip grows on hover/focus to reveal an in-chip "×" button
  * (a width/padding transition, never a shape change), instead of a separate external button. */
 

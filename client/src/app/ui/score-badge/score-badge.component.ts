@@ -1,4 +1,4 @@
-/** Ink & Iris score badge — color-banded (no pill; rounded-control) indicator for a 0-100
+/** Light-minimal score badge — color-banded (no pill; rounded-control) indicator for a 0-100
  * deterministic/AI score; renders a muted dash when unscored. Reused by inbox rows + job detail. */
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 

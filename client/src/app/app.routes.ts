@@ -59,7 +59,6 @@ export const routes: Routes = [
       { path: 'follow-ups', component: FollowUpsComponent },
       { path: 'emails', component: EmailsComponent },
       { path: 'materials', ...placeholder('Materials', 'Phase 7', 'Tailored resumes, cover letters, and Q&A drafts.') },
-      { path: 'network', ...placeholder('Network', 'Phase 8', 'Your imported connections, matched to companies.') },
       { path: 'insights', component: InsightsComponent },
       {
         path: 'settings',

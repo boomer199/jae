@@ -1,4 +1,4 @@
-/** Ink & Iris reusable spend gate — modal confirming any paid API call ("Score ≈N on {model},
+/** Light-minimal reusable spend gate — modal confirming any paid API call ("Score ≈N on {model},
  * est $X — runs on your key.") per CLAUDE.md hard rule #2; Confirm/Cancel emit, no HTTP inside. */
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { ButtonComponent } from '../button/button.component';

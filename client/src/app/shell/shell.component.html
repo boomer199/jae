@@ -1,26 +1,26 @@
-<div class="flex h-dvh">
+<div class="flex h-dvh bg-bg">
   <nav
-    class="sticky top-0 flex h-dvh w-56 flex-none flex-col overflow-y-auto border-r border-line
-           px-3 pb-4 pt-5"
+    class="sticky top-0 flex h-dvh w-60 flex-none flex-col overflow-y-auto border-r border-line
+           bg-surface px-4 pb-5 pt-6"
   >
-    <a routerLink="/dashboard" class="px-2.5 pb-5 font-serif text-xl font-semibold">JAE</a>
+    <a routerLink="/dashboard" class="mb-6 px-2 text-lg font-semibold tracking-tight text-ink">JAE</a>
     <a
       routerLink="/dashboard"
       routerLinkActive="bg-accent-soft text-accent-text font-semibold"
-      class="rounded-control px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-raised"
+      class="rounded-control px-2.5 py-2 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
     >
       Dashboard
     </a>
     @for (group of groups; track group.label) {
-      <p class="mb-1 mt-4 px-2.5 text-[10.5px] font-semibold uppercase tracking-widest text-muted/75">
+      <p class="mb-1.5 mt-6 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
         {{ group.label }}
       </p>
       @for (item of group.items; track item.path) {
         <a
           [routerLink]="item.path"
           routerLinkActive="bg-accent-soft text-accent-text font-semibold"
-          class="flex items-center justify-between gap-2 rounded-control px-2.5 py-1.5 text-sm
-                 font-medium text-muted hover:bg-raised"
+          class="flex items-center justify-between gap-2 rounded-control px-2.5 py-2 text-sm
+                 font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
         >
           <span>{{ item.label }}</span>
           @if (item.badge) {
@@ -28,7 +28,7 @@
               @if (badgeUrgent(item) > 0) {
                 <span
                   class="rounded-control bg-warn px-1.5 py-0.5 text-[10.5px] font-semibold
-                         leading-none text-bg tabular-nums"
+                         leading-none text-on-accent tabular-nums"
                   [attr.aria-label]="badgeUrgent(item) + ' urgent'"
                 >
                   {{ badgeUrgent(item) }}
@@ -49,20 +49,20 @@
       }
     }
     <div class="flex-1"></div>
-    <div class="flex flex-col gap-1.5 border-t border-line px-2.5 pt-3 text-xs text-muted">
+    <div class="mt-6 flex flex-col gap-1.5 border-t border-line px-2.5 pt-4 text-xs text-muted">
       <jae-health-indicator />
       <span>Next batch <span class="font-mono text-ink">—</span></span>
       <span>AI spend <span class="font-mono text-ink">$0.00</span> / mo</span>
       <a
         routerLink="/settings"
         routerLinkActive="text-accent-text"
-        class="pt-1 font-medium hover:text-ink"
+        class="pt-1 font-medium transition-colors hover:text-ink"
       >
         Settings
       </a>
     </div>
   </nav>
-  <main class="min-w-0 flex-1 overflow-y-auto px-8 py-7">
+  <main class="min-w-0 flex-1 overflow-y-auto px-10 py-8">
     <router-outlet />
   </main>
 </div>

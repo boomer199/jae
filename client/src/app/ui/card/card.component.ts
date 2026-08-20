@@ -1,4 +1,4 @@
-/** Ink & Iris surface primitive — a bordered, rounded card container for projected content. */
+/** Light-minimal surface primitive — a bordered, rounded card container for projected content. */
 
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 

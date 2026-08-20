@@ -1,4 +1,4 @@
-/** Ink & Iris icon-button primitive — a star toggle (filled when favorited) for a company, with
+/** Light-minimal icon-button primitive — a star toggle (filled when favorited) for a company, with
  * an accessible "(Un)favorite {company}" label and click/Enter-keydown stopPropagation baked in
  * so an enclosing row's own click/keydown.enter handler never also fires. */
 
