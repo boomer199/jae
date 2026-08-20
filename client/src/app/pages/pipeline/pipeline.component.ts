@@ -15,6 +15,7 @@ import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component'
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { TagComponent } from '../../ui/tag/tag.component';
 import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
+import { ButtonComponent } from '../../ui/button/button.component';
 import { KanbanColumnComponent, MoveRequestedEvent } from './kanban-column.component';
 import { AddTagRequestedEvent, CreateTagRequestedEvent, RemoveTagRequestedEvent } from './application-card.component';
 
@@ -25,7 +26,7 @@ const dropListIdFor = (stage: PipelineStage): string => `stage-${stage.id}`;
 @Component({
   selector: 'jae-pipeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, EmptyStateComponent, SkeletonComponent, TagComponent, ScoreBadgeComponent, KanbanColumnComponent],
+  imports: [RouterLink, EmptyStateComponent, SkeletonComponent, TagComponent, ScoreBadgeComponent, ButtonComponent, KanbanColumnComponent],
   templateUrl: './pipeline.component.html',
 })
 export class PipelineComponent {
@@ -39,6 +40,10 @@ export class PipelineComponent {
   readonly allTags = signal<Tag[]>([]);
   readonly loading = signal(true);
   readonly view = signal<ViewMode>('kanban');
+
+  /** Fixed placeholder counts for the board-shaped loading skeleton (columns / cards-per-column). */
+  protected readonly skeletonColumns = [0, 1, 2, 3];
+  protected readonly skeletonCards = [0, 1];
 
   /** Open-group stages first (by order), closed-group stages after (by order) -- spec §5. */
   readonly orderedStages = computed<PipelineStage[]>(() => {
