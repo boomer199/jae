@@ -1,4 +1,4 @@
-"""Settings-core API blueprint — candidate profile, encrypted Anthropic API key, and model prefs."""
+"""Settings-core API blueprint — candidate profile, AI provider + encrypted key, and model prefs."""
 
 from typing import Any
 
@@ -6,9 +6,9 @@ from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
 
+from jae.ai import provider as ai_provider
 from jae.ai.client import validate_key
 from jae.api.schemas.settings import (
-    MODEL_CHOICES,
     ApiKeyPutSchema,
     ApiKeyResultSchema,
     ApiKeyStatusSchema,
@@ -64,6 +64,7 @@ class ApiKey(MethodView):
         return {
             "configured": bool(s.anthropic_api_key_encrypted),
             "last4": s.anthropic_api_key_last4,
+            "provider": s.ai_provider,
         }
 
     @blp.doc(operationId="putApiKey")
@@ -73,13 +74,20 @@ class ApiKey(MethodView):
     def put(self, data: dict[str, Any]) -> dict[str, Any]:
         s = _settings()
         key = data["key"].strip()
+        provider = data.get("provider") or s.ai_provider or ai_provider.ANTHROPIC
+        # Switching provider resets the default scoring/drafting models to that provider's defaults
+        # so downstream code always resolves a model that is valid for the selected provider.
+        if provider != s.ai_provider:
+            s.default_model_scoring, s.default_model_drafting = ai_provider.defaults_for(provider)
+        s.ai_provider = provider
         s.anthropic_api_key_encrypted = crypto.encrypt(key)
         s.anthropic_api_key_last4 = key[-4:]
         db.session.commit()
         return {
             "configured": True,
             "last4": s.anthropic_api_key_last4,
-            "validation": validate_key(key),
+            "provider": provider,
+            "validation": validate_key(key, provider),
         }
 
     @blp.doc(operationId="deleteApiKey")
@@ -90,7 +98,7 @@ class ApiKey(MethodView):
         s.anthropic_api_key_encrypted = None
         s.anthropic_api_key_last4 = None
         db.session.commit()
-        return {"configured": False, "last4": None}
+        return {"configured": False, "last4": None, "provider": s.ai_provider}
 
 
 @blp.route("/api-key/validate")
@@ -104,7 +112,7 @@ class ApiKeyValidate(MethodView):
         if not encrypted:
             abort(400, message="No API key stored.")
         assert encrypted is not None
-        return validate_key(crypto.decrypt(encrypted))
+        return validate_key(crypto.decrypt(encrypted), s.ai_provider)
 
 
 @blp.route("/models")
@@ -117,7 +125,9 @@ class Models(MethodView):
         return {
             "default_model_scoring": s.default_model_scoring,
             "default_model_drafting": s.default_model_drafting,
-            "choices": MODEL_CHOICES,
+            "choices": ai_provider.choices_for(s.ai_provider),
+            "provider": s.ai_provider,
+            "providers": ai_provider.providers_info(),
         }
 
     @blp.doc(operationId="putModels")
@@ -132,5 +142,7 @@ class Models(MethodView):
         return {
             "default_model_scoring": s.default_model_scoring,
             "default_model_drafting": s.default_model_drafting,
-            "choices": MODEL_CHOICES,
+            "choices": ai_provider.choices_for(s.ai_provider),
+            "provider": s.ai_provider,
+            "providers": ai_provider.providers_info(),
         }

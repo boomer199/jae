@@ -14,11 +14,21 @@ OUTPUT_BUDGET = 400
 LANGUAGE_TIERS = ("expert", "proficient", "familiar", "learning")
 FRAMEWORK_TIERS = ("expert", "proficient", "familiar")
 
-# ($/1M input tokens, $/1M output tokens)
+# ($/1M input tokens, $/1M output tokens). Anthropic (Claude), then OpenAI and xAI (Grok) — the
+# other BYO-key providers. Non-Anthropic prices are the providers' current public rates and are
+# approximate; the run is the user's own metered spend, and this only backs the local cost
+# estimate + SpendLog audit trail (a mispriced/unknown model is refused before any paid call).
 MODEL_PRICES: dict[str, tuple[float, float]] = {
     "claude-haiku-4-5": (1.0, 5.0),
     "claude-sonnet-5": (3.0, 15.0),
     "claude-opus-4-8": (5.0, 25.0),
+    "gpt-4o-mini": (0.15, 0.6),
+    "gpt-4o": (2.5, 10.0),
+    "gpt-4.1-mini": (0.4, 1.6),
+    "gpt-4.1": (2.0, 8.0),
+    "grok-3-mini": (0.3, 0.5),
+    "grok-3": (3.0, 15.0),
+    "grok-2": (2.0, 10.0),
 }
 
 DEFAULT_DIMENSIONS: list[dict[str, Any]] = [

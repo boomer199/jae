@@ -8,10 +8,10 @@ successful classification.
 from dataclasses import dataclass
 from typing import Any
 
-import anthropic
 import structlog
 
 from jae import budget
+from jae.ai import provider as ai_provider
 from jae.core import crypto
 from jae.core.models import Application, EmailMessage, Job, SpendLog, UserSettings
 from jae.extensions import db
@@ -21,10 +21,6 @@ from jae.scoring.defaults import MODEL_PRICES
 # A classification is far shorter than scoring's rubric explanation or a drafted email, so
 # this stays well below scoring.ai's _MAX_TOKENS.
 _MAX_TOKENS = 1024
-
-# Pinned rather than user-configurable: a classification is cheap, so it always runs on the
-# cheap model regardless of UserSettings.default_model_scoring.
-_EMAIL_CLASSIFY_MODEL = "claude-haiku-4-5"
 
 _log = structlog.get_logger("jae.email_intake")
 
@@ -83,7 +79,7 @@ def build_user_content(email: EmailMessage, matched_app: Application | None) -> 
 
 
 def classify_one(
-    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
+    client: ai_provider.AIClient, user_content: str, system_prompt: str, model: str
 ) -> tuple[Classification, tuple[int, int]]:
     """One structured, streamed call against pre-built `user_content`. Returns the parsed
     Classification plus (input_tokens, output_tokens) from the response usage. Raises on API
@@ -122,13 +118,16 @@ def classify_email(
     if budget.remaining(user_id) <= 0:
         return None
 
-    # Pinned to the cheap model rather than settings.default_model_scoring: a classification is
-    # a handful of tokens, so a user who set their scoring default to Opus shouldn't pay Opus
-    # prices per inbound email. MODEL_PRICES lookup below stays keyed off the actual model used.
-    model = _EMAIL_CLASSIFY_MODEL
+    # Pinned to the provider's cheap model rather than settings.default_model_scoring: a
+    # classification is a handful of tokens, so a user who set their scoring default to a
+    # premium model shouldn't pay premium prices per inbound email. MODEL_PRICES lookup below
+    # stays keyed off the actual model used.
+    model = ai_provider.cheap_model_for(settings.ai_provider)
 
     try:
-        client = make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
+        client = make_client(
+            crypto.decrypt(settings.anthropic_api_key_encrypted), settings.ai_provider
+        )
         system_prompt = build_system_prompt()
         user_content = build_user_content(email, matched_app)
         classification, usage = classify_one(client, user_content, system_prompt, model)

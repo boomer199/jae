@@ -1,7 +1,11 @@
-"""Marshmallow schemas for the settings API: profile, API key, models, and config rows."""
+"""Marshmallow schemas for the settings API: profile, AI provider + API key, models, config rows."""
 
 from marshmallow import Schema, fields, validate
 
+from jae.ai.provider import ALL_MODEL_CHOICES, PROVIDER_CHOICES
+
+# Anthropic-only default set (kept for callers that still reference it); model *validation* accepts
+# any known provider's model via ALL_MODEL_CHOICES, so an outright-unknown id still 422s.
 MODEL_CHOICES = ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8"]
 
 
@@ -17,6 +21,7 @@ class ProfileSchema(Schema):
 class ApiKeyStatusSchema(Schema):
     configured = fields.Boolean()
     last4 = fields.String(allow_none=True)
+    provider = fields.String()
 
 
 class ValidationSchema(Schema):
@@ -26,21 +31,38 @@ class ValidationSchema(Schema):
 
 class ApiKeyPutSchema(Schema):
     key = fields.String(required=True, validate=validate.Length(min=8))
+    # Optional: omit to keep the current provider (anthropic by default). Switching provider resets
+    # the default scoring/drafting models to that provider's defaults (see settings_core.put).
+    provider = fields.String(load_default=None, validate=validate.OneOf(PROVIDER_CHOICES))
 
 
 class ApiKeyResultSchema(Schema):
     configured = fields.Boolean()
     last4 = fields.String(allow_none=True)
+    provider = fields.String()
     validation = fields.Nested(ValidationSchema)
 
 
+class ProviderInfoSchema(Schema):
+    """One selectable AI provider and its model menu — lets the settings UI build the provider
+    <select> and repopulate the model dropdowns client-side when the provider changes."""
+
+    key = fields.String()
+    label = fields.String()
+    models = fields.List(fields.String())
+
+
 class ModelsSchema(Schema):
-    default_model_scoring = fields.String(required=True, validate=validate.OneOf(MODEL_CHOICES))
-    default_model_drafting = fields.String(required=True, validate=validate.OneOf(MODEL_CHOICES))
+    default_model_scoring = fields.String(required=True, validate=validate.OneOf(ALL_MODEL_CHOICES))
+    default_model_drafting = fields.String(
+        required=True, validate=validate.OneOf(ALL_MODEL_CHOICES)
+    )
 
 
 class ModelsResultSchema(ModelsSchema):
     choices = fields.List(fields.String())
+    provider = fields.String()
+    providers = fields.List(fields.Nested(ProviderInfoSchema))
 
 
 class WritingSampleSchema(Schema):

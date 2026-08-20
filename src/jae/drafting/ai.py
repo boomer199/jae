@@ -7,8 +7,7 @@ background.run_drafting persists as draft_subject/draft_body/drafted_at.
 from dataclasses import dataclass
 from typing import Any
 
-import anthropic
-
+from jae.ai import provider as ai_provider
 from jae.core.models import Application, FollowUp, Job, Note, Stage, StageTransition, WritingSample
 from jae.extensions import db
 from jae.scoring.ai import _ADAPTIVE_MODELS
@@ -156,7 +155,7 @@ def build_user_content(followup: FollowUp, application: Application, job: Job) -
 
 
 def draft_one(
-    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
+    client: ai_provider.AIClient, user_content: str, system_prompt: str, model: str
 ) -> tuple[Draft, tuple[int, int]]:
     """One structured, streamed call against pre-built `user_content`. Touches no ORM object,
     so it's safe to call from a ThreadPoolExecutor worker thread — see background.run_drafting,

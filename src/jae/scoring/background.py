@@ -129,7 +129,9 @@ def run_ai_scoring(
     # alone, so no Job/JobUserState mapping needs to survive the pool submission.
     work = [(job.id, ai.build_user_content(job)) for job in jobs]
 
-    client = ai.make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
+    client = ai.make_client(
+        crypto.decrypt(settings.anthropic_api_key_encrypted), settings.ai_provider
+    )
     system_prompt = ai.build_system_prompt(ctx, dims)
 
     total_in = 0

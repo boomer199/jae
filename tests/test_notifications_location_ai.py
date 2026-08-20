@@ -101,7 +101,7 @@ def test_verify_us_location_writes_one_spendlog_and_returns_true(
 
         canned = location_ai.LocationVerdict(is_us=True)
         monkeypatch.setattr(budget, "remaining", lambda user_id: 10.0)
-        monkeypatch.setattr(location_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(location_ai, "make_client", lambda key, provider="anthropic": object())
         monkeypatch.setattr(
             location_ai, "verify_one", lambda client, content, system, model: (canned, (100, 20))
         )
@@ -130,7 +130,7 @@ def test_verify_us_location_writes_one_spendlog_and_returns_false(
 
         canned = location_ai.LocationVerdict(is_us=False)
         monkeypatch.setattr(budget, "remaining", lambda user_id: 10.0)
-        monkeypatch.setattr(location_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(location_ai, "make_client", lambda key, provider="anthropic": object())
         monkeypatch.setattr(
             location_ai, "verify_one", lambda client, content, system, model: (canned, (100, 20))
         )
@@ -168,7 +168,9 @@ def test_verify_us_location_returns_none_when_budget_exhausted_and_makes_no_clie
         monkeypatch.setattr(budget, "remaining", lambda user_id: 0.0)
         make_client_calls: list[str] = []
         monkeypatch.setattr(
-            location_ai, "make_client", lambda key: make_client_calls.append(key) or object()
+            location_ai,
+            "make_client",
+            lambda key, provider="anthropic": make_client_calls.append(key) or object(),
         )
 
         result = location_ai.verify_us_location(user.id, job)
@@ -188,7 +190,7 @@ def test_verify_us_location_returns_none_and_writes_no_spendlog_on_api_error(
         db.session.commit()
 
         monkeypatch.setattr(budget, "remaining", lambda user_id: 10.0)
-        monkeypatch.setattr(location_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(location_ai, "make_client", lambda key, provider="anthropic": object())
 
         def boom(client: Any, content: str, system: str, model: str) -> Any:
             raise RuntimeError("api down")

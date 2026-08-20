@@ -1,17 +1,25 @@
 /**
- * Settings > Anthropic section — lets the user set/validate their Fernet-encrypted
- * API key (zero-cost check via models.list) and pick scoring/drafting models.
+ * Settings > AI provider section — pick the AI provider (Anthropic/OpenAI/xAI), set/validate the
+ * Fernet-encrypted BYO key against that provider, and choose scoring/drafting models per provider.
  */
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { SettingsCoreService } from '../../../api/services/settings-core.service';
 import { ApiKeyStatus } from '../../../api/models/api-key-status';
+import { Models } from '../../../api/models/models';
+import { ProviderInfo } from '../../../api/models/provider-info';
 import { Validation } from '../../../api/models/validation';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { SelectComponent, SelectOption } from '../../../ui/select/select.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
-
-type ModelId = 'claude-haiku-4-5' | 'claude-sonnet-5' | 'claude-opus-4-8';
 
 @Component({
   selector: 'jae-settings-anthropic',
@@ -26,7 +34,7 @@ export class AnthropicSectionComponent {
   readonly status = signal<ApiKeyStatus | null>(null);
   readonly maskedKey = computed(() => {
     const s = this.status();
-    return s?.configured && s.last4 ? `sk-ant-…${s.last4}` : null;
+    return s?.configured && s.last4 ? `…${s.last4}` : null;
   });
 
   readonly newKey = signal('');
@@ -34,7 +42,19 @@ export class AnthropicSectionComponent {
   readonly validating = signal(false);
   readonly validation = signal<Validation | null>(null);
 
-  readonly modelOptions = signal<SelectOption[]>([]);
+  readonly providers = signal<ProviderInfo[]>([]);
+  readonly provider = signal('anthropic');
+  readonly providerOptions = computed<SelectOption[]>(() =>
+    this.providers().map((p) => ({ value: p.key ?? '', label: p.label ?? (p.key ?? '') })),
+  );
+  // The selected provider's model menu — switching provider repopulates the model dropdowns.
+  readonly providerModels = computed<string[]>(
+    () => this.providers().find((p) => p.key === this.provider())?.models ?? [],
+  );
+  readonly modelOptions = computed<SelectOption[]>(() =>
+    this.providerModels().map((id) => ({ value: id, label: id })),
+  );
+
   readonly scoringModel = signal('');
   readonly draftingModel = signal('');
   readonly savingModels = signal(false);
@@ -44,12 +64,24 @@ export class AnthropicSectionComponent {
     forkJoin({ status: this.api.getApiKey(), models: this.api.getModels() }).subscribe(
       ({ status, models }) => {
         this.status.set(status);
-        this.modelOptions.set((models.choices ?? []).map((id) => ({ value: id, label: id })));
+        this.providers.set(models.providers ?? []);
+        this.provider.set(models.provider ?? status.provider ?? 'anthropic');
         this.scoringModel.set(models.default_model_scoring);
         this.draftingModel.set(models.default_model_drafting);
         this.loading.set(false);
       },
     );
+
+    // When the provider (and thus its model menu) changes, keep the model selections valid: reset
+    // any selection that isn't offered by the current provider to that provider's first model.
+    effect(() => {
+      const models = this.providerModels();
+      if (models.length === 0) return;
+      untracked(() => {
+        if (!models.includes(this.scoringModel())) this.scoringModel.set(models[0]);
+        if (!models.includes(this.draftingModel())) this.draftingModel.set(models[1] ?? models[0]);
+      });
+    });
   }
 
   async saveKey(): Promise<void> {
@@ -58,9 +90,20 @@ export class AnthropicSectionComponent {
     this.savingKey.set(true);
     this.validation.set(null);
     try {
-      const result = await firstValueFrom(this.api.putApiKey({ body: { key } }));
-      this.status.set({ configured: result.configured, last4: result.last4 });
+      const result = await firstValueFrom(
+        this.api.putApiKey({ body: { key, provider: this.provider() as ProviderId } }),
+      );
+      this.status.set({
+        configured: result.configured,
+        last4: result.last4,
+        provider: result.provider,
+      });
       this.newKey.set('');
+      // Switching provider server-side resets the default models — reload so the UI reflects them.
+      const models = await firstValueFrom(this.api.getModels());
+      this.provider.set(models.provider ?? this.provider());
+      this.scoringModel.set(models.default_model_scoring);
+      this.draftingModel.set(models.default_model_drafting);
     } finally {
       this.savingKey.set(false);
     }
@@ -86,8 +129,8 @@ export class AnthropicSectionComponent {
       const result = await firstValueFrom(
         this.api.putModels({
           body: {
-            default_model_scoring: scoring as ModelId,
-            default_model_drafting: drafting as ModelId,
+            default_model_scoring: scoring as Models['default_model_scoring'],
+            default_model_drafting: drafting as Models['default_model_drafting'],
           },
         }),
       );
@@ -99,3 +142,5 @@ export class AnthropicSectionComponent {
     }
   }
 }
+
+type ProviderId = 'anthropic' | 'openai' | 'xai';
