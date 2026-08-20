@@ -12,6 +12,7 @@ import { ApplicationsService } from '../../api/services/applications.service';
 import { JobDetail } from '../../api/models/job-detail';
 import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
 import { TagComponent } from '../../ui/tag/tag.component';
+import { CardComponent } from '../../ui/card/card.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { StarButtonComponent } from '../../ui/star-button/star-button.component';
@@ -35,6 +36,23 @@ function humanize(key: string): string {
   return spaced.length > 0 ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
 }
 
+/**
+ * Deep-links a company to its levels.fyi salaries page. The slug is the company name with
+ * diacritics and punctuation stripped and whitespace collapsed to hyphens; a blank/missing
+ * company yields null (the compensation section is then hidden rather than linking nowhere).
+ */
+export function companyLevelsFyiUrl(company: string | null | undefined): string | null {
+  const slug = (company ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .trim()
+    .replace(/[\s-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug ? `https://www.levels.fyi/companies/${slug}/salaries` : null;
+}
+
 interface BreakdownRow {
   key: string;
   label: string;
@@ -49,6 +67,7 @@ interface BreakdownRow {
     RouterLink,
     ScoreBadgeComponent,
     TagComponent,
+    CardComponent,
     SkeletonComponent,
     EmptyStateComponent,
     StarButtonComponent,
@@ -110,6 +129,22 @@ export class JobDetailComponent {
     const job = this.job();
     return !!job && (job.ai_score != null || !!job.ai_explanation);
   });
+
+  /** levels.fyi salaries deep-link for this posting's company, or null when the company is blank
+   * (the compensation section hides itself in that case). */
+  readonly levelsFyiUrl = computed(() => companyLevelsFyiUrl(this.job()?.company));
+
+  /** Localized date for the quiet metadata rail; '—' for a missing/unparseable timestamp. */
+  formatDate(iso: string | null | undefined): string {
+    if (!iso) return '—';
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+  }
+
+  /** Clamps a deterministic raw score to a 0–100 bar width for the breakdown meter. */
+  barWidth(raw: number): number {
+    return Math.max(0, Math.min(100, raw));
+  }
 
   constructor() {
     this.favoritesStore.ensureLoaded();
