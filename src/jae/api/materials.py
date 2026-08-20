@@ -17,6 +17,7 @@ from pypdf import PdfReader
 from jae.api.schemas.materials import (
     MaterialsEstimateQuerySchema,
     MaterialsEstimateSchema,
+    MaterialsLibraryItemSchema,
     MaterialsRunProgressSchema,
     MaterialsRunRequestSchema,
     MaterialsRunTokenSchema,
@@ -26,6 +27,7 @@ from jae.api.schemas.materials import (
 )
 from jae.core.models import (
     Application,
+    Job,
     PreparedMaterial,
     ResumeDocument,
     UserSettings,
@@ -225,6 +227,39 @@ class ResumeDownload(MethodView):
         return send_file(
             BytesIO(row.docx), mimetype=DOCX_MIME, as_attachment=True, download_name=row.filename
         )
+
+
+@blp.route("")
+class MaterialsLibrary(MethodView):
+    @blp.doc(operationId="listMaterials")
+    @blp.response(200, MaterialsLibraryItemSchema(many=True))
+    @jwt_required()
+    def get(self) -> list[dict[str, Any]]:
+        """The user's whole prepared-materials library across every application -- metadata only
+        (no docx/content blobs), joined to the parent application's Job so the hub can group rows
+        by company/role without a per-row lookup. Newest first."""
+        rows = (
+            db.session.query(PreparedMaterial, Job.company, Job.title)
+            .join(Application, Application.id == PreparedMaterial.application_id)
+            .join(Job, Job.id == Application.job_id)
+            .filter(PreparedMaterial.user_id == current_user_id())
+            .order_by(PreparedMaterial.generated_at.desc(), PreparedMaterial.id.desc())
+            .all()
+        )
+        return [
+            {
+                "id": material.id,
+                "application_id": material.application_id,
+                "kind": material.kind,
+                "status": material.status,
+                "generated_at": material.generated_at,
+                "user_edited": material.user_edited,
+                "question": material.question,
+                "company": company,
+                "title": title,
+            }
+            for material, company, title in rows
+        ]
 
 
 _MATERIAL_DOWNLOAD_RESPONSES = {

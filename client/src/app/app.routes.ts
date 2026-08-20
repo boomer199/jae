@@ -6,7 +6,6 @@
 import { Routes } from '@angular/router';
 import { ShellComponent } from './shell/shell.component';
 import { DashboardComponent } from './pages/dashboard.component';
-import { PlaceholderPageComponent } from './pages/placeholder-page.component';
 import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
 import { ForgotPasswordComponent } from './auth/forgot-password.component';
@@ -36,14 +35,10 @@ import { ApplicationDetailComponent } from './pages/application-detail/applicati
 import { FollowUpsComponent } from './pages/followups/followups.component';
 import { EmailsComponent } from './pages/emails/emails.component';
 import { InsightsComponent } from './pages/insights/insights.component';
+import { MaterialsComponent } from './pages/materials/materials.component';
 import { AdminComponent } from './pages/admin/admin.component';
 import { authGuard } from './auth/auth.guard';
 import { adminGuard } from './auth/admin.guard';
-
-const placeholder = (title: string, phase: string, description: string) => ({
-  component: PlaceholderPageComponent,
-  data: { title, phase, description },
-});
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
@@ -67,7 +62,7 @@ export const routes: Routes = [
       { path: 'applications/:id', component: ApplicationDetailComponent },
       { path: 'follow-ups', component: FollowUpsComponent },
       { path: 'emails', component: EmailsComponent },
-      { path: 'materials', ...placeholder('Materials', 'Phase 7', 'Tailored resumes, cover letters, and Q&A drafts.') },
+      { path: 'materials', component: MaterialsComponent },
       { path: 'insights', component: InsightsComponent },
       { path: 'admin', component: AdminComponent, canActivate: [adminGuard] },
       {
