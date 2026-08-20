@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { JobDetailComponent } from './job-detail.component';
+import { JobDetailComponent, companyLevelsFyiUrl } from './job-detail.component';
 import { TriageService } from '../../api/services/triage.service';
 import { ApplicationsService } from '../../api/services/applications.service';
 import { MaterialsService } from '../../api/services/materials.service';
@@ -268,5 +268,56 @@ describe('JobDetailComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('renders a levels.fyi compensation link derived from the company name', async () => {
+    const { fixture, http } = setup('42');
+    http.expectOne((r) => r.url.endsWith('/api/jobs/42')).flush({
+      id: 42,
+      company: 'NVIDIA',
+      title: 'SWE Intern — Systems',
+      location: 'Santa Clara, CA',
+      source_key: 'workday',
+      description: 'Build low-level systems software.',
+    });
+    flushFavorites(http, []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const payLink = Array.from(el.querySelectorAll('a')).find((a) => /levels\.fyi/i.test(a.textContent ?? ''));
+    expect(payLink).toBeTruthy();
+    expect(payLink?.getAttribute('href')).toBe('https://www.levels.fyi/companies/nvidia/salaries');
+    expect(payLink?.getAttribute('target')).toBe('_blank');
+    expect(payLink?.getAttribute('rel')).toContain('noopener');
+  });
+});
+
+describe('companyLevelsFyiUrl', () => {
+  it('slugifies a single-word company', () => {
+    expect(companyLevelsFyiUrl('Google')).toBe('https://www.levels.fyi/companies/google/salaries');
+  });
+
+  it('lowercases and hyphenates internal whitespace', () => {
+    expect(companyLevelsFyiUrl('Booz Allen Hamilton')).toBe(
+      'https://www.levels.fyi/companies/booz-allen-hamilton/salaries',
+    );
+  });
+
+  it('strips punctuation and collapses the resulting gaps', () => {
+    expect(companyLevelsFyiUrl("Ben & Jerry's")).toBe('https://www.levels.fyi/companies/ben-jerrys/salaries');
+    expect(companyLevelsFyiUrl('AT&T')).toBe('https://www.levels.fyi/companies/att/salaries');
+  });
+
+  it('strips diacritics', () => {
+    expect(companyLevelsFyiUrl('Nestlé')).toBe('https://www.levels.fyi/companies/nestle/salaries');
+  });
+
+  it('returns null for a blank or missing company', () => {
+    expect(companyLevelsFyiUrl('')).toBeNull();
+    expect(companyLevelsFyiUrl('   ')).toBeNull();
+    expect(companyLevelsFyiUrl('  —  ')).toBeNull();
+    expect(companyLevelsFyiUrl(null)).toBeNull();
+    expect(companyLevelsFyiUrl(undefined)).toBeNull();
   });
 });
