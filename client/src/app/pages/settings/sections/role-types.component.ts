@@ -8,6 +8,8 @@ import { SettingsConfigService } from '../../../api/services/settings-config.ser
 import { RoleType } from '../../../api/models/role-type';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 const slugify = (label: string): string =>
   label
@@ -19,7 +21,7 @@ const slugify = (label: string): string =>
 @Component({
   selector: 'jae-settings-role-types',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, ButtonComponent],
+  imports: [TextFieldComponent, ButtonComponent, CardComponent, SkeletonComponent],
   templateUrl: './role-types.component.html',
 })
 export class RoleTypesSectionComponent {

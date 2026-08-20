@@ -20,11 +20,13 @@ import { Validation } from '../../../api/models/validation';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { SelectComponent, SelectOption } from '../../../ui/select/select.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 @Component({
   selector: 'jae-settings-anthropic',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, SelectComponent, ButtonComponent],
+  imports: [TextFieldComponent, SelectComponent, ButtonComponent, CardComponent, SkeletonComponent],
   templateUrl: './anthropic.component.html',
 })
 export class AnthropicSectionComponent {

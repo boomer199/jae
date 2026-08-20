@@ -5,13 +5,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { MaterialsService } from '../../../api/services/materials.service';
 import { ResumeDocumentMeta } from '../../../api/models/resume-document-meta';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
 
 const UPLOAD_ERROR_MESSAGE = "Couldn't upload that file — upload a .docx.";
 
 @Component({
   selector: 'jae-settings-materials',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent],
+  imports: [ButtonComponent, CardComponent],
   templateUrl: './materials.component.html',
 })
 export class MaterialsSectionComponent {

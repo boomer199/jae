@@ -8,6 +8,8 @@ import { SettingsCoreService } from '../../../api/services/settings-core.service
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { TextAreaComponent } from '../../../ui/text-area/text-area.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 interface ProjectRow {
   readonly id: number;
@@ -65,7 +67,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 @Component({
   selector: 'jae-structured-profile',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, TextAreaComponent, ButtonComponent],
+  imports: [TextFieldComponent, TextAreaComponent, ButtonComponent, CardComponent, SkeletonComponent],
   templateUrl: './structured-profile.component.html',
 })
 export class StructuredProfileComponent {

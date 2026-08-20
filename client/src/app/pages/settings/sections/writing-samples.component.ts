@@ -10,6 +10,9 @@ import { TextFieldComponent } from '../../../ui/text-field/text-field.component'
 import { TextAreaComponent } from '../../../ui/text-area/text-area.component';
 import { SelectComponent, SelectOption } from '../../../ui/select/select.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { TagComponent } from '../../../ui/tag/tag.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 const KIND_OPTIONS: SelectOption[] = [
   { value: 'cover_letter', label: 'Cover letter' },
@@ -20,7 +23,15 @@ const KIND_OPTIONS: SelectOption[] = [
 @Component({
   selector: 'jae-settings-writing-samples',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, TextAreaComponent, SelectComponent, ButtonComponent],
+  imports: [
+    TextFieldComponent,
+    TextAreaComponent,
+    SelectComponent,
+    ButtonComponent,
+    CardComponent,
+    TagComponent,
+    SkeletonComponent,
+  ],
   templateUrl: './writing-samples.component.html',
 })
 export class WritingSamplesSectionComponent {

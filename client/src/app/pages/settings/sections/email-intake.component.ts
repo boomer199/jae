@@ -10,6 +10,8 @@ import { EmailIntakeSettings } from '../../../api/models/email-intake-settings';
 import { EmailIntakeSettingsUpdate } from '../../../api/models/email-intake-settings-update';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 const COPY_RESET_MS = 2000;
 const MS_PER_MIN = 60_000;
@@ -36,7 +38,7 @@ function relativeTime(iso: string | null | undefined): string {
 @Component({
   selector: 'jae-settings-email-intake',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, TextFieldComponent],
+  imports: [ButtonComponent, TextFieldComponent, CardComponent, SkeletonComponent],
   templateUrl: './email-intake.component.html',
 })
 export class EmailIntakeSectionComponent {

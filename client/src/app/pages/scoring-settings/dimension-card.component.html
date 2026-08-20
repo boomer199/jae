@@ -1,5 +1,5 @@
 <div class="flex items-center justify-between gap-4">
-  <h3 class="font-serif text-lg font-semibold text-ink">{{ dimension().label }}</h3>
+  <h3 class="text-base font-semibold text-ink">{{ dimension().label }}</h3>
   <span class="font-mono text-sm tabular-nums text-accent-text">{{ dimension().weight }}</span>
 </div>
 
@@ -26,7 +26,7 @@
       <input
         [id]="dimension().key + '-required'"
         type="checkbox"
-        class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+        class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
         [attr.aria-label]="dimension().label + ' required to match'"
         [checked]="required()"
         (change)="onRequiredToggle($any($event.target).checked)"
@@ -42,7 +42,7 @@
           type="number"
           min="0"
           max="100"
-          class="w-20 rounded-control border border-line bg-bg px-2 py-1 text-sm text-ink
+          class="w-20 rounded-control border border-line bg-surface px-2 py-1 text-sm text-ink
                  focus:outline-2 focus:outline-accent"
           [value]="minRaw()"
           (input)="onMinRawInput($any($event.target).value)"
@@ -71,7 +71,7 @@
             <input
               [id]="dimension().key + '-' + field.key"
               type="checkbox"
-              class="h-4 w-4 rounded-control border border-line bg-bg accent-accent"
+              class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
               [checked]="$any(field.value)"
               (change)="onConfigBoolean(field.key, $any($event.target).checked)"
             />
@@ -80,7 +80,7 @@
             <input
               [id]="dimension().key + '-' + field.key"
               type="number"
-              class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+              class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
                      focus:outline-2 focus:outline-accent"
               [value]="$any(field.value) ?? ''"
               (input)="onConfigNumber(field.key, $any($event.target).value)"
@@ -90,7 +90,7 @@
             <input
               [id]="dimension().key + '-' + field.key"
               type="text"
-              class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+              class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
                      focus:outline-2 focus:outline-accent"
               [value]="arrayToText(field.value)"
               placeholder="comma, separated"
@@ -101,7 +101,7 @@
             <input
               [id]="dimension().key + '-' + field.key"
               type="text"
-              class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink
+              class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
                      focus:outline-2 focus:outline-accent"
               [value]="$any(field.value)"
               (input)="onConfigText(field.key, $any($event.target).value)"

@@ -11,6 +11,8 @@ import { SpendStatus } from '../../../api/models/spend-status';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { StatTileComponent } from '../../../ui/stat-tile/stat-tile.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 function numText(value: number | undefined, fallback: number): string {
   return typeof value === 'number' && !Number.isNaN(value) ? String(value) : String(fallback);
@@ -23,7 +25,7 @@ function usd(value: number | undefined): string {
 @Component({
   selector: 'jae-settings-automation',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, ButtonComponent, StatTileComponent],
+  imports: [TextFieldComponent, ButtonComponent, StatTileComponent, CardComponent, SkeletonComponent],
   templateUrl: './automation.component.html',
 })
 export class AutomationSectionComponent {

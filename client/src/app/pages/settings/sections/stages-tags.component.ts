@@ -12,6 +12,8 @@ import { TextFieldComponent } from '../../../ui/text-field/text-field.component'
 import { SelectComponent, SelectOption } from '../../../ui/select/select.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { TagComponent } from '../../../ui/tag/tag.component';
+import { CardComponent } from '../../../ui/card/card.component';
+import { SkeletonComponent } from '../../../ui/skeleton/skeleton.component';
 
 const slugify = (label: string): string =>
   label
@@ -30,7 +32,15 @@ const GROUP_OPTIONS: SelectOption[] = [
 @Component({
   selector: 'jae-settings-stages-tags',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TextFieldComponent, SelectComponent, ButtonComponent, TagComponent, FormsModule],
+  imports: [
+    TextFieldComponent,
+    SelectComponent,
+    ButtonComponent,
+    TagComponent,
+    CardComponent,
+    SkeletonComponent,
+    FormsModule,
+  ],
   templateUrl: './stages-tags.component.html',
 })
 export class StagesTagsSectionComponent {

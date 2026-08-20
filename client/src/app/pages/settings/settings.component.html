@@ -1,16 +1,28 @@
-<h1 class="font-serif text-3xl font-semibold">Settings</h1>
-<div class="mt-6 flex gap-8">
-  <nav class="flex w-52 flex-none flex-col gap-1">
-    @for (section of sections; track section.path) {
-      <a
-        [routerLink]="section.path"
-        routerLinkActive="bg-accent-soft text-accent-text font-semibold"
-        class="rounded-control px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-raised"
-      >
-        {{ section.label }}
-      </a>
+<header>
+  <h1 class="text-2xl font-semibold text-ink">Settings</h1>
+  <p class="mt-1 text-sm text-muted">Configure how JAE discovers, scores, and helps you apply.</p>
+</header>
+
+<div class="mt-8 flex gap-10">
+  <nav class="flex w-56 flex-none flex-col gap-6">
+    @for (group of groups; track group.heading) {
+      <div class="flex flex-col gap-0.5">
+        <p class="mb-1 px-2.5 text-[0.7rem] font-semibold uppercase tracking-wider text-muted">
+          {{ group.heading }}
+        </p>
+        @for (link of group.links; track link.path) {
+          <a
+            [routerLink]="link.path"
+            routerLinkActive="bg-accent-soft text-accent-text"
+            class="rounded-control px-2.5 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
+          >
+            {{ link.label }}
+          </a>
+        }
+      </div>
     }
   </nav>
+
   <div class="min-w-0 flex-1">
     <router-outlet />
   </div>

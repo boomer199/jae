@@ -1,12 +1,18 @@
-<h2 class="font-serif text-xl font-semibold text-ink">Role types</h2>
-<p class="mt-1 max-w-prose text-sm text-muted">
-  The roles you're targeting. Inactive roles stay in your history but drop out of new scoring.
-</p>
+<header>
+  <h2 class="text-lg font-semibold text-ink">Role types</h2>
+  <p class="mt-1 max-w-prose text-sm text-muted">
+    The roles you're targeting. Inactive roles stay in your history but drop out of new scoring.
+  </p>
+</header>
 
-@if (!loading()) {
-  <div class="mt-6 flex flex-col gap-2 max-w-xl">
+@if (loading()) {
+  <jae-card class="mt-6 max-w-xl p-5">
+    <jae-skeleton height="7rem" />
+  </jae-card>
+} @else {
+  <jae-card class="mt-6 max-w-xl divide-y divide-line">
     @for (role of roleTypes(); track role.id) {
-      <div class="flex items-center gap-3 rounded-control border border-line bg-surface px-3 py-2.5">
+      <div class="flex items-center gap-3 px-4 py-3">
         <button
           type="button"
           class="size-4 flex-none rounded-control border border-line"
@@ -32,14 +38,14 @@
         }
       </div>
     } @empty {
-      <p class="text-sm text-muted">No role types yet — add one below.</p>
+      <p class="px-4 py-3 text-sm text-muted">No role types yet — add one below.</p>
     }
-  </div>
+  </jae-card>
 
-  <div class="mt-6 flex max-w-xl items-end gap-3">
+  <jae-card class="mt-4 flex max-w-xl items-end gap-3 p-4">
     <jae-text-field label="New role type" [(value)]="newLabel" class="flex-1" />
     <button jae-button [disabled]="adding() || !newLabel().trim()" (click)="add()">
       {{ adding() ? 'Adding…' : 'Add' }}
     </button>
-  </div>
+  </jae-card>
 }
