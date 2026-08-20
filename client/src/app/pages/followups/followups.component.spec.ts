@@ -45,7 +45,7 @@ function flushInitialLoad(http: HttpTestingController, followUps: unknown[] = [F
 }
 
 describe('FollowUpsComponent', () => {
-  it('renders the pending follow-ups list: company, title, due, status, kind, link to application', async () => {
+  it('renders the pending follow-ups list: company, title, due, kind tag, link to application', async () => {
     const { fixture, http } = setup();
     flushInitialLoad(http);
     await fixture.whenStable();
@@ -55,8 +55,9 @@ describe('FollowUpsComponent', () => {
     expect(el.textContent).toContain('Application nudge');
     expect(el.textContent).toContain('NVIDIA');
     expect(el.textContent).toContain('SWE Intern');
-    expect(el.textContent).toContain('pending');
-    expect(el.textContent).toContain('nudge');
+    expect(el.textContent).toContain('Due');
+    // The redundant "pending" status is decluttered away; the kind renders as a tag.
+    expect(el.querySelector('jae-tag')?.textContent).toContain('nudge');
     const link = el.querySelector('a[href="/applications/42"]');
     expect(link).toBeTruthy();
   });
@@ -67,7 +68,7 @@ describe('FollowUpsComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No follow-ups due');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain("You're all caught up");
   });
 
   it('Draft due follow-ups estimates, shows the cost-confirm dialog, confirms, runs, and polls to done', async () => {

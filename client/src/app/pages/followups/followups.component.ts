@@ -16,6 +16,8 @@ import { DraftEstimate } from '../../api/models/draft-estimate';
 import { DraftRunProgress } from '../../api/models/draft-run-progress';
 import { ApplicationListItem } from '../../api/models/application-list-item';
 import { ButtonComponent } from '../../ui/button/button.component';
+import { CardComponent } from '../../ui/card/card.component';
+import { TagComponent } from '../../ui/tag/tag.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { CostConfirmDialogComponent } from '../../ui/cost-confirm-dialog/cost-confirm-dialog.component';
@@ -38,10 +40,29 @@ const KIND_OPTIONS: SelectOption[] = [
 
 type Kind = Exclude<FollowUpCreate['kind'], undefined>;
 
+type GroupKey = 'overdue' | 'today' | 'week' | 'later';
+
+/** A due-date bucket of follow-ups, rendered under a quiet section label. */
+interface FollowUpGroup {
+  key: GroupKey;
+  label: string;
+  items: FollowUp[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 @Component({
   selector: 'jae-followups',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, SkeletonComponent, EmptyStateComponent, CostConfirmDialogComponent],
+  imports: [
+    RouterLink,
+    ButtonComponent,
+    CardComponent,
+    TagComponent,
+    SkeletonComponent,
+    EmptyStateComponent,
+    CostConfirmDialogComponent,
+  ],
   templateUrl: './followups.component.html',
 })
 export class FollowUpsComponent implements OnDestroy {
@@ -54,6 +75,42 @@ export class FollowUpsComponent implements OnDestroy {
   readonly followUps = signal<FollowUp[]>([]);
   readonly loading = signal(true);
   readonly loadError = signal<string | null>(null);
+
+  /** Placeholder rows rendered while the list loads. */
+  readonly skeletonRows = [0, 1, 2];
+
+  /** Pending follow-ups bucketed by due date (overdue → today → this week → later),
+   * each bucket sorted soonest-first, so the list reads as a dated to-do queue. */
+  readonly groupedFollowUps = computed<FollowUpGroup[]>(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfTomorrow = startOfToday + DAY_MS;
+    const startOfNextWeek = startOfToday + 7 * DAY_MS;
+
+    const overdue: FollowUp[] = [];
+    const today: FollowUp[] = [];
+    const week: FollowUp[] = [];
+    const later: FollowUp[] = [];
+
+    for (const f of this.followUps()) {
+      const due = f.due_at ? new Date(f.due_at).getTime() : Number.NaN;
+      if (Number.isNaN(due)) later.push(f);
+      else if (due < startOfToday) overdue.push(f);
+      else if (due < startOfTomorrow) today.push(f);
+      else if (due < startOfNextWeek) week.push(f);
+      else later.push(f);
+    }
+
+    const byDue = (a: FollowUp, b: FollowUp): number =>
+      (a.due_at ? new Date(a.due_at).getTime() : Infinity) - (b.due_at ? new Date(b.due_at).getTime() : Infinity);
+
+    const groups: FollowUpGroup[] = [];
+    if (overdue.length) groups.push({ key: 'overdue', label: 'Overdue', items: overdue.sort(byDue) });
+    if (today.length) groups.push({ key: 'today', label: 'Due today', items: today.sort(byDue) });
+    if (week.length) groups.push({ key: 'week', label: 'This week', items: week.sort(byDue) });
+    if (later.length) groups.push({ key: 'later', label: 'Later', items: later.sort(byDue) });
+    return groups;
+  });
 
   readonly applications = signal<ApplicationListItem[]>([]);
   readonly applicationOptions = computed<SelectOption[]>(() =>
