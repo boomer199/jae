@@ -13,6 +13,7 @@ import { ForgotPasswordComponent } from './auth/forgot-password.component';
 import { ResetPasswordComponent } from './auth/reset-password.component';
 import { VerifyEmailComponent } from './auth/verify-email.component';
 import { OauthCallbackComponent } from './auth/oauth-callback.component';
+import { HomeComponent } from './pages/home/home.component';
 import { WelcomeComponent } from './pages/welcome.component';
 import { SettingsComponent } from './pages/settings/settings.component';
 import { ProfileSectionComponent } from './pages/settings/sections/profile.component';
@@ -39,6 +40,7 @@ import { InsightsComponent } from './pages/insights/insights.component';
 import { AdminComponent } from './pages/admin/admin.component';
 import { authGuard } from './auth/auth.guard';
 import { adminGuard } from './auth/admin.guard';
+import { publicHomeGuard } from './auth/public-home.guard';
 
 const placeholder = (title: string, phase: string, description: string) => ({
   component: PlaceholderPageComponent,
@@ -53,6 +55,7 @@ export const routes: Routes = [
   { path: 'verify-email', component: VerifyEmailComponent },
   { path: 'auth/callback', component: OauthCallbackComponent },
   { path: 'welcome', component: WelcomeComponent },
+  { path: '', component: HomeComponent, canMatch: [publicHomeGuard] },
   {
     path: '',
     component: ShellComponent,
