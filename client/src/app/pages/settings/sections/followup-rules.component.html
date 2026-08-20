@@ -1,17 +1,17 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Follow-up rules</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Follow-up rules</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     Rules that automatically create a follow-up when an application enters a stage. Manual
     follow-ups can still be added from an application's page.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-2xl p-5">
+  <jae-card class="mt-8 max-w-2xl p-6">
     <jae-skeleton height="8rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-2xl divide-y divide-line">
+  <jae-card class="mt-8 max-w-2xl divide-y divide-line">
     @for (rule of rules(); track rule.id) {
       <div class="p-4">
         @if (editingId() === rule.id) {
@@ -89,8 +89,8 @@
     }
   </jae-card>
 
-  <jae-card class="mt-4 max-w-2xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Add a rule</h3>
+  <jae-card class="mt-4 max-w-2xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Add a rule</h3>
     <div class="mt-4 flex flex-col gap-3">
       <jae-text-field label="Name" [(value)]="newName" />
       <div class="flex gap-3">

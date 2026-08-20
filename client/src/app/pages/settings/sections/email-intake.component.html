@@ -1,6 +1,6 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Email intake</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Email intake</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     Forward job-related email to your personal JAE address. JAE parses it, matches it to an
     application, and classifies it — everything lands in the Email inbox for review, except a
     confident rejection you've explicitly opted in to auto-close below.
@@ -8,12 +8,12 @@
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-xl p-5">
+  <jae-card class="mt-8 max-w-xl p-6">
     <jae-skeleton height="10rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Inbound address</h3>
+  <jae-card class="mt-8 max-w-xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Inbound address</h3>
     <div class="mt-4 flex items-center gap-2">
       <span class="flex-1 truncate rounded-control border border-line bg-raised px-3 py-2 font-mono text-sm text-ink">
         {{ inboundAddress() || '—' }}
@@ -31,8 +31,8 @@
     </p>
   </jae-card>
 
-  <jae-card class="mt-6 max-w-xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Connect your job mailbox</h3>
+  <jae-card class="mt-6 max-w-xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Connect your job mailbox</h3>
     <p class="mt-1 text-sm text-muted">
       JAE can read new mail from your mailbox directly, on a background schedule, instead of you
       forwarding each message. Read-only — JAE never marks mail read, moves, or deletes anything.
@@ -118,8 +118,8 @@
     </div>
   </jae-card>
 
-  <jae-card class="mt-6 max-w-xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Settings</h3>
+  <jae-card class="mt-6 max-w-xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Settings</h3>
     <label class="mt-4 flex items-center gap-2 text-sm text-ink">
       <input
         type="checkbox"

@@ -1,10 +1,12 @@
-<h2 class="font-serif text-xl font-semibold text-ink">Request a company</h2>
-<p class="mt-1 max-w-prose text-sm text-muted">
-  Suggest a company whose jobs you want in the catalog. Our team maps it to a data source and it
-  starts appearing after the next crawl.
-</p>
+<header>
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Request a company</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
+    Suggest a company whose jobs you want in the catalog. Our team maps it to a data source and it
+    starts appearing after the next crawl.
+  </p>
+</header>
 
-<section class="mt-6 max-w-xl request-form">
+<section class="mt-8 max-w-xl request-form">
   <div class="flex flex-col gap-3">
     <jae-text-field label="Company name" [(value)]="companyName" />
     <jae-text-field label="Careers page URL (optional)" [(value)]="careersUrl" />
@@ -22,16 +24,16 @@
   </div>
 </section>
 
-<section class="mt-8 max-w-xl request-list">
-  <h3 class="text-sm font-semibold text-ink">Your requests</h3>
+<section class="mt-10 max-w-xl request-list">
+  <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Your requests</h3>
   @if (loading()) {
     <p class="mt-3 text-sm text-muted">Loading…</p>
   } @else if (requests().length === 0) {
     <p class="mt-3 text-sm text-muted">You haven't requested any companies yet.</p>
   } @else {
-    <ul class="mt-3 flex flex-col gap-2">
+    <ul class="mt-3 divide-y divide-line">
       @for (req of requests(); track req.id) {
-        <li class="rounded-control border border-line px-3 py-2">
+        <li class="py-3">
           <div class="flex items-center justify-between gap-3">
             <p class="min-w-0 truncate text-sm text-ink">{{ req.company_name }}</p>
             <span [class]="statusBadgeClass(req.status)">{{ formatStatus(req.status) }}</span>

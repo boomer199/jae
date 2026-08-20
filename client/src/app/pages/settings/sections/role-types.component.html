@@ -1,16 +1,16 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Role types</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Role types</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     The roles you're targeting. Inactive roles stay in your history but drop out of new scoring.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-xl p-5">
+  <jae-card class="mt-8 max-w-xl p-6">
     <jae-skeleton height="7rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-xl divide-y divide-line">
+  <jae-card class="mt-8 max-w-xl divide-y divide-line">
     @for (role of roleTypes(); track role.id) {
       <div class="flex items-center gap-3 px-4 py-3">
         <button

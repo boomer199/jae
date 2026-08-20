@@ -1,17 +1,17 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Profile & facts</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Profile &amp; facts</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     Durable facts about you — grad year, location, work authorization, strengths — that ground
     every draft. Not your resume; that lives on the Resume tab.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-2xl p-5">
+  <jae-card class="mt-8 max-w-2xl p-6">
     <jae-skeleton height="14rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-2xl p-5">
+  <jae-card class="mt-8 max-w-2xl p-6">
     <jae-text-area label="Facts" [rows]="10" [(value)]="facts" />
     <div class="mt-4 flex items-center gap-3 border-t border-line pt-4">
       <button jae-button [disabled]="saving()" (click)="save()">

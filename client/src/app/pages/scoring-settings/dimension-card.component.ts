@@ -38,7 +38,7 @@ function fieldType(value: unknown): ConfigFieldType {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TextAreaComponent],
   templateUrl: './dimension-card.component.html',
-  host: { class: 'block rounded-card border border-line bg-surface p-4' },
+  host: { class: 'block p-5' },
 })
 export class DimensionCardComponent {
   readonly dimension = input.required<DimensionState>();

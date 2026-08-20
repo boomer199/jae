@@ -1,17 +1,17 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Stages & tags</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Stages &amp; tags</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     The pipeline stages applications move through, and the free-form tags you use to label them.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-xl p-5">
+  <jae-card class="mt-8 max-w-xl p-6">
     <jae-skeleton height="9rem" />
   </jae-card>
 } @else {
-  <section class="mt-6 max-w-xl">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Stages</h3>
+  <section class="mt-8 max-w-xl">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Stages</h3>
     <jae-card class="mt-3 divide-y divide-line">
       @for (stage of stages(); track stage.id; let i = $index) {
         <div class="flex items-center gap-3 px-4 py-3">
@@ -61,8 +61,8 @@
     </jae-card>
   </section>
 
-  <section class="mt-8 max-w-xl">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Tags</h3>
+  <section class="mt-10 max-w-xl">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Tags</h3>
     <jae-card class="mt-3 divide-y divide-line">
       @for (tag of tags(); track tag.id) {
         <div class="flex items-center gap-3 px-4 py-3">
