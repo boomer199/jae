@@ -60,6 +60,20 @@ function findButton(el: HTMLElement, text: string): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
+function allByAria(el: HTMLElement, label: string): HTMLElement[] {
+  return Array.from(el.querySelectorAll(`[aria-label="${label}"]`)) as HTMLElement[];
+}
+
+function setSelectValue(select: HTMLSelectElement, value: string): void {
+  select.value = value;
+  select.dispatchEvent(new Event('change'));
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+}
+
 /** Finds the smallest ancestor <div> whose text includes `text` and which also contains a
  * button — scopes a button lookup to one row (e.g. a specific rule card) when the same button
  * label (Delete, Edit…) appears in both the channels list and the watch-rules list. */
@@ -195,7 +209,9 @@ describe('NotificationsSectionComponent', () => {
     descArea!.value = 'python';
     descArea!.dispatchEvent(new Event('input'));
 
-    const channelCheckbox = el.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    const channelCheckbox = Array.from(el.querySelectorAll('input[type="checkbox"]')).find((c) =>
+      (c as HTMLInputElement).closest('label')?.textContent?.includes('T0…/B0…/xxx'),
+    ) as HTMLInputElement;
     channelCheckbox.checked = true;
     channelCheckbox.dispatchEvent(new Event('change'));
     fixture.detectChanges();
@@ -211,6 +227,7 @@ describe('NotificationsSectionComponent', () => {
       channel_ids: [1],
       is_active: true,
       location_filter: null,
+      advanced_conditions: null,
     });
     req.flush({
       id: 11,
@@ -265,6 +282,7 @@ describe('NotificationsSectionComponent', () => {
       channel_ids: [],
       is_active: true,
       location_filter: 'us',
+      advanced_conditions: null,
     });
   });
 
@@ -295,6 +313,7 @@ describe('NotificationsSectionComponent', () => {
       channel_ids: [],
       is_active: true,
       location_filter: null,
+      advanced_conditions: null,
     });
     req.flush({
       id: 12,
@@ -310,6 +329,94 @@ describe('NotificationsSectionComponent', () => {
     fixture.detectChanges();
 
     expect(el.textContent).toContain('Any role at a favorite');
+  });
+
+  it('builds an advanced_conditions AND/OR tree when advanced mode is on', async () => {
+    const { fixture, http } = setup([CHANNEL_SLACK], []);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const nameInput = Array.from(el.querySelectorAll('input[type="text"]')).find((i) =>
+      (i as HTMLInputElement).closest('label')?.textContent?.includes('Name'),
+    ) as HTMLInputElement;
+    setInputValue(nameInput, 'Advanced rule');
+
+    // Turn on advanced mode -- the keyword textareas are replaced by the condition builder.
+    const advToggle = el.querySelector('input[aria-label="Advanced conditions"]') as HTMLInputElement;
+    expect(advToggle).toBeTruthy();
+    advToggle.checked = true;
+    advToggle.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // Group 0 -> match ANY (or); two title conditions: engineer OR developer.
+    setSelectValue(allByAria(el, 'Group operator')[0] as HTMLSelectElement, 'or');
+    fixture.detectChanges();
+    setSelectValue(allByAria(el, 'Condition field')[0] as HTMLSelectElement, 'title');
+    setInputValue(allByAria(el, 'Condition value')[0] as HTMLInputElement, 'engineer');
+    fixture.detectChanges();
+    findButton(el, 'Add condition').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    setSelectValue(allByAria(el, 'Condition field')[1] as HTMLSelectElement, 'title');
+    setInputValue(allByAria(el, 'Condition value')[1] as HTMLInputElement, 'developer');
+    fixture.detectChanges();
+
+    // A second group: description contains python (the AND-ed requirement).
+    findButton(el, 'Add group').dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    setSelectValue(allByAria(el, 'Condition field')[2] as HTMLSelectElement, 'description');
+    setInputValue(allByAria(el, 'Condition value')[2] as HTMLInputElement, 'python');
+    fixture.detectChanges();
+
+    findButton(el, 'Add rule').dispatchEvent(new Event('click'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/watch-rules') && r.method === 'POST');
+    expect(req.request.body.advanced_conditions).toEqual({
+      op: 'and',
+      children: [
+        {
+          op: 'or',
+          children: [
+            { field: 'title', contains: 'engineer' },
+            { field: 'title', contains: 'developer' },
+          ],
+        },
+        { op: 'or', children: [{ field: 'description', contains: 'python' }] },
+      ],
+    });
+    // The simple keyword lists still ride along (empty) -- the backend ignores them when
+    // advanced_conditions is set.
+    expect(req.request.body.title_keywords).toEqual([]);
+  });
+
+  it('renders an advanced rule as a readable summary on its card', async () => {
+    const advancedRule = {
+      ...RULE_NVIDIA,
+      id: 7,
+      title_keywords: [],
+      description_keywords: [],
+      advanced_conditions: {
+        op: 'and',
+        children: [
+          {
+            op: 'or',
+            children: [
+              { field: 'title', contains: 'engineer' },
+              { field: 'title', contains: 'developer' },
+            ],
+          },
+          { field: 'description', contains: 'python' },
+        ],
+      },
+    };
+    const { fixture } = setup([CHANNEL_SLACK], [advancedRule]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Advanced:');
+    expect(text).toContain('title contains "engineer"');
+    expect(text).toContain('description contains "python"');
   });
 
   it('editing a rule calls updateWatchRule with the edited fields', async () => {
@@ -339,6 +446,7 @@ describe('NotificationsSectionComponent', () => {
       channel_ids: [1],
       is_active: true,
       location_filter: null,
+      advanced_conditions: null,
     });
     req.flush({ ...RULE_NVIDIA, name: 'NVIDIA systems roles (updated)' });
     await fixture.whenStable();

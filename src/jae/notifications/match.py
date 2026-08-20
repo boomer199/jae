@@ -4,6 +4,7 @@ lenient US-only location filter (is_us_location / is_foreign_location / location
 
 import re
 import unicodedata
+from typing import Any
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Query, load_only
@@ -190,11 +191,42 @@ def location_ok(job: Job, rule: WatchRule) -> bool:
     return True  # ambiguous/blank with no cached verdict -> keep (lenient)
 
 
+# -- advanced condition tree ---------------------------------------------------
+#
+# An optional structured boolean tree (WatchRule.advanced_conditions) that overrides the
+# simple title/description keyword match when present. A node is either a GROUP
+# ({"op": "and"|"or", "children": [...]}) or a LEAF ({"field": <field>, "contains": <str>}),
+# where field is one of title/description/company/location and the leaf is a case-insensitive
+# substring test. The schema layer (api/schemas/notifications.py) enforces the op/field enums
+# and the depth/leaf caps; this evaluator is pure and free (no AI, no SQL, no spend).
+
+_ADVANCED_FIELDS = ("title", "description", "company", "location")
+
+
+def evaluate_conditions(node: dict[str, Any], job: Job) -> bool:
+    """Recursively evaluate a validated advanced-condition tree against a job. Pure and
+    case-insensitive: an "and"/"or" group folds its children; a leaf tests whether its
+    `contains` value appears (as a lowercased substring) in the named job field. Unknown
+    fields read as empty text (so their leaf is False), keeping evaluation total/safe."""
+    op = node.get("op")
+    if op == "and":
+        return all(evaluate_conditions(child, job) for child in node.get("children", ()))
+    if op == "or":
+        return any(evaluate_conditions(child, job) for child in node.get("children", ()))
+    field = node.get("field")
+    contains = (node.get("contains") or "").lower()
+    text = (getattr(job, field, "") or "").lower() if field in _ADVANCED_FIELDS else ""
+    return contains in text
+
+
 def matches(job: Job, rule: WatchRule) -> bool:
-    """Case-insensitive: any WORD-1 keyword in the title AND any WORD-2 keyword in the
-    description. An empty list on either side matches all on that side -- e.g. an empty
-    title_keywords with a real description_keywords list matches any title, so long as the
-    description hits."""
+    """When the rule carries an advanced_conditions tree, evaluate it (case-insensitive over
+    title/description/company/location). Otherwise fall back to the simple keyword match:
+    any WORD-1 keyword in the title AND any WORD-2 keyword in the description. An empty list
+    on either side matches all on that side -- e.g. an empty title_keywords with a real
+    description_keywords list matches any title, so long as the description hits."""
+    if rule.advanced_conditions:
+        return evaluate_conditions(rule.advanced_conditions, job)
     title = (job.title or "").lower()
     description = (job.description or "").lower()
     title_hit = (not rule.title_keywords) or any(kw.lower() in title for kw in rule.title_keywords)
@@ -244,15 +276,18 @@ def preview_count(user_id: int, rule: WatchRule) -> int:
     user-scoped -- matches()/in_scope()/location_ok() all operate on catalog-only job fields, so
     no job_user_state join is needed here. Never materializes full Job rows (the catalog is
     ~87K rows / ~108MB of descriptions at prod scale): column-selects only the fields the
-    matcher touches (_PREVIEW_COLUMNS), and -- when the rule has keywords on both sides --
-    pre-filters in SQL with _keyword_prefiltered before the exact Python match/scope/location
-    checks run on the (now-small) candidate set."""
+    matcher touches (_PREVIEW_COLUMNS, which include company/location for advanced rules), and
+    -- when a *simple* rule has keywords on both sides -- pre-filters in SQL with
+    _keyword_prefiltered before the exact Python match/scope/location checks run on the (now-
+    small) candidate set. Advanced rules skip the SQL pre-filter (the keyword OR-chain can't
+    represent an arbitrary AND/OR tree) and are evaluated purely in Python over the same
+    load_only columns."""
     favorites = db.session.query(FavoriteCompany).filter_by(user_id=user_id).all()
     favorite_source_ids = {f.job_source_id for f in favorites if f.job_source_id is not None}
     favorite_companies = {f.company.lower() for f in favorites}
 
     query = db.session.query(Job).filter_by(is_active=True).options(load_only(*_PREVIEW_COLUMNS))
-    if rule.title_keywords and rule.description_keywords:
+    if not rule.advanced_conditions and rule.title_keywords and rule.description_keywords:
         query = _keyword_prefiltered(query, rule)
     jobs = query.all()
     return sum(

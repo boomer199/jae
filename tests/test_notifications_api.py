@@ -465,6 +465,203 @@ def test_put_watch_rule_bad_location_filter_422(client: FlaskClient) -> None:
     assert resp.status_code == 422
 
 
+_ADVANCED_TREE = {
+    "op": "and",
+    "children": [
+        {
+            "op": "or",
+            "children": [
+                {"field": "title", "contains": "engineer"},
+                {"field": "title", "contains": "developer"},
+            ],
+        },
+        {"field": "description", "contains": "python"},
+    ],
+}
+
+
+def test_create_watch_rule_with_advanced_conditions_round_trips(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Advanced rule",
+            "scope": "all",
+            "channel_ids": [],
+            "advanced_conditions": _ADVANCED_TREE,
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.get_json()["advanced_conditions"] == _ADVANCED_TREE
+
+    listed = client.get("/api/watch-rules", headers=h).get_json()
+    assert listed[0]["advanced_conditions"] == _ADVANCED_TREE
+
+
+def test_create_watch_rule_without_advanced_conditions_defaults_to_none(
+    client: FlaskClient,
+) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Simple rule",
+            "title_keywords": ["rust"],
+            "description_keywords": ["distributed"],
+            "scope": "all",
+            "channel_ids": [],
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.get_json()["advanced_conditions"] is None
+
+
+def test_create_watch_rule_bad_advanced_field_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Bad rule",
+            "scope": "all",
+            "channel_ids": [],
+            "advanced_conditions": {"field": "salary", "contains": "high"},
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_create_watch_rule_bad_advanced_op_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Bad rule",
+            "scope": "all",
+            "channel_ids": [],
+            "advanced_conditions": {
+                "op": "nand",
+                "children": [{"field": "title", "contains": "x"}],
+            },
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_create_watch_rule_too_deep_advanced_tree_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    # Groups nested 4 levels deep (root -> group -> group -> leaf would be level-4 children).
+    too_deep = {
+        "op": "and",
+        "children": [
+            {
+                "op": "or",
+                "children": [
+                    {
+                        "op": "and",
+                        "children": [{"field": "title", "contains": "x"}],
+                    }
+                ],
+            }
+        ],
+    }
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Deep rule",
+            "scope": "all",
+            "channel_ids": [],
+            "advanced_conditions": too_deep,
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_create_watch_rule_empty_group_children_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    resp = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Empty group rule",
+            "scope": "all",
+            "channel_ids": [],
+            "advanced_conditions": {"op": "and", "children": []},
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_put_watch_rule_sets_and_clears_advanced_conditions(client: FlaskClient) -> None:
+    h = _auth(client)
+    created = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={"name": "Rule", "scope": "all", "channel_ids": []},
+    ).get_json()
+    assert created["advanced_conditions"] is None
+
+    set_resp = client.put(
+        f"/api/watch-rules/{created['id']}",
+        headers=h,
+        json={"advanced_conditions": _ADVANCED_TREE},
+    )
+    assert set_resp.status_code == 200
+    assert set_resp.get_json()["advanced_conditions"] == _ADVANCED_TREE
+
+    clear_resp = client.put(
+        f"/api/watch-rules/{created['id']}", headers=h, json={"advanced_conditions": None}
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.get_json()["advanced_conditions"] is None
+
+
+def test_watch_rule_preview_reflects_advanced_conditions(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    created = client.post(
+        "/api/watch-rules",
+        headers=h,
+        json={
+            "name": "Advanced rule",
+            "scope": "all",
+            "channel_ids": [],
+            "advanced_conditions": _ADVANCED_TREE,
+        },
+    ).get_json()
+
+    from jae.core.models import Job
+    from jae.extensions import db
+
+    with app.app_context():
+        db.session.add(
+            Job(
+                dedup_hash="a1",
+                company="Acme",
+                title="Backend Engineer",
+                description="We build in Python.",
+                source_key="greenhouse",
+            )
+        )
+        db.session.add(
+            Job(
+                dedup_hash="a2",
+                company="Acme",
+                title="Backend Engineer",
+                description="We build in Go.",  # AND branch fails
+                source_key="greenhouse",
+            )
+        )
+        db.session.commit()
+
+    resp = client.get(f"/api/watch-rules/{created['id']}/preview", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == {"count": 1}
+
+
 def test_delete_watch_rule(client: FlaskClient) -> None:
     h = _auth(client)
     created = client.post(
