@@ -1,7 +1,8 @@
 /** Unit tests for FavoritesComponent — loads favorites via FavoritesStoreService, renders a
- * count + alphabetically-sorted (case-insensitive) list, filters client-side by substring, Remove
- * calls DELETE /api/favorites/{id} and drops the row on success, and a debounced company search
- * (FavoritesService.searchFavoriteCompanies) lets the user add a new favorite from the results. */
+ * count + alphabetically-sorted (case-insensitive) list, filters client-side by substring, the
+ * per-row unfavorite star calls DELETE /api/favorites/{id} and drops the row on success, and a
+ * debounced company search (FavoritesService.searchFavoriteCompanies) lets the user add a new
+ * favorite from the results. */
 import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -74,7 +75,7 @@ describe('FavoritesComponent', () => {
     expect(el.textContent).toContain('3 companies');
   });
 
-  it('Remove calls DELETE /api/favorites/{id} and drops the row on success', async () => {
+  it('clicking a row\'s unfavorite star calls DELETE /api/favorites/{id} and drops the row on success', async () => {
     const { fixture, http } = setup();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -83,7 +84,9 @@ describe('FavoritesComponent', () => {
     const row = Array.from(el.querySelectorAll('[data-testid="favorite-row"]')).find((r) =>
       r.textContent?.includes('Acme Corp'),
     ) as HTMLElement;
-    findButton(row, 'Remove').dispatchEvent(new Event('click'));
+    const star = row.querySelector('button[aria-label="Unfavorite Acme Corp"]') as HTMLButtonElement;
+    expect(star).toBeTruthy();
+    star.dispatchEvent(new Event('click'));
 
     const req = http.expectOne((r) => r.url.endsWith('/api/favorites/1') && r.method === 'DELETE');
     req.flush(null);
