@@ -772,3 +772,131 @@ def test_start_run_guards_against_a_concurrent_run_for_the_same_user(app: Any) -
 
 def test_progress_returns_none_for_unknown_token(app: Any) -> None:
     assert materials_background.progress("no-such-token") is None
+
+
+# ---------------------------------------------------------------------------
+# GET /api/materials -- cross-application library (metadata only, joined to Job)
+# ---------------------------------------------------------------------------
+
+
+def _add_prepared_material(
+    app: Any,
+    user_id: int,
+    application_id: int,
+    *,
+    kind: str = "cover_letter",
+    status: str = "ok",
+    question: str | None = None,
+    docx: bytes | None = b"docx-bytes",
+    content: dict[str, Any] | None = None,
+) -> int:
+    with app.app_context():
+        from jae.core.models import PreparedMaterial
+        from jae.extensions import db
+
+        material = PreparedMaterial(
+            user_id=user_id,
+            application_id=application_id,
+            kind=kind,
+            question=question,
+            content=content or {"text": "Because I care."},
+            docx=docx,
+            model="claude-sonnet-5",
+            prompt_version="v1",
+            status=status,
+        )
+        db.session.add(material)
+        db.session.commit()
+        return material.id
+
+
+def test_list_materials_returns_only_callers_rows(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "libowner@example.com")
+    _auth(client, "libintruder@example.com")
+    uid_a = _user_id(app, "libowner@example.com")
+    uid_b = _user_id(app, "libintruder@example.com")
+    app_a = _add_application(app, uid_a, "lib-a")
+    app_b = _add_application(app, uid_b, "lib-b")
+    mine = _add_prepared_material(app, uid_a, app_a)
+    _add_prepared_material(app, uid_b, app_b)
+
+    resp = client.get("/api/materials", headers=ha)
+    assert resp.status_code == 200
+    items = resp.get_json()
+    assert [item["id"] for item in items] == [mine]
+
+
+def test_list_materials_includes_application_company_and_role(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client, "libmeta@example.com")
+    uid = _user_id(app, "libmeta@example.com")
+    application_id = _add_application(app, uid, "lib-meta")
+    _add_prepared_material(app, uid, application_id, kind="qa", question="Why us?")
+
+    resp = client.get("/api/materials", headers=h)
+    assert resp.status_code == 200
+    item = resp.get_json()[0]
+    # _add_application creates a Job with company "Acme Corp" / title "Backend Engineer".
+    assert item["company"] == "Acme Corp"
+    assert item["title"] == "Backend Engineer"
+    assert item["kind"] == "qa"
+    assert item["question"] == "Why us?"
+    assert item["status"] == "ok"
+    assert item["application_id"] == application_id
+
+
+def test_list_materials_excludes_docx_and_content_blobs(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "libblob@example.com")
+    uid = _user_id(app, "libblob@example.com")
+    application_id = _add_application(app, uid, "lib-blob")
+    _add_prepared_material(
+        app, uid, application_id, docx=b"secret-docx", content={"text": "secret text"}
+    )
+
+    resp = client.get("/api/materials", headers=h)
+    assert resp.status_code == 200
+    item = resp.get_json()[0]
+    assert "docx" not in item
+    assert "content" not in item
+    assert set(item) == {
+        "id",
+        "application_id",
+        "kind",
+        "status",
+        "generated_at",
+        "user_edited",
+        "question",
+        "company",
+        "title",
+    }
+
+
+def test_list_materials_empty_when_none(client: FlaskClient) -> None:
+    h = _auth(client, "libempty@example.com")
+    resp = client.get("/api/materials", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json() == []
+
+
+def test_list_materials_newest_first(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "libsort@example.com")
+    uid = _user_id(app, "libsort@example.com")
+    application_id = _add_application(app, uid, "lib-sort")
+    first = _add_prepared_material(app, uid, application_id, kind="cover_letter")
+    second = _add_prepared_material(app, uid, application_id, kind="tailored_resume")
+
+    with app.app_context():
+        from datetime import UTC, datetime, timedelta
+
+        from jae.core.models import PreparedMaterial
+        from jae.extensions import db
+
+        base = datetime(2026, 8, 1, tzinfo=UTC)
+        db.session.get(PreparedMaterial, first).generated_at = base
+        db.session.get(PreparedMaterial, second).generated_at = base + timedelta(hours=1)
+        db.session.commit()
+
+    resp = client.get("/api/materials", headers=h)
+    assert resp.status_code == 200
+    assert [item["id"] for item in resp.get_json()] == [second, first]

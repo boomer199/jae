@@ -74,3 +74,19 @@ class PreparedMaterialSchema(Schema):
     status = fields.String(dump_only=True)
     user_edited = fields.Boolean(dump_only=True)
     generated_at = UTCDateTime(dump_only=True)
+
+
+class MaterialsLibraryItemSchema(Schema):
+    """Cross-application library row for the Materials hub -- PreparedMaterial metadata only (no
+    docx/content blobs) joined with the parent application's Job company/title so the client can
+    group the list by application without an N+1 lookup."""
+
+    id = fields.Integer(dump_only=True)
+    application_id = fields.Integer(dump_only=True)
+    kind = fields.String(dump_only=True)
+    status = fields.String(dump_only=True)
+    generated_at = UTCDateTime(dump_only=True)
+    user_edited = fields.Boolean(dump_only=True)
+    question = fields.String(dump_only=True, allow_none=True)
+    company = fields.String(dump_only=True)
+    title = fields.String(dump_only=True)
