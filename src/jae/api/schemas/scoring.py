@@ -4,8 +4,8 @@ dimensions), deterministic-run result, AI estimate/run/progress, and the SpendLo
 
 from marshmallow import Schema, fields, validate
 
+from jae.ai.provider import ALL_MODEL_CHOICES
 from jae.api.schemas.fields import UTCDateTime
-from jae.api.schemas.settings import MODEL_CHOICES
 
 
 class ScoringDimensionSchema(Schema):
@@ -34,7 +34,7 @@ class ScoringDimensionUpdateSchema(Schema):
 
 class ScoringProfileUpdateSchema(Schema):
     ai_threshold = fields.Integer(validate=validate.Range(min=0, max=100))
-    ai_model = fields.String(allow_none=True, validate=validate.OneOf(MODEL_CHOICES))
+    ai_model = fields.String(allow_none=True, validate=validate.OneOf(ALL_MODEL_CHOICES))
     per_run_cap = fields.Integer(validate=validate.Range(min=1))
     dimensions = fields.List(fields.Nested(ScoringDimensionUpdateSchema))
 

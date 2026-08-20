@@ -210,7 +210,9 @@ def test_full_resume_run_flow_list_and_download(
     application_id = _add_application(app, uid, "resume-flow")
     _add_resume_document(app, uid, _make_docx_bytes())
 
-    monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
+    monkeypatch.setattr(
+        materials_background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+    )
 
     canned = resume.TailorResult(
         docx=b"tailored-docx-bytes",
@@ -577,7 +579,9 @@ def test_run_materials_folds_resume_text_into_profile_and_builds_samples(
     def fake_render_cover_letter(paragraphs: list[str], profile: dict[str, Any], job: Any) -> bytes:
         return b"letter-docx"
 
-    monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
+    monkeypatch.setattr(
+        materials_background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+    )
     monkeypatch.setattr(materials_background.letter, "generate_grounded", fake_generate_grounded)
     monkeypatch.setattr(
         materials_background.letter, "render_cover_letter", fake_render_cover_letter
@@ -634,7 +638,9 @@ def test_run_materials_qa_kind_persists_question_and_text_no_docx(
             paragraphs=["Because."],
         )
 
-    monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
+    monkeypatch.setattr(
+        materials_background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+    )
     monkeypatch.setattr(materials_background.letter, "generate_grounded", fake_generate_grounded)
 
     with app.app_context():
@@ -692,7 +698,9 @@ def test_run_materials_second_run_same_kind_replaces_not_duplicates(
     def fake_render_cover_letter(paragraphs: list[str], profile: dict[str, Any], job: Any) -> bytes:
         return b"letter-docx"
 
-    monkeypatch.setattr(materials_background.scoring_ai, "make_client", lambda key: object())
+    monkeypatch.setattr(
+        materials_background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+    )
     monkeypatch.setattr(materials_background.letter, "generate_grounded", fake_generate_grounded)
     monkeypatch.setattr(
         materials_background.letter, "render_cover_letter", fake_render_cover_letter
@@ -735,7 +743,7 @@ def test_run_materials_unpriced_model_raises_before_any_call(app: Any, monkeypat
     monkeypatch.setattr(
         materials_background.scoring_ai,
         "make_client",
-        lambda key: make_client_calls.append(key) or object(),
+        lambda key, provider="anthropic": make_client_calls.append(key) or object(),
     )
 
     with app.app_context():

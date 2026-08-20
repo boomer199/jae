@@ -147,7 +147,9 @@ def test_run_ai_scoring_with_max_jobs_caps_the_run_and_matches_spendlog(
             _add_job(user.id, f"h{i}", 90 - i)
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",
@@ -184,7 +186,9 @@ def test_run_ai_scoring_max_jobs_none_leaves_existing_behavior_unchanged(
             _add_job(user.id, f"h{i}", 90 - i)
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",

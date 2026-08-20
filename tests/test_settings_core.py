@@ -76,6 +76,7 @@ def test_api_key_get_and_delete(client: FlaskClient) -> None:
     assert client.get("/api/settings/api-key", headers=h).get_json() == {
         "configured": False,
         "last4": None,
+        "provider": "anthropic",
     }
     with patch("jae.api.settings_core.validate_key", return_value={"ok": True, "error": None}):
         client.put("/api/settings/api-key", headers=h, json={"key": "sk-ant-abcd1234wxyz"})

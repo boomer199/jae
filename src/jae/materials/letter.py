@@ -8,10 +8,10 @@ from datetime import date
 from io import BytesIO
 from typing import Any
 
-import anthropic
 from docx import Document
 from docx.shared import Pt
 
+from jae.ai import provider as ai_provider
 from jae.materials.resume import JobInfo
 from jae.scoring.ai import _ADAPTIVE_MODELS
 
@@ -194,7 +194,7 @@ def build_draft_user_content(kind: str, job: JobInfo, question: str | None) -> s
 
 
 def draft_content(
-    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
+    client: ai_provider.AIClient, user_content: str, system_prompt: str, model: str
 ) -> tuple[DraftOutput, tuple[int, int]]:
     """Pass 1: one structured, streamed call that drafts the letter/answer -- mirrors
     `drafting.ai.draft_one`'s output_format/adaptive-thinking call. Touches no ORM object, so
@@ -290,7 +290,7 @@ def build_map_user_content(sentences: list[str]) -> str:
 
 
 def map_sentences(
-    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
+    client: ai_provider.AIClient, user_content: str, system_prompt: str, model: str
 ) -> tuple[MapOutput, tuple[int, int]]:
     """Pass 2: one structured, streamed call that maps each drafted sentence to its closest
     source + a closeness score -- same call shape as `draft_content`. Raises on API error or an
@@ -316,7 +316,7 @@ def map_sentences(
 
 
 def generate_grounded(
-    client: anthropic.Anthropic,
+    client: ai_provider.AIClient,
     *,
     kind: str,
     job: JobInfo,

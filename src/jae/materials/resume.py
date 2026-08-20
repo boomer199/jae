@@ -6,8 +6,7 @@ no page-count check needed. Plain data in/out -- no ORM/DB, safe off the main th
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
-import anthropic
-
+from jae.ai import provider as ai_provider
 from jae.materials import docx_edit
 
 # Comfortable headroom for the structured {rephrasings: [...]} response over a full résumé's
@@ -191,7 +190,7 @@ def build_user_content(job: JobInfo) -> str:
 
 
 def rephrase_bullets(
-    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
+    client: ai_provider.AIClient, user_content: str, system_prompt: str, model: str
 ) -> tuple[dict[int, str], tuple[int, int]]:
     """One structured, streamed call against pre-built prompts. Touches no ORM object, so it's
     safe to call from a worker thread. Returns an {index: new_text} map plus (input_tokens,
@@ -240,7 +239,7 @@ def _accept_rephrasings(raw: dict[int, str], before_text: dict[int, str]) -> dic
 
 
 def tailor_resume(
-    client: anthropic.Anthropic,
+    client: ai_provider.AIClient,
     base_docx: bytes,
     job: JobInfo,
     profile: dict[str, Any],

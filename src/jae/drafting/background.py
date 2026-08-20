@@ -142,7 +142,9 @@ def run_drafting(
             )
         )
 
-    client = scoring_ai.make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
+    client = scoring_ai.make_client(
+        crypto.decrypt(settings.anthropic_api_key_encrypted), settings.ai_provider
+    )
 
     total_in = 0
     total_out = 0

@@ -61,6 +61,12 @@ class UserSettings(db.Model):  # type: ignore[name-defined, misc]
     __tablename__ = "user_settings"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), unique=True, index=True)
+    # Which AI provider the encrypted key belongs to: "anthropic" (default, Claude SDK), "openai",
+    # or "xai" (Grok). The *_api_key_* columns store whichever provider's key — reused as generic
+    # key storage so existing Anthropic keys keep working unchanged (provider defaults anthropic).
+    ai_provider: Mapped[str] = mapped_column(
+        String(16), default="anthropic", server_default="anthropic"
+    )
     anthropic_api_key_encrypted: Mapped[str | None] = mapped_column(Text, default=None)
     anthropic_api_key_last4: Mapped[str | None] = mapped_column(String(8), default=None)
     default_model_scoring: Mapped[str] = mapped_column(String(64), default="claude-haiku-4-5")

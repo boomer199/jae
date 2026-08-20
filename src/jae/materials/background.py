@@ -115,7 +115,9 @@ def run_materials(
     sample_rows = db.session.query(WritingSample).filter_by(user_id=user_id).all()
     samples = [{"kind": s.kind, "title": s.title, "body": s.body} for s in sample_rows]
 
-    client = scoring_ai.make_client(crypto.decrypt(settings.anthropic_api_key_encrypted))
+    client = scoring_ai.make_client(
+        crypto.decrypt(settings.anthropic_api_key_encrypted), settings.ai_provider
+    )
 
     content: dict[str, Any]
     docx_bytes: bytes | None

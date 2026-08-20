@@ -8,6 +8,7 @@ from typing import Any
 
 import anthropic
 
+from jae.ai import provider as ai_provider
 from jae.core.models import Job, ScoringDimension
 from jae.scoring.defaults import FRAMEWORK_TIERS, LANGUAGE_TIERS
 from jae.scoring.registry import ScoreContext
@@ -243,14 +244,20 @@ def build_user_content(job: Job) -> str:
     )
 
 
-def make_client(api_key_plaintext: str) -> anthropic.Anthropic:
-    """Construct the Anthropic SDK client. Decryption stays out of this module for
-    testability — the caller (Task 8) passes the already-decrypted key."""
-    return anthropic.Anthropic(api_key=api_key_plaintext)
+def make_client(
+    api_key_plaintext: str, provider: str = ai_provider.ANTHROPIC
+) -> ai_provider.AIClient:
+    """Construct the AI client for `provider` (default anthropic, unchanged). Anthropic keeps the
+    official SDK exactly as before; openai/xai return an OpenAI-compatible client that exposes the
+    same messages.stream(...)->parsed_output surface, so every call site works unchanged.
+    Decryption stays out of this module for testability — the caller passes the decrypted key."""
+    if provider == ai_provider.ANTHROPIC:
+        return anthropic.Anthropic(api_key=api_key_plaintext)
+    return ai_provider.make_client(provider, api_key_plaintext)
 
 
 def score_content(
-    client: anthropic.Anthropic, user_content: str, system_prompt: str, model: str
+    client: ai_provider.AIClient, user_content: str, system_prompt: str, model: str
 ) -> tuple[AiResult, tuple[int, int]]:
     """One structured, streamed call against pre-built `user_content` (already-rendered
     posting text, not a Job). Touches no ORM object, so it's safe to call from a
@@ -279,7 +286,7 @@ def score_content(
 
 
 def score_one(
-    client: anthropic.Anthropic, job: Job, system_prompt: str, model: str
+    client: ai_provider.AIClient, job: Job, system_prompt: str, model: str
 ) -> tuple[AiResult, tuple[int, int]]:
     """Convenience wrapper over `score_content` for callers that still hold the `Job` (e.g.
     tests, small synchronous call sites). The threaded background runner does NOT use this —

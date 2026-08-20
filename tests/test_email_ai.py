@@ -197,7 +197,7 @@ def test_classify_email_writes_one_spendlog_and_returns_classification(
             type="rejection", importance="high", confidence=0.95, summary="Not moving forward."
         )
         monkeypatch.setattr(budget, "remaining", lambda user_id: 10.0)
-        monkeypatch.setattr(ai, "make_client", lambda key: object())
+        monkeypatch.setattr(ai, "make_client", lambda key, provider="anthropic": object())
         monkeypatch.setattr(
             ai, "classify_one", lambda client, content, system, model: (canned, (100, 20))
         )
@@ -233,7 +233,7 @@ def test_classify_email_pins_haiku_regardless_of_default_model_scoring(
 
         canned = ai.Classification(type="other", importance="low", confidence=0.5, summary="s")
         monkeypatch.setattr(budget, "remaining", lambda user_id: 10.0)
-        monkeypatch.setattr(ai, "make_client", lambda key: object())
+        monkeypatch.setattr(ai, "make_client", lambda key, provider="anthropic": object())
         models_used: list[str] = []
 
         def fake_classify_one(
@@ -280,7 +280,9 @@ def test_classify_email_returns_none_when_budget_exhausted_and_makes_no_client(
         monkeypatch.setattr(budget, "remaining", lambda user_id: 0.0)
         make_client_calls: list[str] = []
         monkeypatch.setattr(
-            ai, "make_client", lambda key: make_client_calls.append(key) or object()
+            ai,
+            "make_client",
+            lambda key, provider="anthropic": make_client_calls.append(key) or object(),
         )
 
         result = ai.classify_email(user.id, email, None)
@@ -302,7 +304,7 @@ def test_classify_email_returns_none_and_writes_no_spendlog_on_api_error(
         db.session.commit()
 
         monkeypatch.setattr(budget, "remaining", lambda user_id: 10.0)
-        monkeypatch.setattr(ai, "make_client", lambda key: object())
+        monkeypatch.setattr(ai, "make_client", lambda key, provider="anthropic": object())
 
         def boom(client: Any, content: str, system: str, model: str) -> Any:
             raise RuntimeError("api down")

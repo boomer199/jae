@@ -98,7 +98,9 @@ def test_run_drafting_persists_drafts_and_writes_one_spendlog(app: Flask, monkey
         _add_followup(user.id, application.id, "f2")
         db.session.commit()
 
-        monkeypatch.setattr(background.scoring_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+        )
 
         def fake_draft_one(
             client: Any, user_content: str, system_prompt: str, model: str
@@ -140,7 +142,9 @@ def test_run_drafting_isolates_per_item_failure_and_still_logs_spend(
         db.session.commit()
         good_id, bad_id = good.id, bad.id
 
-        monkeypatch.setattr(background.scoring_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+        )
 
         def fake_draft_one(
             client: Any, user_content: str, system_prompt: str, model: str
@@ -176,7 +180,9 @@ def test_run_drafting_respects_the_per_run_cap(app: Flask, monkeypatch: Any) -> 
             _add_followup(user.id, application.id, f"c{i}")
         db.session.commit()
 
-        monkeypatch.setattr(background.scoring_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "draft_one",
@@ -204,7 +210,9 @@ def test_run_drafting_clamps_to_expected_count_confirmed_at_estimate_time(
             _add_followup(user.id, application.id, f"t{i}")
         db.session.commit()
 
-        monkeypatch.setattr(background.scoring_ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.scoring_ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "draft_one",
@@ -234,7 +242,7 @@ def test_run_drafting_fails_fast_for_unpriced_model_before_any_paid_call(
         monkeypatch.setattr(
             background.scoring_ai,
             "make_client",
-            lambda key: make_client_calls.append(key) or object(),
+            lambda key, provider="anthropic": make_client_calls.append(key) or object(),
         )
 
         with pytest.raises(background.UnknownModelError):

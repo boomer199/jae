@@ -1,12 +1,16 @@
-<h2 class="font-serif text-xl font-semibold text-ink">Anthropic</h2>
+<h2 class="font-serif text-xl font-semibold text-ink">AI provider</h2>
 <p class="mt-1 max-w-prose text-sm text-muted">
-  JAE scores and drafts with your own Anthropic key. Nothing is spent without your confirmation.
+  JAE scores and drafts with your own AI key. Choose a provider and paste its key. Nothing is spent
+  without your confirmation.
 </p>
 
 @if (!loading()) {
   <section class="mt-6 max-w-xl">
-    <h3 class="text-sm font-semibold text-ink">API key</h3>
-    <div class="mt-2 flex items-center gap-2 text-sm">
+    <h3 class="text-sm font-semibold text-ink">Provider &amp; API key</h3>
+    <div class="mt-3">
+      <jae-select label="Provider" [options]="providerOptions()" [(value)]="provider" />
+    </div>
+    <div class="mt-3 flex items-center gap-2 text-sm">
       <span
         class="size-2 rounded-control"
         [class.bg-ok]="status()?.configured"
@@ -38,7 +42,7 @@
         }
       }
     </div>
-    <p class="mt-2 text-xs text-muted">Validating checks your key with Anthropic at no token cost.</p>
+    <p class="mt-2 text-xs text-muted">Validating checks your key with the selected provider at no token cost.</p>
   </section>
 
   <section class="mt-8 max-w-xl">

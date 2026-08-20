@@ -87,7 +87,9 @@ def test_run_ai_scoring_persists_scores_and_writes_one_spendlog(
         job2 = _add_job(user.id, "h2", 90)
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
 
         def fake_score_content(
             client: Any, user_content: str, system_prompt: str, model: str
@@ -133,7 +135,9 @@ def test_run_ai_scoring_isolates_per_job_failure_and_still_logs_spend(
         db.session.commit()
         good_id, bad_id = good.id, bad.id
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
 
         def fake_score_content(
             client: Any, user_content: str, system_prompt: str, model: str
@@ -175,7 +179,9 @@ def test_run_ai_scoring_respects_the_safety_cap(app: Flask, monkeypatch: Any) ->
             _add_job(user.id, f"h{i}", 90 - i)
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",
@@ -211,7 +217,9 @@ def test_run_ai_scoring_clamps_to_expected_count_confirmed_at_estimate_time(
             _add_job(user.id, f"h{i}", 90 - i)
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",
@@ -304,7 +312,7 @@ def test_run_ai_scoring_fails_fast_for_unpriced_model_before_any_paid_call(
         monkeypatch.setattr(
             background.ai,
             "make_client",
-            lambda key: make_client_calls.append(key) or object(),
+            lambda key, provider="anthropic": make_client_calls.append(key) or object(),
         )
 
         with pytest.raises(background.UnknownModelError):
@@ -344,7 +352,9 @@ def test_run_ai_scoring_still_records_spend_for_successful_calls_after_a_mid_bat
         job3 = _add_job(user.id, "h3", 85)
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",
@@ -395,7 +405,9 @@ def test_workers_receive_plain_data_not_orm_jobs_and_scoring_persists_across_man
         db.session.commit()
         job_ids = {j.id for j in jobs}
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
 
         seen: list[tuple[Any, Any]] = []
 
