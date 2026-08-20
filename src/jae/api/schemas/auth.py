@@ -18,6 +18,28 @@ class UserSchema(Schema):
     id = fields.Integer()
     email = fields.String()
     display_name = fields.String()
+    email_verified = fields.Boolean()
+
+
+class VerifyEmailQuerySchema(Schema):
+    token = fields.String(required=True)
+
+
+class VerifyEmailResultSchema(Schema):
+    email_verified = fields.Boolean()
+
+
+class PasswordResetRequestSchema(Schema):
+    email = fields.Email(required=True)
+
+
+class PasswordResetConfirmSchema(Schema):
+    token = fields.String(required=True)
+    new_password = fields.String(required=True, validate=validate.Length(min=8))
+
+
+class StatusSchema(Schema):
+    status = fields.String()
 
 
 class SetupSchema(Schema):

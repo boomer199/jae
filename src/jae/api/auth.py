@@ -15,12 +15,24 @@ from jae.api.schemas.auth import (
     AccessSchema,
     LoginSchema,
     MeSchema,
+    PasswordResetConfirmSchema,
+    PasswordResetRequestSchema,
     RegisterSchema,
+    StatusSchema,
     TokenPairSchema,
+    VerifyEmailQuerySchema,
+    VerifyEmailResultSchema,
 )
 from jae.core.models import CandidateProfile, User, UserSettings
 from jae.core.security import current_user_id, hash_password, verify_password
+from jae.core.tokens import (
+    generate_email_verify_token,
+    generate_password_reset_token,
+    verify_email_verify_token,
+    verify_password_reset_token,
+)
 from jae.extensions import db
+from jae.mail.messages import send_password_reset_email, send_verification_email
 
 blp = Blueprint("Auth", __name__, url_prefix="/api/auth", description="Authentication")
 
@@ -34,6 +46,25 @@ def _tokens(user: User) -> dict[str, Any]:
     }
 
 
+def seed_new_user(
+    email: str, password_hash: str, display_name: str, email_verified: bool = False
+) -> User:
+    """Create a User with its default settings + profile rows (added to the session, not
+    committed). Shared by password registration and Google find-or-create so both signup paths
+    provision an identical account shape."""
+    user = User(
+        email=email,
+        password_hash=password_hash,
+        display_name=display_name,
+        email_verified=email_verified,
+    )
+    db.session.add(user)
+    db.session.flush()
+    db.session.add(UserSettings(user_id=user.id))
+    db.session.add(CandidateProfile(user_id=user.id))
+    return user
+
+
 @blp.route("/register")
 class Register(MethodView):
     @blp.doc(operationId="register")
@@ -43,20 +74,18 @@ class Register(MethodView):
         email = data["email"].strip().lower()
         if db.session.query(User).filter_by(email=email).first():
             abort(409, message="Email already registered.")
-        user = User(
+        user = seed_new_user(
             email=email,
             password_hash=hash_password(data["password"]),
             display_name=data["display_name"],
         )
-        db.session.add(user)
-        db.session.flush()
-        db.session.add(UserSettings(user_id=user.id))
-        db.session.add(CandidateProfile(user_id=user.id))
         try:
             db.session.commit()
         except IntegrityError:
             db.session.rollback()
             abort(409, message="Email already registered.")
+        # Best-effort verify email; a mail failure never blocks a successful registration.
+        send_verification_email(user.email, generate_email_verify_token(user.id))
         return _tokens(user)
 
 
@@ -83,6 +112,65 @@ class Refresh(MethodView):
         from flask_jwt_extended import get_jwt_identity
 
         return {"access": create_access_token(identity=get_jwt_identity())}
+
+
+@blp.route("/verify-email")
+class VerifyEmail(MethodView):
+    @blp.doc(operationId="verifyEmail")
+    @blp.arguments(VerifyEmailQuerySchema, location="query")
+    @blp.response(200, VerifyEmailResultSchema)
+    def get(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._consume(args["token"])
+
+    @blp.doc(operationId="verifyEmailPost")
+    @blp.arguments(VerifyEmailQuerySchema, location="query")
+    @blp.response(200, VerifyEmailResultSchema)
+    def post(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._consume(args["token"])
+
+    def _consume(self, token: str) -> dict[str, Any]:
+        user_id = verify_email_verify_token(token)
+        if user_id is None:
+            abort(400, message="Invalid or expired verification link.")
+        user = db.session.get(User, user_id)
+        if user is None:
+            abort(400, message="Invalid or expired verification link.")
+        assert user is not None
+        user.email_verified = True
+        db.session.commit()
+        return {"email_verified": True}
+
+
+@blp.route("/password-reset/request")
+class PasswordResetRequest(MethodView):
+    @blp.doc(operationId="passwordResetRequest")
+    @blp.arguments(PasswordResetRequestSchema)
+    @blp.response(200, StatusSchema)
+    def post(self, data: dict[str, Any]) -> dict[str, Any]:
+        # Enumeration-safe: always 200 with the same body, whether or not the email exists.
+        email = data["email"].strip().lower()
+        user = db.session.query(User).filter_by(email=email).first()
+        if user is not None:
+            send_password_reset_email(user.email, generate_password_reset_token(user.id))
+        return {"status": "ok"}
+
+
+@blp.route("/password-reset/confirm")
+class PasswordResetConfirm(MethodView):
+    @blp.doc(operationId="passwordResetConfirm")
+    @blp.arguments(PasswordResetConfirmSchema)
+    @blp.response(200, StatusSchema)
+    def post(self, data: dict[str, Any]) -> dict[str, Any]:
+        user_id = verify_password_reset_token(data["token"])
+        if user_id is None:
+            abort(400, message="Invalid or expired reset link.")
+        user = db.session.get(User, user_id)
+        if user is None:
+            abort(400, message="Invalid or expired reset link.")
+        assert user is not None
+        user.password_hash = hash_password(data["new_password"])
+        db.session.commit()
+        return {"status": "ok"}
 
 
 @blp.route("/me")

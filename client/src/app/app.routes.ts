@@ -9,6 +9,10 @@ import { DashboardComponent } from './pages/dashboard.component';
 import { PlaceholderPageComponent } from './pages/placeholder-page.component';
 import { LoginComponent } from './auth/login.component';
 import { RegisterComponent } from './auth/register.component';
+import { ForgotPasswordComponent } from './auth/forgot-password.component';
+import { ResetPasswordComponent } from './auth/reset-password.component';
+import { VerifyEmailComponent } from './auth/verify-email.component';
+import { OauthCallbackComponent } from './auth/oauth-callback.component';
 import { WelcomeComponent } from './pages/welcome.component';
 import { SettingsComponent } from './pages/settings/settings.component';
 import { ProfileSectionComponent } from './pages/settings/sections/profile.component';
@@ -42,6 +46,10 @@ const placeholder = (title: string, phase: string, description: string) => ({
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
+  { path: 'forgot-password', component: ForgotPasswordComponent },
+  { path: 'reset-password', component: ResetPasswordComponent },
+  { path: 'verify-email', component: VerifyEmailComponent },
+  { path: 'auth/callback', component: OauthCallbackComponent },
   { path: 'welcome', component: WelcomeComponent },
   {
     path: '',

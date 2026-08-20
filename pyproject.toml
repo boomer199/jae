@@ -21,6 +21,8 @@ dependencies = [
     "gunicorn>=26.0.0",
     "psycopg[binary]>=3.3.4",
     "python-docx>=1.1",
+    "authlib>=1.7.2",
+    "boto3>=1.43.75",
 ]
 
 [dependency-groups]
@@ -59,7 +61,16 @@ mypy_path = "src"
 packages = ["jae"]
 
 [[tool.mypy.overrides]]
-module = ["flask_smorest.*", "flask_migrate.*", "flask_sqlalchemy.*", "apscheduler.*", "docx.*"]
+module = [
+    "flask_smorest.*",
+    "flask_migrate.*",
+    "flask_sqlalchemy.*",
+    "apscheduler.*",
+    "docx.*",
+    "authlib.*",
+    "boto3.*",
+    "botocore.*",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

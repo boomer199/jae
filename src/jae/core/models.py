@@ -55,6 +55,9 @@ class User(db.Model):  # type: ignore[name-defined, misc]
     display_name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # False for password signups until they click the verify link; True for Google signups
+    # (Google verified the address) and for all pre-existing users (backfilled in the migration).
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class UserSettings(db.Model):  # type: ignore[name-defined, misc]
