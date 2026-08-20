@@ -27,6 +27,7 @@ _RULE_FIELDS = (
     "channel_ids",
     "is_active",
     "location_filter",
+    "advanced_conditions",
 )
 
 

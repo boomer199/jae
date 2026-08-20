@@ -9,6 +9,7 @@ from jae.core.models import FavoriteCompany, Job, JobSource, User, WatchRule
 from jae.extensions import db
 from jae.notifications import location_ai
 from jae.notifications.match import (
+    evaluate_conditions,
     in_scope,
     is_foreign_location,
     is_us_location,
@@ -31,6 +32,7 @@ def _make_rule(
     description_keywords: list[str],
     scope: str = "all",
     location_filter: str | None = None,
+    advanced_conditions: dict | None = None,
 ) -> WatchRule:
     rule = WatchRule(
         user_id=user_id,
@@ -39,6 +41,7 @@ def _make_rule(
         description_keywords=description_keywords,
         scope=scope,
         location_filter=location_filter,
+        advanced_conditions=advanced_conditions,
     )
     db.session.add(rule)
     db.session.flush()
@@ -165,6 +168,132 @@ def test_matches_any_of_multiple_title_keywords(app: Flask) -> None:
         rule = _make_rule(user.id, ["golang", "rust"], ["distributed"])
         job = _make_job(user.id)
         assert matches(job, rule) is True
+
+
+# -- advanced_conditions tree -------------------------------------------------
+
+# The canonical example from the spec: (title~engineer OR title~developer) AND description~python
+_AND_OR_TREE = {
+    "op": "and",
+    "children": [
+        {
+            "op": "or",
+            "children": [
+                {"field": "title", "contains": "engineer"},
+                {"field": "title", "contains": "developer"},
+            ],
+        },
+        {"field": "description", "contains": "python"},
+    ],
+}
+
+
+def test_matches_null_advanced_conditions_uses_legacy_keyword_behavior(app: Flask) -> None:
+    """A NULL advanced_conditions must leave the simple title/description keyword match exactly
+    as it was -- backward compatible."""
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, ["rust"], ["distributed"], advanced_conditions=None)
+        job = _make_job(user.id)  # title "Senior Rust Engineer", desc "...distributed..."
+        assert rule.advanced_conditions is None
+        assert matches(job, rule) is True
+        # And a keyword miss still misses under the legacy path.
+        miss = _make_rule(user.id, ["rust"], ["kubernetes"])
+        assert matches(job, miss) is False
+
+
+def test_matches_advanced_and_or_tree_hits(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], [], advanced_conditions=_AND_OR_TREE)
+        job = _make_job(
+            user.id, title="Backend Engineer", description="We build services in Python."
+        )
+        assert matches(job, rule) is True
+
+
+def test_matches_advanced_and_or_tree_or_branch_hits_via_developer(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], [], advanced_conditions=_AND_OR_TREE)
+        job = _make_job(user.id, title="Software Developer", description="Python and Django.")
+        assert matches(job, rule) is True
+
+
+def test_matches_advanced_and_or_tree_misses_when_and_branch_fails(app: Flask) -> None:
+    """The OR branch hits (title has "engineer") but the AND requires description~python,
+    which this description lacks -- so the whole tree is False."""
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], [], advanced_conditions=_AND_OR_TREE)
+        job = _make_job(user.id, title="Backend Engineer", description="We build services in Go.")
+        assert matches(job, rule) is False
+
+
+def test_matches_advanced_and_or_tree_misses_when_or_branch_fails(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], [], advanced_conditions=_AND_OR_TREE)
+        job = _make_job(user.id, title="Product Manager", description="Loves Python.")
+        assert matches(job, rule) is False
+
+
+def test_matches_advanced_overrides_legacy_keywords(app: Flask) -> None:
+    """When advanced_conditions is set, the simple title/description keyword lists are ignored
+    entirely (even a contradictory pair) -- the tree is the sole source of truth."""
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(
+            user.id,
+            ["nonexistent-title-kw"],
+            ["nonexistent-desc-kw"],
+            advanced_conditions={"field": "title", "contains": "engineer"},
+        )
+        job = _make_job(user.id, title="Staff Engineer", description="whatever")
+        assert matches(job, rule) is True
+
+
+def test_matches_advanced_company_and_location_fields(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(
+            user.id,
+            [],
+            [],
+            advanced_conditions={
+                "op": "and",
+                "children": [
+                    {"field": "company", "contains": "acme"},
+                    {"field": "location", "contains": "austin"},
+                ],
+            },
+        )
+        hit = _make_job(user.id, company="Acme Corp", location="Austin, TX")
+        miss = _make_job(user.id, company="Other Co", location="Austin, TX")
+        assert matches(hit, rule) is True
+        assert matches(miss, rule) is False
+
+
+def test_evaluate_conditions_is_case_insensitive(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        job = _make_job(user.id, title="Senior RUST Engineer")
+        assert evaluate_conditions({"field": "title", "contains": "rust"}, job) is True
+
+
+def test_preview_count_reflects_advanced_rule(app: Flask) -> None:
+    with app.app_context():
+        user = _make_user()
+        rule = _make_rule(user.id, [], [], scope="all", advanced_conditions=_AND_OR_TREE)
+        # hit: engineer + python
+        _make_job(user.id, title="Backend Engineer", description="Python services", company="A")
+        # hit: developer + python
+        _make_job(user.id, title="Frontend Developer", description="python + react", company="B")
+        # AND branch miss: no python in description
+        _make_job(user.id, title="Backend Engineer", description="Go services", company="C")
+        # OR branch miss: neither engineer nor developer in title
+        _make_job(user.id, title="Product Manager", description="python", company="D")
+        assert preview_count(user.id, rule) == 2
 
 
 # -- in_scope() ---------------------------------------------------------------

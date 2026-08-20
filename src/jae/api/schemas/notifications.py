@@ -2,6 +2,7 @@
 scope/channel-id validation), and Slack notification channels (webhook never dumped)."""
 
 import re
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from marshmallow import Schema, ValidationError, fields, validate
@@ -11,6 +12,13 @@ from jae.api.schemas.fields import UTCDateTime
 SCOPE_CHOICES = ["favorites", "all"]
 CHANNEL_TYPE_CHOICES = ["slack"]
 LOCATION_FILTER_CHOICES = ["us"]
+
+# Advanced watch-rule condition tree (WatchRule.advanced_conditions): a small, bounded boolean
+# tree of AND/OR groups over case-insensitive substring leaves. Caps keep evaluation cheap.
+ADVANCED_OP_CHOICES = ["and", "or"]
+ADVANCED_FIELD_CHOICES = ["title", "description", "company", "location"]
+_ADVANCED_MAX_DEPTH = 3
+_ADVANCED_MAX_LEAVES = 20
 
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 
@@ -36,6 +44,50 @@ def _valid_keywords(values: list[str]) -> None:
     is neither a deliberate "match all" nor a usable keyword set."""
     if values and not all(isinstance(v, str) and v.strip() for v in values):
         raise ValidationError("Keywords must be non-empty strings.")
+
+
+def _validate_advanced_node(node: Any, depth: int, leaves: list[int]) -> None:
+    """Recursively validate one node of an advanced-condition tree. A node is either a GROUP
+    ({"op": and|or, "children": [non-empty]}) or a LEAF ({"field": <enum>, "contains": <str>}).
+    Enforces the op/field enums, a non-empty group, the depth cap, and the total-leaf cap
+    (mutated through `leaves` so the count is shared across the whole recursion)."""
+    if not isinstance(node, dict):
+        raise ValidationError("Each condition must be an object.")
+    if "op" in node:
+        if node["op"] not in ADVANCED_OP_CHOICES:
+            raise ValidationError(
+                f"Invalid op {node['op']!r}; expected one of {ADVANCED_OP_CHOICES}."
+            )
+        children = node.get("children")
+        if not isinstance(children, list) or not children:
+            raise ValidationError("A group needs a non-empty 'children' list.")
+        if depth >= _ADVANCED_MAX_DEPTH:
+            raise ValidationError(f"Condition tree too deep (max {_ADVANCED_MAX_DEPTH} levels).")
+        for child in children:
+            _validate_advanced_node(child, depth + 1, leaves)
+    elif "field" in node:
+        if node["field"] not in ADVANCED_FIELD_CHOICES:
+            raise ValidationError(
+                f"Invalid field {node['field']!r}; expected one of {ADVANCED_FIELD_CHOICES}."
+            )
+        contains = node.get("contains")
+        if not isinstance(contains, str) or not contains.strip():
+            raise ValidationError("A condition needs a non-empty 'contains' string.")
+        leaves[0] += 1
+        if leaves[0] > _ADVANCED_MAX_LEAVES:
+            raise ValidationError(
+                f"Condition tree has too many conditions (max {_ADVANCED_MAX_LEAVES})."
+            )
+    else:
+        raise ValidationError("Each condition must have either 'op' (a group) or 'field' (a leaf).")
+
+
+def _valid_advanced_conditions(value: Any) -> None:
+    """Validate the whole advanced-condition tree (None = no advanced tree, use the simple
+    keyword match). The root counts as level 1, so a leaf may sit at most 3 levels deep."""
+    if value is None:
+        return
+    _validate_advanced_node(value, depth=1, leaves=[0])
 
 
 class FavoriteCompanySchema(Schema):
@@ -68,6 +120,9 @@ class WatchRuleSchema(Schema):
     location_filter = fields.String(
         load_default=None, allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
     )
+    advanced_conditions = fields.Raw(
+        load_default=None, allow_none=True, validate=_valid_advanced_conditions
+    )
     created_at = UTCDateTime(dump_only=True)
 
 
@@ -81,6 +136,7 @@ class WatchRulePatchSchema(Schema):
     location_filter = fields.String(
         allow_none=True, validate=validate.OneOf(LOCATION_FILTER_CHOICES)
     )
+    advanced_conditions = fields.Raw(allow_none=True, validate=_valid_advanced_conditions)
 
 
 class WatchRulePreviewSchema(Schema):

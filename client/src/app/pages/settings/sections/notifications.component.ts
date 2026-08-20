@@ -1,7 +1,8 @@
 /**
  * Settings > Notifications section — the discrete notify-interval cadence, connect a Slack
- * channel (webhook, quiet hours, test-ping), and build WORD-1/WORD-2 keyword watch rules (scope,
- * channels, active) with a debounced "≈N current jobs match" preview.
+ * channel (webhook, quiet hours, test-ping), and build watch rules: either the simple
+ * WORD-1/WORD-2 keyword form or an advanced AND/OR condition-group builder (advanced_conditions),
+ * with scope/channels/active and a debounced "≈N current jobs match" preview.
  */
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { firstValueFrom, forkJoin } from 'rxjs';
@@ -65,6 +66,147 @@ function withToggled(current: Set<number>, id: number, checked: boolean): Set<nu
   return next;
 }
 
+// -- Advanced watch-rule condition builder ------------------------------------
+//
+// The advanced mode composes a small AND/OR tree (WatchRule.advanced_conditions). The UI is a
+// one-level-of-groups builder: a top-level combinator (match ALL / ANY of the groups) over
+// groups, each of which is itself an AND/OR of "field contains value" condition rows. That
+// canonical shape is exactly the {op, children:[{op, children:[{field, contains}]}]} tree the
+// backend evaluates (see notifications/match.py) -- 3 levels deep, which the API's depth cap
+// allows. NULL advanced_conditions falls back to the simple title/description keyword match.
+
+type GroupOp = 'and' | 'or';
+type AdvancedField = 'title' | 'description' | 'company' | 'location';
+
+interface ConditionRow {
+  field: AdvancedField;
+  value: string;
+}
+interface ConditionGroup {
+  op: GroupOp;
+  conditions: ConditionRow[];
+}
+
+const ADVANCED_FIELD_OPTIONS: { value: AdvancedField; label: string }[] = [
+  { value: 'title', label: 'Title' },
+  { value: 'description', label: 'Description' },
+  { value: 'company', label: 'Company' },
+  { value: 'location', label: 'Location' },
+];
+
+/** A fresh builder state: one group (match ANY) with one blank title condition. */
+function defaultGroups(): ConditionGroup[] {
+  return [{ op: 'or', conditions: [{ field: 'title', value: '' }] }];
+}
+
+/** Builds the advanced_conditions tree from the builder state, dropping blank-value rows and
+ * empty groups. Returns null when nothing usable remains (so the rule stays a simple rule). */
+function buildAdvancedTree(rootOp: GroupOp, groups: ConditionGroup[]): unknown | null {
+  const groupNodes = groups
+    .map((g) => ({
+      op: g.op,
+      children: g.conditions
+        .filter((c) => c.value.trim())
+        .map((c) => ({ field: c.field, contains: c.value.trim() })),
+    }))
+    .filter((g) => g.children.length > 0);
+  if (groupNodes.length === 0) return null;
+  return { op: rootOp, children: groupNodes };
+}
+
+/** Best-effort parse of a stored advanced_conditions tree back into builder state, for editing.
+ * Understands the canonical two-level shape this builder emits, and degrades gracefully (a bare
+ * leaf becomes a single-condition group). Returns null when the tree isn't recognizable. */
+function parseAdvancedTree(tree: unknown): { rootOp: GroupOp; groups: ConditionGroup[] } | null {
+  if (!tree || typeof tree !== 'object') return null;
+  const node = tree as Record<string, unknown>;
+  const asLeaf = (leaf: unknown): ConditionRow | null => {
+    if (!leaf || typeof leaf !== 'object') return null;
+    const l = leaf as Record<string, unknown>;
+    if (typeof l['field'] !== 'string') return null;
+    return { field: l['field'] as AdvancedField, value: String(l['contains'] ?? '') };
+  };
+  if (node['op'] === 'and' || node['op'] === 'or') {
+    const children = Array.isArray(node['children']) ? node['children'] : [];
+    const groups: ConditionGroup[] = [];
+    for (const child of children) {
+      const c = child as Record<string, unknown>;
+      if (c && (c['op'] === 'and' || c['op'] === 'or') && Array.isArray(c['children'])) {
+        const conditions = c['children'].map(asLeaf).filter((r): r is ConditionRow => r !== null);
+        if (conditions.length > 0) groups.push({ op: c['op'] as GroupOp, conditions });
+      } else {
+        const row = asLeaf(child);
+        if (row) groups.push({ op: 'and', conditions: [row] });
+      }
+    }
+    return groups.length > 0 ? { rootOp: node['op'] as GroupOp, groups } : null;
+  }
+  const bare = asLeaf(tree);
+  return bare ? { rootOp: 'and', groups: [{ op: 'and', conditions: [bare] }] } : null;
+}
+
+/** Renders a stored advanced_conditions tree as a compact, human-readable line for the rule
+ * card, e.g. `(title contains "engineer" OR title contains "developer") AND description
+ * contains "python"`. */
+function summarizeAdvancedTree(tree: unknown): string {
+  if (!tree || typeof tree !== 'object') return '';
+  const node = tree as Record<string, unknown>;
+  if (node['op'] === 'and' || node['op'] === 'or') {
+    const children = Array.isArray(node['children']) ? node['children'] : [];
+    const parts = children.map(summarizeAdvancedTree).filter(Boolean);
+    const joiner = node['op'] === 'and' ? ' AND ' : ' OR ';
+    return parts.length > 1 ? `(${parts.join(joiner)})` : parts.join(joiner);
+  }
+  if (typeof node['field'] === 'string') {
+    return `${node['field']} contains "${String(node['contains'] ?? '')}"`;
+  }
+  return '';
+}
+
+// Pure builder-state transforms (used by both the add and edit forms via signal.update).
+function withGroupOp(groups: ConditionGroup[], gi: number, op: GroupOp): ConditionGroup[] {
+  return groups.map((g, i) => (i === gi ? { ...g, op } : g));
+}
+function withAddedGroup(groups: ConditionGroup[]): ConditionGroup[] {
+  return [...groups, { op: 'or', conditions: [{ field: 'title', value: '' }] }];
+}
+function withRemovedGroup(groups: ConditionGroup[], gi: number): ConditionGroup[] {
+  const next = groups.filter((_, i) => i !== gi);
+  return next.length > 0 ? next : defaultGroups();
+}
+function withAddedCondition(groups: ConditionGroup[], gi: number): ConditionGroup[] {
+  return groups.map((g, i) =>
+    i === gi ? { ...g, conditions: [...g.conditions, { field: 'title', value: '' }] } : g,
+  );
+}
+function withRemovedCondition(groups: ConditionGroup[], gi: number, ci: number): ConditionGroup[] {
+  return groups.map((g, i) => {
+    if (i !== gi) return g;
+    const conditions = g.conditions.filter((_, j) => j !== ci);
+    return { ...g, conditions: conditions.length > 0 ? conditions : [{ field: 'title', value: '' }] };
+  });
+}
+function withConditionField(
+  groups: ConditionGroup[],
+  gi: number,
+  ci: number,
+  field: AdvancedField,
+): ConditionGroup[] {
+  return groups.map((g, i) =>
+    i === gi ? { ...g, conditions: g.conditions.map((c, j) => (j === ci ? { ...c, field } : c)) } : g,
+  );
+}
+function withConditionValue(
+  groups: ConditionGroup[],
+  gi: number,
+  ci: number,
+  value: string,
+): ConditionGroup[] {
+  return groups.map((g, i) =>
+    i === gi ? { ...g, conditions: g.conditions.map((c, j) => (j === ci ? { ...c, value } : c)) } : g,
+  );
+}
+
 /** ng-openapi-gen renders the nullable `location_filter` enum as `'us' | 'null'` (a literal
  * *string* `'null'`) instead of `'us' | null`; this bridges our real null/'us' value across
  * that generated-code type gap without hand-editing the generated model. */
@@ -123,6 +265,8 @@ export class NotificationsSectionComponent {
   readonly testingChannelId = signal<number | null>(null);
   readonly testResults = signal<Record<number, TestPingState>>({});
 
+  readonly advancedFieldOptions = ADVANCED_FIELD_OPTIONS;
+
   // Add-rule form
   readonly newRuleName = signal('');
   readonly newTitleKeywords = signal('');
@@ -131,6 +275,9 @@ export class NotificationsSectionComponent {
   readonly newChannelIds = signal<Set<number>>(new Set());
   readonly newActive = signal(true);
   readonly newUsOnly = signal(false);
+  readonly newAdvancedMode = signal(false);
+  readonly newRootOp = signal<GroupOp>('and');
+  readonly newGroups = signal<ConditionGroup[]>(defaultGroups());
   readonly addingRule = signal(false);
   readonly addRuleError = signal<string | null>(null);
 
@@ -143,6 +290,9 @@ export class NotificationsSectionComponent {
   readonly editChannelIds = signal<Set<number>>(new Set());
   readonly editActive = signal(true);
   readonly editUsOnly = signal(false);
+  readonly editAdvancedMode = signal(false);
+  readonly editRootOp = signal<GroupOp>('and');
+  readonly editGroups = signal<ConditionGroup[]>(defaultGroups());
   readonly savingRuleEdit = signal(false);
 
   // Preview
@@ -282,15 +432,69 @@ export class NotificationsSectionComponent {
     this.editChannelIds.update((s) => withToggled(s, channelId, checked));
   }
 
+  // -- Advanced condition-builder mutators (add form) --
+  addNewGroup(): void {
+    this.newGroups.update(withAddedGroup);
+  }
+  removeNewGroup(gi: number): void {
+    this.newGroups.update((g) => withRemovedGroup(g, gi));
+  }
+  setNewGroupOp(gi: number, op: GroupOp): void {
+    this.newGroups.update((g) => withGroupOp(g, gi, op));
+  }
+  addNewCondition(gi: number): void {
+    this.newGroups.update((g) => withAddedCondition(g, gi));
+  }
+  removeNewCondition(gi: number, ci: number): void {
+    this.newGroups.update((g) => withRemovedCondition(g, gi, ci));
+  }
+  setNewConditionField(gi: number, ci: number, field: AdvancedField): void {
+    this.newGroups.update((g) => withConditionField(g, gi, ci, field));
+  }
+  setNewConditionValue(gi: number, ci: number, value: string): void {
+    this.newGroups.update((g) => withConditionValue(g, gi, ci, value));
+  }
+
+  // -- Advanced condition-builder mutators (edit form) --
+  addEditGroup(): void {
+    this.editGroups.update(withAddedGroup);
+  }
+  removeEditGroup(gi: number): void {
+    this.editGroups.update((g) => withRemovedGroup(g, gi));
+  }
+  setEditGroupOp(gi: number, op: GroupOp): void {
+    this.editGroups.update((g) => withGroupOp(g, gi, op));
+  }
+  addEditCondition(gi: number): void {
+    this.editGroups.update((g) => withAddedCondition(g, gi));
+  }
+  removeEditCondition(gi: number, ci: number): void {
+    this.editGroups.update((g) => withRemovedCondition(g, gi, ci));
+  }
+  setEditConditionField(gi: number, ci: number, field: AdvancedField): void {
+    this.editGroups.update((g) => withConditionField(g, gi, ci, field));
+  }
+  setEditConditionValue(gi: number, ci: number, value: string): void {
+    this.editGroups.update((g) => withConditionValue(g, gi, ci, value));
+  }
+
   /** A rule needs a name; either/both keyword lists may be empty (empty = match any). */
   canAddRule(): boolean {
     return this.newRuleName().trim().length > 0;
+  }
+
+  /** Compact human-readable line for an advanced rule on its display card. */
+  describeAdvanced(rule: WatchRule): string {
+    return summarizeAdvancedTree(rule.advanced_conditions);
   }
 
   addRule(): void {
     if (!this.canAddRule()) return;
     this.addingRule.set(true);
     this.addRuleError.set(null);
+    const advancedConditions = this.newAdvancedMode()
+      ? buildAdvancedTree(this.newRootOp(), this.newGroups())
+      : null;
     this.rulesApi
       .createWatchRule({
         body: {
@@ -301,6 +505,7 @@ export class NotificationsSectionComponent {
           channel_ids: Array.from(this.newChannelIds()),
           is_active: this.newActive(),
           location_filter: usOnlyToLocationFilter(this.newUsOnly()),
+          advanced_conditions: advancedConditions,
         },
       })
       .subscribe({
@@ -313,6 +518,9 @@ export class NotificationsSectionComponent {
           this.newChannelIds.set(new Set());
           this.newActive.set(true);
           this.newUsOnly.set(false);
+          this.newAdvancedMode.set(false);
+          this.newRootOp.set('and');
+          this.newGroups.set(defaultGroups());
           this.addingRule.set(false);
           if (created.id != null) this.schedulePreview(created.id);
         },
@@ -332,6 +540,10 @@ export class NotificationsSectionComponent {
     this.editChannelIds.set(new Set(rule.channel_ids ?? []));
     this.editActive.set(rule.is_active ?? true);
     this.editUsOnly.set(rule.location_filter === 'us');
+    const parsed = parseAdvancedTree(rule.advanced_conditions);
+    this.editAdvancedMode.set(parsed !== null);
+    this.editRootOp.set(parsed?.rootOp ?? 'and');
+    this.editGroups.set(parsed?.groups ?? defaultGroups());
   }
 
   cancelEditRule(): void {
@@ -344,6 +556,9 @@ export class NotificationsSectionComponent {
     const descriptionKeywords = fromListText(this.editDescriptionKeywords());
     if (!name) return;
     this.savingRuleEdit.set(true);
+    const advancedConditions = this.editAdvancedMode()
+      ? buildAdvancedTree(this.editRootOp(), this.editGroups())
+      : null;
     this.rulesApi
       .updateWatchRule({
         rule_id: id,
@@ -355,6 +570,7 @@ export class NotificationsSectionComponent {
           channel_ids: Array.from(this.editChannelIds()),
           is_active: this.editActive(),
           location_filter: usOnlyToLocationFilter(this.editUsOnly()),
+          advanced_conditions: advancedConditions,
         },
       })
       .subscribe({
