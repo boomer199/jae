@@ -27,7 +27,7 @@ import { FollowUpRulesSectionComponent } from './pages/settings/sections/followu
 import { AutomationSectionComponent } from './pages/settings/sections/automation.component';
 import { NotificationsSectionComponent } from './pages/settings/sections/notifications.component';
 import { EmailIntakeSectionComponent } from './pages/settings/sections/email-intake.component';
-import { SourcesComponent } from './pages/sources/sources.component';
+import { RequestCompanySectionComponent } from './pages/settings/sections/request-company.component';
 import { InboxComponent } from './pages/inbox.component';
 import { FavoritesComponent } from './pages/favorites/favorites.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
@@ -63,7 +63,6 @@ export const routes: Routes = [
       { path: 'inbox', component: InboxComponent },
       { path: 'favorites', component: FavoritesComponent },
       { path: 'jobs/:id', component: JobDetailComponent },
-      { path: 'sources', component: SourcesComponent },
       { path: 'pipeline', component: PipelineComponent },
       { path: 'applications/:id', component: ApplicationDetailComponent },
       { path: 'follow-ups', component: FollowUpsComponent },
@@ -88,6 +87,7 @@ export const routes: Routes = [
           { path: 'automation', component: AutomationSectionComponent },
           { path: 'notifications', component: NotificationsSectionComponent },
           { path: 'email-intake', component: EmailIntakeSectionComponent },
+          { path: 'request-company', component: RequestCompanySectionComponent },
         ],
       },
     ],
