@@ -1,21 +1,24 @@
-<div>
-  <h1 class="font-serif text-3xl font-semibold">Email inbox</h1>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+<header>
+  <h1 class="font-sans text-3xl font-semibold text-ink">Email inbox</h1>
+  <p class="mt-1.5 max-w-prose text-sm text-muted">
     Inbound email JAE parsed, matched, and classified. Nothing changes your pipeline without your
     say-so — except a confident rejection you've opted in to auto-close, which is always
     reversible.
   </p>
-</div>
+</header>
 
-<div class="mt-4">
-  <span class="mb-1.5 block text-xs font-semibold text-muted">Status</span>
-  <div class="flex items-center gap-1 rounded-control border border-line bg-bg p-1" role="tablist" aria-label="Status">
+<div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+  <div
+    class="inline-flex items-center gap-1 rounded-control border border-line bg-surface p-1"
+    role="tablist"
+    aria-label="Filter emails by status"
+  >
     @for (opt of statusOptions; track opt.value) {
       <button
         type="button"
         role="tab"
         [attr.aria-selected]="statusFilter() === opt.value"
-        class="rounded-control px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-raised"
+        class="rounded-control px-3 py-1.5 text-xs font-medium transition-colors hover:bg-raised"
         [class.bg-accent]="statusFilter() === opt.value"
         [class.text-on-accent]="statusFilter() === opt.value"
         [class.text-muted]="statusFilter() !== opt.value"
@@ -25,71 +28,111 @@
       </button>
     }
   </div>
+
+  @if (!loading() && !loadError()) {
+    <p class="text-xs tabular-nums text-muted" aria-live="polite">
+      {{ displayEmails().length }} {{ displayEmails().length === 1 ? 'email' : 'emails' }}
+    </p>
+  }
 </div>
 
 @if (actionError()) {
-  <p class="mt-2 text-xs font-semibold text-danger">{{ actionError() }}</p>
+  <p class="mt-3 text-xs font-medium text-danger" role="alert">{{ actionError() }}</p>
 }
 
 @if (loadError()) {
-  <p class="mt-6 text-sm font-semibold text-danger">{{ loadError() }}</p>
+  <div class="mt-6">
+    <jae-empty-state title="Couldn't load emails" [message]="loadError()!">
+      <button jae-button variant="ghost" (click)="retry()">Try again</button>
+    </jae-empty-state>
+  </div>
 } @else if (loading()) {
-  <div class="mt-6 flex flex-col gap-2">
-    <jae-skeleton height="6rem" />
-    <jae-skeleton height="6rem" />
+  <ul class="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+    @for (row of skeletonRows; track row) {
+      <li class="flex gap-3 p-4">
+        <jae-skeleton width="0.5rem" height="0.5rem" />
+        <div class="flex-1">
+          <jae-skeleton width="45%" height="0.9rem" />
+          <div class="mt-2"><jae-skeleton width="65%" height="0.75rem" /></div>
+        </div>
+      </li>
+    }
+  </ul>
+} @else if (displayEmails().length === 0) {
+  <div class="mt-6">
+    <jae-empty-state title="No emails" [message]="emptyMessage()" />
   </div>
 } @else {
-  <div class="mt-6 flex flex-col gap-4">
+  <ul class="mt-6 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
     @for (email of displayEmails(); track email.id) {
-      <div class="rounded-card border border-line bg-surface p-4">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-0">
-            <p class="font-semibold text-ink">{{ email.subject || '(no subject)' }}</p>
-            <p class="mt-1 text-xs text-muted">{{ email.from_addr }} · {{ formatDate(email.received_at) }}</p>
-            @if (email.matched_application_id; as applicationId) {
-              <a
-                [routerLink]="['/applications', applicationId]"
-                class="mt-1 inline-block text-xs text-accent-text hover:underline"
-              >
-                {{ matchedApplicationOf(email)?.company }} · {{ matchedApplicationOf(email)?.title }}
-              </a>
-            }
-          </div>
-          <div class="flex flex-none flex-col items-end gap-1.5">
+      <li
+        class="flex gap-3 p-4 transition-colors hover:bg-raised"
+        [class.bg-accent-soft]="isUnread(email)"
+      >
+        <span
+          class="mt-1.5 block h-2 w-2 flex-none rounded-full"
+          [class.bg-warn]="isUrgent(email)"
+          [class.bg-accent]="!isUrgent(email) && isUnread(email)"
+          [class.border]="!isUrgent(email) && !isUnread(email)"
+          [class.border-line]="!isUrgent(email) && !isUnread(email)"
+          aria-hidden="true"
+        ></span>
+
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div class="min-w-0">
+              <p class="truncate text-sm text-ink" [class.font-semibold]="isUnread(email)">
+                {{ email.subject || '(no subject)' }}
+              </p>
+              <p class="mt-0.5 truncate text-xs text-muted">
+                {{ email.from_addr }} · <span class="tabular-nums">{{ formatDate(email.received_at) }}</span>
+              </p>
+            </div>
             @if (email.auto_applied) {
               <jae-tag tone="accent">Auto-closed</jae-tag>
             }
-            <jae-tag>{{ email.status }}</jae-tag>
           </div>
-        </div>
 
-        @if (classificationOf(email); as c) {
-          <div class="mt-3 rounded-control border border-line bg-bg p-3">
-            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink">
-              <span>{{ c.type }}</span>
-              <span class="text-muted">·</span>
-              <span [class.text-warn]="c.importance === 'high'">{{ c.importance }} importance</span>
+          @if (classificationOf(email); as c) {
+            <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <span class="font-medium text-ink">{{ c.type }}</span>
+              @if (c.importance) {
+                <span class="text-line" aria-hidden="true">·</span>
+                <span
+                  [class.font-semibold]="c.importance === 'high'"
+                  [class.text-warn]="c.importance === 'high'"
+                  [class.text-muted]="c.importance !== 'high'"
+                  >{{ c.importance }} importance</span
+                >
+              }
             </div>
             @if (c.summary) {
-              <p class="mt-1 text-sm text-muted">{{ c.summary }}</p>
+              <p class="mt-1 max-w-prose text-sm text-muted">{{ c.summary }}</p>
             }
-          </div>
-        }
+          }
 
-        <div class="mt-3 flex items-center gap-2">
-          @if (email.proposed_action) {
-            <button jae-button [disabled]="actingId() === email.id" (click)="apply(email)">Apply</button>
+          @if (email.matched_application_id; as applicationId) {
+            <a
+              [routerLink]="['/applications', applicationId]"
+              class="mt-1.5 inline-block text-xs font-medium text-accent-text hover:underline"
+            >
+              {{ matchedApplicationOf(email)?.company }} · {{ matchedApplicationOf(email)?.title }}
+            </a>
           }
-          @if (email.auto_applied) {
-            <button jae-button variant="ghost" [disabled]="actingId() === email.id" (click)="undo(email)">Undo</button>
-          }
-          <button jae-button variant="danger" [disabled]="actingId() === email.id" (click)="dismiss(email)">
-            Dismiss
-          </button>
+
+          <div class="mt-3 flex items-center gap-2">
+            @if (email.proposed_action) {
+              <button jae-button [disabled]="actingId() === email.id" (click)="apply(email)">Apply</button>
+            }
+            @if (email.auto_applied) {
+              <button jae-button variant="ghost" [disabled]="actingId() === email.id" (click)="undo(email)">Undo</button>
+            }
+            <button jae-button variant="ghost" [disabled]="actingId() === email.id" (click)="dismiss(email)">
+              Dismiss
+            </button>
+          </div>
         </div>
-      </div>
-    } @empty {
-      <jae-empty-state title="No emails" message="Inbound email JAE ingests will show up here for triage." />
+      </li>
     }
-  </div>
+  </ul>
 }
