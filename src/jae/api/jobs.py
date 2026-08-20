@@ -9,6 +9,7 @@ overlay (or defaults if they've never scored/triaged it)."""
 
 from typing import Any
 
+from flask import current_app
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
@@ -19,7 +20,7 @@ from jae.api.schemas.discovery import JobDetailSchema, JobsPageSchema, JobsQuery
 from jae.core.models import FavoriteCompany, Job, JobSource, JobUserState
 from jae.core.security import current_user_id
 from jae.extensions import db
-from jae.scoring import deterministic
+from jae.scoring import deterministic_background
 
 blp = Blueprint("Jobs", __name__, url_prefix="/api/jobs", description="Discovered jobs")
 
@@ -60,9 +61,14 @@ class Jobs(MethodView):
     @jwt_required()
     def get(self, query_args: dict[str, Any]) -> dict[str, Any]:
         uid = current_user_id()
-        # Lazy top-up: score whatever's still unscored for this user (bounded) before ranking,
-        # so the inbox is correct on every load without a scheduled per-user batch.
-        deterministic.score_user_jobs(uid, only_unscored=True)
+        # Lazy top-up, but OFF the request path: kick deterministic scoring of this user's
+        # still-unscored jobs onto a background thread (guarded to one run per user) so a large
+        # unscored backlog can't stall the inbox load. Newly-scored jobs surface on the next load;
+        # already-scored jobs (the ranked top of the list) are returned immediately below.
+        deterministic_background.kick(
+            current_app._get_current_object(),  # type: ignore[attr-defined]
+            uid,
+        )
 
         page = query_args["page"]
         per_page = query_args["per_page"]
