@@ -4,12 +4,14 @@ The pending source-suggestion queue is reused from the SourceSuggestions bluepri
 
 from typing import Any
 
+import structlog
 from flask.views import MethodView
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required
 from flask_smorest import Blueprint, abort
 from sqlalchemy import func, select
 
 from jae.api.schemas.admin import (
+    AdminImpersonateResultSchema,
     AdminSetActiveSchema,
     AdminSetAdminSchema,
     AdminSourceSchema,
@@ -31,6 +33,8 @@ from jae.core.security import current_user_id, current_user_is_admin
 from jae.extensions import db
 
 blp = Blueprint("Admin", __name__, url_prefix="/api/admin", description="Admin console")
+
+_log = structlog.get_logger("jae.admin")
 
 
 def _admin_or_403() -> None:
@@ -247,3 +251,27 @@ class AdminSetSourceActive(MethodView):
         source.is_active = data["is_active"]
         db.session.commit()
         return source
+
+
+@blp.route("/users/<int:user_id>/impersonate")
+class AdminImpersonate(MethodView):
+    @blp.doc(operationId="adminImpersonateUser")
+    @blp.response(200, AdminImpersonateResultSchema)
+    @jwt_required()
+    def post(self, user_id: int) -> dict[str, str]:
+        """Mint fresh access+refresh JWTs for `user_id` so an admin can act as that user. The
+        admin's own client keeps its real tokens aside and swaps these in ("view as"), restoring
+        its own on exit. Admin-gated and logged (actor -> target)."""
+        _admin_or_403()
+        target = _user_or_404(user_id)
+        _log.warning(
+            "admin_impersonate",
+            actor_id=current_user_id(),
+            target_id=target.id,
+            target_email=target.email,
+        )
+        identity = str(target.id)
+        return {
+            "access": create_access_token(identity=identity),
+            "refresh": create_refresh_token(identity=identity),
+        }

@@ -5,8 +5,12 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService as AuthApi } from '../api/services/auth.service';
+import { AdminService } from '../api/services/admin.service';
 
 const REFRESH_KEY = 'jae_refresh';
+// Holds {adminRefresh, targetEmail} while an admin is impersonating a user, so the session can be
+// restored on exit and the banner survives a page reload.
+const IMPERSONATION_KEY = 'jae_impersonation';
 
 export interface Setup {
   has_api_key: boolean;
@@ -17,12 +21,20 @@ export interface Setup {
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
   private readonly api = inject(AuthApi);
+  private readonly admin = inject(AdminService);
   readonly accessToken = signal<string | null>(null);
   readonly setup = signal<Setup | null>(null);
   /** True once loadMe() sees an admin caller; drives the shell's Admin nav link. */
   readonly isAdmin = computed(() => this.setup()?.is_admin === true);
   // Exposed so the UI can nudge unverified users; login is never hard-blocked on it.
   readonly emailVerified = signal<boolean | null>(null);
+  /** The impersonated user's email while an admin is "viewing as" them (drives the exit banner);
+   * seeded from localStorage so it survives a reload. */
+  readonly impersonating = signal<string | null>(
+    (JSON.parse(localStorage.getItem(IMPERSONATION_KEY) ?? 'null') as {
+      targetEmail?: string;
+    } | null)?.targetEmail ?? null,
+  );
 
   get refreshToken(): string | null {
     return localStorage.getItem(REFRESH_KEY);
@@ -88,10 +100,38 @@ export class AuthStore {
     return verified;
   }
 
+  /** Admin "view as": stash the admin's refresh token, swap in the target user's fresh JWTs, and
+   * reload the session as them. The exit banner reads `impersonating`. */
+  async impersonate(userId: number, targetEmail: string): Promise<void> {
+    const adminRefresh = this.refreshToken;
+    const r = await firstValueFrom(this.admin.adminImpersonateUser({ user_id: userId }));
+    localStorage.setItem(IMPERSONATION_KEY, JSON.stringify({ adminRefresh, targetEmail }));
+    this.store(r.access!, r.refresh!);
+    await this.loadMe();
+    this.impersonating.set(targetEmail);
+  }
+
+  /** End impersonation: restore the admin's session from the stashed refresh token. */
+  async exitImpersonation(): Promise<void> {
+    const raw = localStorage.getItem(IMPERSONATION_KEY);
+    localStorage.removeItem(IMPERSONATION_KEY);
+    this.impersonating.set(null);
+    const adminRefresh = raw ? ((JSON.parse(raw).adminRefresh as string | null) ?? null) : null;
+    if (adminRefresh) {
+      localStorage.setItem(REFRESH_KEY, adminRefresh);
+      await this.refresh();
+      await this.loadMe();
+    } else {
+      this.logout();
+    }
+  }
+
   logout(): void {
     this.accessToken.set(null);
     this.setup.set(null);
     this.emailVerified.set(null);
+    this.impersonating.set(null);
     localStorage.removeItem(REFRESH_KEY);
+    localStorage.removeItem(IMPERSONATION_KEY);
   }
 }

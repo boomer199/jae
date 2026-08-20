@@ -253,3 +253,32 @@ def test_toggle_missing_source_404(client: FlaskClient, app: Any) -> None:
         "/api/admin/sources/999999/active", headers=h_admin, json={"is_active": False}
     )
     assert resp.status_code == 404
+
+
+def test_admin_impersonate_mints_working_target_tokens(client: FlaskClient, app: Any) -> None:
+    """Impersonate returns access+refresh JWTs that act as the target user (verified via /me)."""
+    _auth(client, "target@example.com")  # create the target user
+    h_admin = _auth_admin(client, app)
+    uid = _user_id(app, "target@example.com")
+
+    r = client.post(f"/api/admin/users/{uid}/impersonate", headers=h_admin)
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["access"] and body["refresh"]
+
+    me = client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {body['access']}"}
+    ).get_json()
+    assert me["user"]["email"] == "target@example.com"
+
+
+def test_admin_impersonate_unknown_user_404(client: FlaskClient, app: Any) -> None:
+    h_admin = _auth_admin(client, app)
+    assert client.post("/api/admin/users/999999/impersonate", headers=h_admin).status_code == 404
+
+
+def test_impersonate_403_for_non_admin(client: FlaskClient, app: Any) -> None:
+    _auth(client, "target@example.com")
+    uid = _user_id(app, "target@example.com")
+    h = _auth(client, "plain@example.com")
+    assert client.post(f"/api/admin/users/{uid}/impersonate", headers=h).status_code == 403

@@ -36,6 +36,13 @@ class AdminSetActiveSchema(Schema):
     is_active = fields.Boolean(required=True)
 
 
+class AdminImpersonateResultSchema(Schema):
+    """Fresh JWTs for the impersonated user — the admin's client swaps these in to act as them."""
+
+    access = fields.String(dump_only=True)
+    refresh = fields.String(dump_only=True)
+
+
 class AdminLastRunSchema(Schema):
     started_at = UTCDateTime(dump_only=True, allow_none=True)
     finished_at = UTCDateTime(dump_only=True, allow_none=True)

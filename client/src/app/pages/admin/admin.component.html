@@ -122,6 +122,15 @@
                     variant="ghost"
                     type="button"
                     [disabled]="busy()"
+                    (click)="impersonate(u)"
+                  >
+                    View as
+                  </button>
+                  <button
+                    jae-button
+                    variant="ghost"
+                    type="button"
+                    [disabled]="busy()"
                     (click)="toggleAdmin(u)"
                   >
                     {{ u.is_admin ? 'Revoke admin' : 'Make admin' }}

@@ -79,6 +79,22 @@
     </div>
   </nav>
   <main class="min-w-0 flex-1 overflow-y-auto px-10 py-8">
+    @if (impersonating(); as who) {
+      <div
+        class="sticky -top-8 z-10 -mx-10 -mt-8 mb-6 flex items-center justify-between gap-3
+               bg-warn px-10 py-2 text-sm text-on-accent"
+      >
+        <span>Viewing as <span class="font-semibold">{{ who }}</span> — acting as this user</span>
+        <button
+          type="button"
+          (click)="exitImpersonation()"
+          class="rounded-control border border-white/50 px-2.5 py-1 text-xs font-semibold
+                 transition-colors hover:bg-white/10"
+        >
+          Exit
+        </button>
+      </div>
+    }
     <router-outlet />
   </main>
 </div>

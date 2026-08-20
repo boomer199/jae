@@ -25,11 +25,19 @@ export class ShellComponent {
   protected readonly groups = NAV_GROUPS;
   /** Gates the owner-only Admin nav link; set from GET /api/auth/me's setup.is_admin. */
   protected readonly isAdmin = this.auth.isAdmin;
+  /** Non-null (target email) while an admin is impersonating a user — drives the exit banner. */
+  protected readonly impersonating = this.auth.impersonating;
 
   /** Clear the session and return to the public homepage. */
   protected logout(): void {
     this.auth.logout();
     void this.router.navigateByUrl('/');
+  }
+
+  /** End "view as" and return to the admin console as yourself. */
+  protected async exitImpersonation(): Promise<void> {
+    await this.auth.exitImpersonation();
+    void this.router.navigateByUrl('/admin');
   }
 
   /** Resolves a nav item's `badge` key to its live count; 0 for items with no badge hook. */

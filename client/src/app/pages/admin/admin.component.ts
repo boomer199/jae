@@ -3,6 +3,8 @@
  * Every action calls an admin-gated /api/admin endpoint (or the existing source-suggestion ones). */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { Router } from '@angular/router';
+import { AuthStore } from '../../auth/auth.service';
 import { AdminService } from '../../api/services/admin.service';
 import { SourceSuggestionsService } from '../../api/services/source-suggestions.service';
 import { AdminUser } from '../../api/models/admin-user';
@@ -43,6 +45,8 @@ const SOURCE_TYPE_OPTIONS = ['greenhouse', 'lever', 'ashby', 'workday', 'smartre
 export class AdminComponent {
   private readonly api = inject(AdminService);
   private readonly suggestions = inject(SourceSuggestionsService);
+  private readonly auth = inject(AuthStore);
+  private readonly router = inject(Router);
 
   readonly stats = signal<AdminStats | null>(null);
   readonly users = signal<AdminUser[]>([]);
@@ -128,6 +132,21 @@ export class AdminComponent {
         next: (updated) => this.replaceUser(updated),
         error: (e) => this.fail(e),
       });
+  }
+
+  /** "View as": start impersonating this user and open their dashboard. */
+  async impersonate(user: AdminUser): Promise<void> {
+    if (this.busy() || user.id == null || !user.email) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.auth.impersonate(user.id, user.email);
+      await this.router.navigateByUrl('/dashboard');
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   toggleSource(source: AdminSource): void {
