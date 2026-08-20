@@ -253,7 +253,9 @@ def test_run_ai_scoring_respects_the_default_recency_window(app: Flask, monkeypa
         stale = _add_job(user.id, "stale", 90, discovered_at=now - timedelta(days=30))
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",
@@ -280,7 +282,9 @@ def test_run_ai_scoring_since_days_none_scores_the_stale_job_too(
         stale = _add_job(user.id, "stale", 90, discovered_at=now - timedelta(days=30))
         db.session.commit()
 
-        monkeypatch.setattr(background.ai, "make_client", lambda key: object())
+        monkeypatch.setattr(
+            background.ai, "make_client", lambda key, provider="anthropic": object()
+        )
         monkeypatch.setattr(
             background.ai,
             "score_content",
