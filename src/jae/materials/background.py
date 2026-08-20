@@ -19,6 +19,7 @@ from jae.core.models import (
     PreparedMaterial,
     ResumeDocument,
     SpendLog,
+    User,
     UserSettings,
     WritingSample,
 )
@@ -54,14 +55,21 @@ class NoBaseResumeError(Exception):
     """Raised for kind="tailored_resume" when the user has no uploaded ResumeDocument."""
 
 
-def _profile_dict(candidate: CandidateProfile | None) -> dict[str, Any]:
+def _profile_dict(
+    candidate: CandidateProfile | None, user_email: str | None = None
+) -> dict[str, Any]:
     """The candidate's structured_profile, plus resume_text folded in under the
     "resume_text" key -- Task 6's generate_grounded reads profile["resume_text"] for factual
     grounding, and it lives on CandidateProfile as a separate column, not inside
-    structured_profile."""
+    structured_profile. `user_email` (the account email) is seeded into profile["contact"]["email"]
+    so the generated cover letter's header carries it even when the structured profile omits it."""
     profile: dict[str, Any] = dict(candidate.structured_profile) if candidate is not None else {}
     if candidate is not None and candidate.resume_text:
         profile["resume_text"] = candidate.resume_text
+    if user_email:
+        contact = dict(profile.get("contact") or {})
+        contact.setdefault("email", user_email)
+        profile["contact"] = contact
     return profile
 
 
@@ -111,7 +119,8 @@ def run_materials(
     )
 
     candidate = db.session.query(CandidateProfile).filter_by(user_id=user_id).one_or_none()
-    profile = _profile_dict(candidate)
+    account = db.session.get(User, user_id)
+    profile = _profile_dict(candidate, account.email if account else None)
     sample_rows = db.session.query(WritingSample).filter_by(user_id=user_id).all()
     samples = [{"kind": s.kind, "title": s.title, "body": s.body} for s in sample_rows]
 

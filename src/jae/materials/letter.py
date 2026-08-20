@@ -386,11 +386,23 @@ def _contact_lines(profile: dict[str, Any]) -> list[str]:
     name = identity.get("name")
     if name:
         lines.append(str(name))
-    for key in ("email", "phone", "address"):
+    for key in ("email", "phone", "location", "city", "address"):
         value = contact.get(key) or identity.get(key)
         if value:
             lines.append(str(value))
     return lines
+
+
+def _signature_name(profile: dict[str, Any]) -> str:
+    """The candidate's name for the sign-off, from the profile identity (empty string if absent)."""
+    identity = profile.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    return str(identity.get("name") or "").strip()
+
+
+def _greeting(job: "JobInfo") -> str:
+    """Salutation matching the candidate's on-file letters: 'Dear {Company} Hiring Team,'."""
+    return f"Dear {job.company} Hiring Team," if job.company else "Dear Hiring Team,"
 
 
 def _formatted_date() -> str:
@@ -422,12 +434,12 @@ def _recipient_lines(job: JobInfo) -> list[str]:
 
 
 def _build_default_docx(paragraphs: list[str], profile: dict[str, Any], job: JobInfo) -> bytes:
-    """The one cover-letter format JAE produces, mirroring the candidate's own letter style: the
-    sender contact block, the date, the addressee block, then the grounded body as real
-    paragraphs (one DOCX paragraph each, a blank line between). No 'Dear'/'Sincerely' scaffolding
-    -- the header and paragraph body carry the letter, as in the uploaded sample. Default
-    paragraph spacing is zeroed so header lines stack tightly and blank paragraphs read as a
-    single clean line gap, like a typed letter."""
+    """The one cover-letter format JAE produces, mirroring the candidate's own on-file letters:
+    the sender contact block (name / email / phone / location), the date, the addressee block,
+    a 'Dear {Company} Hiring Team,' greeting, the grounded body as real paragraphs (one DOCX
+    paragraph each, a blank line between), then a 'Thank you for your consideration.' closing and
+    a 'Sincerely,' + name sign-off. Default paragraph spacing is zeroed so header lines stack
+    tightly and blank paragraphs read as a single clean line gap, like a typed letter."""
     document = Document()
     normal = document.styles["Normal"].paragraph_format
     normal.space_before = Pt(0)
@@ -441,10 +453,20 @@ def _build_default_docx(paragraphs: list[str], profile: dict[str, Any], job: Job
     for line in _recipient_lines(job):
         document.add_paragraph(line)
     document.add_paragraph("")
+    document.add_paragraph(_greeting(job))  # "Dear {Company} Hiring Team,"
+    document.add_paragraph("")
     for i, paragraph in enumerate(paragraphs):
         if i:
             document.add_paragraph("")  # blank line between body paragraphs
         document.add_paragraph(paragraph)
+    # Closing + signature, matching the candidate's on-file letters.
+    document.add_paragraph("")
+    document.add_paragraph("Thank you for your consideration.")
+    document.add_paragraph("")
+    document.add_paragraph("Sincerely,")
+    signature = _signature_name(profile)
+    if signature:
+        document.add_paragraph(signature)
     buf = BytesIO()
     document.save(buf)
     return buf.getvalue()

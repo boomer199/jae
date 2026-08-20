@@ -260,9 +260,10 @@ def test_generate_grounded_call_shapes_and_adaptive_thinking() -> None:
 # --- render_cover_letter (no AI, no renderer -- returns the DOCX bytes directly) -------------
 
 
-def test_render_cover_letter_builds_header_date_recipient_and_body_paragraphs() -> None:
-    """The one built-in format: sender contact block, date, addressee block (company + location),
-    then the grounded body as separate paragraphs -- no 'Dear'/'Sincerely' scaffolding."""
+def test_render_cover_letter_builds_full_letter_with_greeting_and_signoff() -> None:
+    """The one built-in format, mirroring the candidate's on-file letters: sender contact block,
+    date, addressee block (company + location), a 'Dear {Company} Hiring Team,' greeting, the
+    grounded body as separate paragraphs, then a thank-you closing and 'Sincerely,' + name."""
     profile = {
         "identity": {"name": "Everett Villiger"},
         "contact": {"email": "ev@example.com", "phone": "555-0100", "address": "Piedmont, CA"},
@@ -280,14 +281,23 @@ def test_render_cover_letter_builds_header_date_recipient_and_body_paragraphs() 
     assert "ev@example.com" in texts
     assert "555-0100" in texts
     assert "Piedmont, CA" in texts
-    # addressee block (company + location), and no salutation/sign-off
+    # addressee block (company + location)
     assert "Acme Corp Hiring Team" in texts
     assert "Albany, NY" in texts
-    assert not any(t.startswith("Dear ") for t in texts)
-    assert "Sincerely," not in texts
-    # each body paragraph is its own paragraph, kept in order
+    # greeting + body + closing + signature
+    assert "Dear Acme Corp Hiring Team," in texts
     assert "I built scalable systems at Acme." in texts
     assert "I love solving hard problems." in texts
+    assert "Thank you for your consideration." in texts
+    assert "Sincerely," in texts
+    assert texts[-1] == "Everett Villiger"  # sign-off name is the last line
+    # greeting precedes the body, which precedes the closing
+    assert texts.index("Dear Acme Corp Hiring Team,") < texts.index(
+        "I built scalable systems at Acme."
+    )
+    assert texts.index("I love solving hard problems.") < texts.index(
+        "Thank you for your consideration."
+    )
 
 
 def test_clean_location_reformats_scraped_us_location_else_passes_through() -> None:
