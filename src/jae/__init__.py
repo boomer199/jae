@@ -41,6 +41,14 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     api.init_app(app)
     register_blueprints(api)
 
+    # Google OAuth lives on a plain (non-smorest) blueprint: its routes issue redirects, not JSON,
+    # so they stay out of the OpenAPI contract; the SPA reaches them by a plain <a href> link.
+    from jae.api.google_auth import bp as google_bp
+    from jae.api.google_auth import init_google_oauth
+
+    init_google_oauth(app)
+    app.register_blueprint(google_bp)
+
     from jae.cli import register_cli
 
     register_cli(app)

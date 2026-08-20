@@ -44,4 +44,23 @@ def load_config() -> dict[str, object]:
         # shared scheduler _tick_lock across mailbox._connect, a single hung mailbox host would
         # wedge every scheduler tick indefinitely.
         "IMAP_TIMEOUT_SECONDS": int(os.environ.get("IMAP_TIMEOUT_SECONDS", "20")),
+        # Google OAuth sign-in (Authlib). The feature is OFF unless both id+secret are set:
+        # /api/auth/google/* then 404s. Redirect URI is https://jae.evilliger.dev/api/auth/
+        # google/callback in prod; the localhost default lets a dev consent flow round-trip.
+        "GOOGLE_CLIENT_ID": os.environ.get("GOOGLE_CLIENT_ID", ""),
+        "GOOGLE_CLIENT_SECRET": os.environ.get("GOOGLE_CLIENT_SECRET", ""),
+        "GOOGLE_REDIRECT_URI": os.environ.get(
+            "GOOGLE_REDIRECT_URI", "http://localhost:5001/api/auth/google/callback"
+        ),
+        # Where the SPA lives -- used to build verify/reset email links and the post-OAuth
+        # redirect that hands JWTs back to the browser (via URL fragment, never a query/log).
+        "FRONTEND_BASE_URL": os.environ.get("FRONTEND_BASE_URL", "http://localhost:4200"),
+        # AWS SES transactional email. Email sending is OFF (logged + skipped, never a network
+        # call) unless SES_SENDER is set -- so the whole test suite never touches SES.
+        "SES_SENDER": os.environ.get("SES_SENDER", ""),
+        "SES_REGION": os.environ.get("SES_REGION", "us-east-1"),
+        # Signed-token lifetimes (itsdangerous, SECRET_KEY-derived): verify links last a day,
+        # password-reset links an hour.
+        "EMAIL_VERIFY_MAX_AGE": int(os.environ.get("EMAIL_VERIFY_MAX_AGE", str(24 * 3600))),
+        "PASSWORD_RESET_MAX_AGE": int(os.environ.get("PASSWORD_RESET_MAX_AGE", str(3600))),
     }

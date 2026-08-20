@@ -21,6 +21,8 @@ export class AuthStore {
   readonly setup = signal<Setup | null>(null);
   /** True once loadMe() sees an admin caller; drives the shell's Admin nav link. */
   readonly isAdmin = computed(() => this.setup()?.is_admin === true);
+  // Exposed so the UI can nudge unverified users; login is never hard-blocked on it.
+  readonly emailVerified = signal<boolean | null>(null);
 
   get refreshToken(): string | null {
     return localStorage.getItem(REFRESH_KEY);
@@ -60,11 +62,36 @@ export class AuthStore {
   async loadMe(): Promise<void> {
     const me = await firstValueFrom(this.api.getMe());
     this.setup.set(me.setup as Setup);
+    this.emailVerified.set(me.user?.email_verified ?? null);
+  }
+
+  /** Finish a Google sign-in: the callback page hands us the JWTs from the URL fragment. */
+  async completeOAuth(access: string, refresh: string): Promise<void> {
+    this.store(access, refresh);
+    await this.loadMe();
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    await firstValueFrom(this.api.passwordResetRequest({ body: { email } }));
+  }
+
+  async confirmPasswordReset(token: string, newPassword: string): Promise<void> {
+    await firstValueFrom(
+      this.api.passwordResetConfirm({ body: { token, new_password: newPassword } }),
+    );
+  }
+
+  async verifyEmail(token: string): Promise<boolean> {
+    const r = await firstValueFrom(this.api.verifyEmail({ token }));
+    const verified = r.email_verified ?? false;
+    this.emailVerified.set(verified);
+    return verified;
   }
 
   logout(): void {
     this.accessToken.set(null);
     this.setup.set(null);
+    this.emailVerified.set(null);
     localStorage.removeItem(REFRESH_KEY);
   }
 }
