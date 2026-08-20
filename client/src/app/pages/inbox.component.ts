@@ -122,6 +122,22 @@ export class InboxComponent implements OnDestroy {
       !!this.postedAfter() ||
       this.favoritesOnly(),
   );
+  /** How many advanced filters (everything but free-text search) are active — drives the count on
+   * the Filters toggle so a collapsed panel still tells you it's narrowing the list. */
+  readonly activeFilterCount = computed(() => {
+    let n = 0;
+    if (this.title()) n++;
+    if (this.location()) n++;
+    if (this.sourceType()) n++;
+    if (this.minDeterministicScore() != null) n++;
+    if (this.minAiScore() != null) n++;
+    if (this.postedAfter()) n++;
+    if (this.favoritesOnly()) n++;
+    return n;
+  });
+  /** Advanced-filter panel visibility — kept collapsed by default, but opens on mount when the
+   * restored view already has filters so they aren't silently hidden. */
+  readonly showFilters = signal(this.hasActiveFilters());
   readonly sortOptions = SORT_OPTIONS;
   readonly reviewStatus = signal<ReviewStatus>(this.initial.reviewStatus);
   readonly reviewStatusOptions = REVIEW_STATUS_OPTIONS;
@@ -258,6 +274,14 @@ export class InboxComponent implements OnDestroy {
     this.minAiScore.set(null);
     this.postedAfter.set('');
     this.favoritesOnly.set(false);
+    this.resetAndFetch();
+  }
+
+  toggleFilters(): void {
+    this.showFilters.update((open) => !open);
+  }
+
+  retry(): void {
     this.resetAndFetch();
   }
 
