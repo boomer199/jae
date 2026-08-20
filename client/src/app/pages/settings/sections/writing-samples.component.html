@@ -1,16 +1,16 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Writing samples</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Writing samples</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     Real cover letters, outreach notes, and bios that ground tailored drafts in your voice.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-2xl p-5">
+  <jae-card class="mt-8 max-w-2xl p-6">
     <jae-skeleton height="8rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-2xl divide-y divide-line">
+  <jae-card class="mt-8 max-w-2xl divide-y divide-line">
     @for (sample of samples(); track sample.id) {
       <div class="p-4">
         @if (editingId() === sample.id) {
@@ -46,8 +46,8 @@
     }
   </jae-card>
 
-  <jae-card class="mt-4 max-w-2xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Add a sample</h3>
+  <jae-card class="mt-4 max-w-2xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Add a sample</h3>
     <div class="mt-4 flex flex-col gap-3">
       <jae-select label="Kind" [options]="kindOptions" [(value)]="newKind" />
       <jae-text-field label="Title" [(value)]="newTitle" />

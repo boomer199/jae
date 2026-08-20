@@ -1,18 +1,18 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">AI provider</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">AI provider</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     JAE scores and drafts with your own AI key. Choose a provider and paste its key. Nothing is spent
     without your confirmation.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-xl p-5">
+  <jae-card class="mt-8 max-w-xl p-6">
     <jae-skeleton height="10rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Provider &amp; API key</h3>
+  <jae-card class="mt-8 max-w-xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Provider &amp; API key</h3>
     <div class="mt-4">
       <jae-select label="Provider" [options]="providerOptions()" [(value)]="provider" />
     </div>
@@ -23,7 +23,7 @@
         [class.bg-muted]="!status()?.configured"
       ></span>
       @if (maskedKey()) {
-        <span class="font-mono text-ink">{{ maskedKey() }}</span>
+        <span class="font-mono tabular-nums text-ink">{{ maskedKey() }}</span>
         <span class="text-xs text-muted">saved</span>
       } @else {
         <span class="text-xs text-muted">No key saved yet</span>
@@ -51,8 +51,8 @@
     <p class="mt-2 text-xs text-muted">Validating checks your key with the selected provider at no token cost.</p>
   </jae-card>
 
-  <jae-card class="mt-6 max-w-xl p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Models</h3>
+  <jae-card class="mt-6 max-w-xl p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Models</h3>
     <p class="mt-1 text-xs text-muted">Which model scores jobs and which one drafts materials.</p>
     <div class="mt-4 flex gap-4">
       <jae-select label="Scoring model" class="flex-1" [options]="modelOptions()" [(value)]="scoringModel" />

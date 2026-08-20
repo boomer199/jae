@@ -1,20 +1,23 @@
 <header>
-  <h1 class="text-2xl font-semibold text-ink">Settings</h1>
-  <p class="mt-1 text-sm text-muted">Configure how JAE discovers, scores, and helps you apply.</p>
+  <p class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.16em] text-muted">Settings</p>
+  <h1 class="mt-1 text-2xl font-semibold tracking-tight text-ink">Configure JAE</h1>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
+    How JAE discovers, scores, and helps you apply — grouped by area.
+  </p>
 </header>
 
-<div class="mt-8 flex gap-10">
-  <nav class="flex w-56 flex-none flex-col gap-6">
+<div class="mt-10 flex gap-12">
+  <nav class="flex w-56 flex-none flex-col gap-7">
     @for (group of groups; track group.heading) {
       <div class="flex flex-col gap-0.5">
-        <p class="mb-1 px-2.5 text-[0.7rem] font-semibold uppercase tracking-wider text-muted">
+        <p class="mb-1.5 px-2.5 font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">
           {{ group.heading }}
         </p>
         @for (link of group.links; track link.path) {
           <a
             [routerLink]="link.path"
-            routerLinkActive="bg-accent-soft text-accent-text"
-            class="rounded-control px-2.5 py-1.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
+            routerLinkActive="bg-accent-soft text-accent-text font-medium"
+            class="rounded-control px-2.5 py-1.5 text-sm text-muted transition-colors hover:bg-raised hover:text-ink"
           >
             {{ link.label }}
           </a>

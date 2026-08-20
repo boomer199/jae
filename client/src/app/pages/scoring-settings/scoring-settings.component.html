@@ -1,7 +1,7 @@
 <div class="flex items-start justify-between gap-4">
   <header>
-    <h2 class="text-lg font-semibold text-ink">Scoring</h2>
-    <p class="mt-1 max-w-prose text-sm text-muted">
+    <h2 class="text-xl font-semibold tracking-tight text-ink">Scoring</h2>
+    <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
       Tune how the free deterministic pass weighs each dimension, and the threshold that gates the
       paid AI pass. Nothing is sent until Save.
     </p>
@@ -25,9 +25,9 @@
     <jae-skeleton height="6rem" />
   </div>
 } @else {
-  <section class="mt-6 rounded-card border border-line bg-surface p-5">
-    <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">AI scoring</h3>
-    <p class="mt-1 text-xs text-muted">
+  <section class="mt-8 rounded-card bg-surface p-6">
+    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">AI scoring</h3>
+    <p class="mt-1.5 text-xs leading-relaxed text-muted">
       Jobs at or above this deterministic score become eligible for the paid AI pass.
     </p>
     <div class="mt-3 flex items-end gap-4">
@@ -72,7 +72,7 @@
       Only jobs discovered in this window are eligible for AI scoring — new users default to 7
       days so a first run doesn't burn spend re-scoring an old backlog.
     </p>
-    <p class="mt-3 font-mono text-sm text-accent-text">
+    <p class="mt-3 font-mono text-sm tabular-nums text-accent-text">
       @if (estimating()) {
         Estimating…
       } @else if (estimateError()) {
@@ -132,7 +132,7 @@
     (cancelled)="cancelAiRun()"
   />
 
-  <div class="mt-6 flex flex-col gap-4">
+  <div class="mt-6 overflow-hidden rounded-card bg-surface divide-y divide-line">
     @for (dim of dims(); track dim.key) {
       <jae-dimension-card [dimension]="dim" (changed)="onDimensionChanged($event)" />
     }

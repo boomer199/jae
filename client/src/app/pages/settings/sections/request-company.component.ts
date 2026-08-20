@@ -10,11 +10,12 @@ import { SourceSuggestion } from '../../../api/models/source-suggestion';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
 
-const STATUS_BADGE_BASE = 'rounded-control px-2 py-0.5 text-xs font-semibold';
+const STATUS_BADGE_BASE =
+  'rounded-control px-2 py-0.5 font-mono text-[0.7rem] font-medium uppercase tracking-[0.1em]';
 const STATUS_BADGE_TONE: Record<string, string> = {
-  pending: 'bg-warn text-bg',
-  approved: 'bg-ok text-on-accent',
-  rejected: 'bg-danger text-on-accent',
+  pending: 'bg-raised text-muted',
+  approved: 'bg-accent-soft text-accent-text',
+  rejected: 'bg-danger/10 text-danger',
 };
 
 @Component({

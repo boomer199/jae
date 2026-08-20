@@ -1,17 +1,17 @@
 <header>
-  <h2 class="text-lg font-semibold text-ink">Resume</h2>
-  <p class="mt-1 max-w-prose text-sm text-muted">
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Resume</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
     Paste your resume as plain text. It grounds tailored materials alongside your facts and
     writing samples.
   </p>
 </header>
 
 @if (loading()) {
-  <jae-card class="mt-6 max-w-2xl p-5">
+  <jae-card class="mt-8 max-w-2xl p-6">
     <jae-skeleton height="18rem" />
   </jae-card>
 } @else {
-  <jae-card class="mt-6 max-w-2xl p-5">
+  <jae-card class="mt-8 max-w-2xl p-6">
     <jae-text-area label="Resume text" [rows]="18" [(value)]="resumeText" />
     <div class="mt-4 flex items-center gap-3 border-t border-line pt-4">
       <button jae-button [disabled]="saving()" (click)="save()">

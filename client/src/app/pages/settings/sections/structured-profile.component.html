@@ -1,20 +1,20 @@
-<section class="mt-10 border-t border-line pt-8">
+<section class="mt-12 border-t border-line pt-10">
   <header>
-    <h2 class="text-lg font-semibold text-ink">Candidate profile</h2>
-    <p class="mt-1 max-w-prose text-sm text-muted">
+    <h2 class="text-xl font-semibold tracking-tight text-ink">Candidate profile</h2>
+    <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
       Structured details that ground scoring and drafting more precisely than free-text facts. List
       fields accept comma or newline separated values.
     </p>
   </header>
 
   @if (loading()) {
-    <jae-card class="mt-6 max-w-3xl p-5">
+    <jae-card class="mt-8 max-w-3xl p-6">
       <jae-skeleton height="20rem" />
     </jae-card>
   } @else {
-    <jae-card class="mt-6 max-w-3xl divide-y divide-line">
+    <jae-card class="mt-8 max-w-3xl divide-y divide-line">
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Identity</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Identity</h3>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-field label="Name" [(value)]="identityName" />
           <jae-text-field label="University" [(value)]="identityUniversity" />
@@ -28,7 +28,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Skills</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Skills</h3>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Languages — expert" [rows]="2" [(value)]="langExpert" />
           <jae-text-area label="Languages — proficient" [rows]="2" [(value)]="langProficient" />
@@ -41,7 +41,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Domains & roles</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Domains & roles</h3>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Domains of interest" [rows]="2" [(value)]="domainsInterested" />
           <jae-text-area label="Preferred role types" [rows]="2" [(value)]="roleTypes" />
@@ -49,7 +49,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Location</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Location</h3>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Current location(s)" [rows]="2" [(value)]="locCurrent" />
           <jae-text-area label="Preferred location(s)" [rows]="2" [(value)]="locPreferred" />
@@ -90,7 +90,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Company</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Company</h3>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-area label="Preferred company stage" [rows]="2" [(value)]="companyStage" />
           <jae-text-area label="Preferred company size" [rows]="2" [(value)]="companySize" />
@@ -100,7 +100,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Compensation</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Compensation</h3>
         <div class="mt-4 grid grid-cols-3 gap-3">
           <jae-text-field label="Rate" type="number" [(value)]="compRate" />
           <jae-text-field label="Minimum base" type="number" [(value)]="compMinBase" />
@@ -119,7 +119,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Work style</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Work style</h3>
         <div class="mt-4 grid grid-cols-3 gap-3">
           <jae-text-area label="Enjoy" [rows]="2" [(value)]="workEnjoy" />
           <jae-text-area label="Avoid" [rows]="2" [(value)]="workAvoid" />
@@ -128,10 +128,10 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Projects</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Projects</h3>
         <div class="mt-4 flex flex-col gap-3">
           @for (project of projects(); track project.id) {
-            <div class="project-row rounded-control border border-line bg-bg p-4">
+            <div class="project-row rounded-control bg-bg p-4">
               <div class="grid grid-cols-2 gap-3">
                 <jae-text-field label="Name" [(value)]="project.name" />
                 <jae-text-field label="Date" [(value)]="project.date" />
@@ -154,7 +154,7 @@
       </section>
 
       <section class="p-5">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">Aspirations</h3>
+        <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Aspirations</h3>
         <div class="mt-4 grid grid-cols-2 gap-3">
           <jae-text-field label="Short-term" [(value)]="aspShortTerm" />
           <jae-text-field label="Long-term" [(value)]="aspLongTerm" />
