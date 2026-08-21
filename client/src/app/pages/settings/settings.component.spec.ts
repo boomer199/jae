@@ -15,7 +15,7 @@ describe('SettingsComponent', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     for (const label of [
       'Candidate Profile',
-      'Anthropic',
+      'AI provider',
       'Writing samples',
       'Role types',
       'Stages',

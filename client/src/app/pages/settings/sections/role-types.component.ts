@@ -2,10 +2,11 @@
  * Settings > Role types section — CRUD UI for the user's job-role-type
  * config (label + auto-slugified key) used to scope job search/scoring.
  */
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SettingsConfigService } from '../../../api/services/settings-config.service';
 import { RoleType } from '../../../api/models/role-type';
+import { ROLE_TYPE_PRESETS, RoleTypePreset } from '../../role-type-presets';
 import { TextFieldComponent } from '../../../ui/text-field/text-field.component';
 import { ButtonComponent } from '../../../ui/button/button.component';
 import { CardComponent } from '../../../ui/card/card.component';
@@ -33,6 +34,14 @@ export class RoleTypesSectionComponent {
   readonly newLabel = signal('');
   readonly adding = signal(false);
 
+  /** Quick-add presets the user hasn't already added (matched by key or case-insensitive name). */
+  readonly presetOptions = computed<RoleTypePreset[]>(() => {
+    const have = new Set(
+      this.roleTypes().flatMap((r) => [r.key, r.display_name?.toLowerCase()].filter(Boolean)),
+    );
+    return ROLE_TYPE_PRESETS.filter((p) => !have.has(p.key) && !have.has(p.label.toLowerCase()));
+  });
+
   readonly editingId = signal<number | null>(null);
   readonly editLabel = signal('');
   readonly savingEdit = signal(false);
@@ -54,6 +63,19 @@ export class RoleTypesSectionComponent {
       );
       this.roleTypes.update((list) => [...list, created]);
       this.newLabel.set('');
+    } finally {
+      this.adding.set(false);
+    }
+  }
+
+  /** One-tap add of a preset role type (from the shared cross-industry list). */
+  async addPreset(preset: RoleTypePreset): Promise<void> {
+    this.adding.set(true);
+    try {
+      const created = await firstValueFrom(
+        this.api.createRoleType({ body: { key: preset.key, display_name: preset.label } }),
+      );
+      this.roleTypes.update((list) => [...list, created]);
     } finally {
       this.adding.set(false);
     }

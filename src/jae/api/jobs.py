@@ -162,11 +162,12 @@ class Jobs(MethodView):
             )
         else:
             query = query.order_by(Job.discovered_at.desc())
-        # Over-fetch one row instead of a full COUNT: len(rows) > per_page tells us another page
-        # exists without a second full-scan of the join. See JobsPageSchema.has_more.
-        rows = query.offset((page - 1) * per_page).limit(per_page + 1).all()
-        has_more = len(rows) > per_page
-        rows = rows[:per_page]
+        # Count the full result set for the header ("N jobs"). order_by(None) drops the ORDER BY
+        # from the count subquery so it doesn't also build a temp sort of the whole join — the
+        # count is a single scan, not the double-scan the ranked page fetch would otherwise cost.
+        total = query.order_by(None).count()
+        rows = query.offset((page - 1) * per_page).limit(per_page).all()
+        has_more = (page - 1) * per_page + len(rows) < total
         return {
             "items": [
                 {
@@ -185,6 +186,7 @@ class Jobs(MethodView):
             ],
             "page": page,
             "per_page": per_page,
+            "total": total,
             "has_more": has_more,
         }
 

@@ -3,7 +3,7 @@
  * indicator, wrapping every authenticated JAE page.
  */
 
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthIndicatorComponent } from './health-indicator.component';
 import { NAV_GROUPS, NavItem } from './nav';
@@ -33,6 +33,15 @@ export class ShellComponent {
   protected readonly emailVerified = this.auth.emailVerified;
   protected readonly resendingVerification = signal(false);
   protected readonly verificationResent = signal(false);
+
+  constructor() {
+    // Fix the viewport to the shell so only <main> scrolls — otherwise tall content (a full
+    // pipeline column) lets the whole document scroll and drags the sticky sidebar off-screen.
+    // Scoped to the shell's lifetime so public pages (home/login) keep normal document scroll.
+    const html = document.documentElement;
+    html.classList.add('jae-shell-locked');
+    inject(DestroyRef).onDestroy(() => html.classList.remove('jae-shell-locked'));
+  }
 
   /** Re-send the verification email for the signed-in user. Never blocks anything — it's a nudge. */
   protected resendVerification(): void {

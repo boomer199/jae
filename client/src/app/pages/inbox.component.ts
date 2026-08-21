@@ -1,19 +1,17 @@
 /**
  * Job Inbox — a keyboard-first triage surface over GET /api/jobs: review-status tabs, per-row +
  * bulk Track/Reject, search/structured filters (title/location/source/score/date)/sort/infinite-
- * scroll, plus Run-discovery/Run-AI-scoring actions with polling.
+ * scroll, plus a Run-AI-scoring action with polling.
  */
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { Subscription, switchMap, timer } from 'rxjs';
 import { JobsService } from '../api/services/jobs.service';
-import { DiscoveryService } from '../api/services/discovery.service';
 import { ScoringService } from '../api/services/scoring.service';
 import { TriageService } from '../api/services/triage.service';
 import { JobListItem } from '../api/models/job-list-item';
 import { ListJobs$Params } from '../api/fn/jobs/list-jobs';
-import { RunProgress } from '../api/models/run-progress';
 import { AiEstimate } from '../api/models/ai-estimate';
 import { AiRunProgress } from '../api/models/ai-run-progress';
 import { TagComponent } from '../ui/tag/tag.component';
@@ -49,11 +47,8 @@ const REVIEW_STATUS_OPTIONS: { value: ReviewStatus; label: string }[] = [
 ];
 
 const SEARCH_DEBOUNCE_MS = 300;
-const DISCOVERY_POLL_MS = 1500;
 const AI_POLL_MS = 1500;
 const NO_KEY_MESSAGE = 'Add your Anthropic key in Settings';
-const DISCOVERY_START_ERROR = 'Could not start discovery.';
-const DISCOVERY_POLL_ERROR = 'Lost connection while checking discovery progress.';
 const AI_ESTIMATE_ERROR = 'Could not load the AI cost estimate.';
 const AI_RUN_ERROR = 'Could not start AI scoring.';
 const AI_POLL_ERROR = 'Lost connection while checking AI scoring progress.';
@@ -85,7 +80,6 @@ function parseScoreInput(value: string): number | null {
 })
 export class InboxComponent implements OnDestroy {
   private readonly api = inject(JobsService);
-  private readonly discoveryApi = inject(DiscoveryService);
   private readonly scoringApi = inject(ScoringService);
   private readonly triageApi = inject(TriageService);
   private readonly router = inject(Router);
@@ -97,8 +91,8 @@ export class InboxComponent implements OnDestroy {
   private readonly initial = this.prefs.snapshot();
 
   readonly items = signal<JobListItem[]>([]);
-  // Whether the server has another page beyond what's loaded (replaces an exact total — the
-  // backend no longer runs a full COUNT to produce the inbox list; see JobsPageSchema.has_more).
+  // Full result-set size (shown as "N jobs" at the top) + whether more pages remain to load.
+  readonly total = signal(0);
   readonly hasMore = signal(false);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
@@ -178,18 +172,12 @@ export class InboxComponent implements OnDestroy {
   });
 
   readonly countLabel = computed(() => {
-    const n = this.items().length;
-    // The exact total isn't fetched anymore; show the loaded count with a "+" when more remain.
-    const suffix = this.hasMore() ? '+' : '';
-    return `${n === 1 ? '1 job' : `${n} jobs`}${suffix}`;
+    const n = this.total();
+    return n === 1 ? '1 job' : `${n} jobs`;
   });
 
   readonly sortDescription = computed(() => SORT_DESCRIPTIONS[this.sort()]);
 
-  readonly discoveryStarting = signal(false);
-  readonly discoveryProgress = signal<RunProgress | null>(null);
-  readonly discoveryError = signal<string | null>(null);
-  readonly discoveryRunning = computed(() => this.discoveryProgress()?.status === 'running');
 
   readonly loadingEstimate = signal(false);
   readonly showCostConfirm = signal(false);
@@ -205,7 +193,6 @@ export class InboxComponent implements OnDestroy {
   private page = 1;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly filterTimers: Partial<Record<string, ReturnType<typeof setTimeout>>> = {};
-  private discoveryPollSub: Subscription | null = null;
   private aiPollSub: Subscription | null = null;
   private sentinelObserver: IntersectionObserver | null = null;
 
@@ -246,7 +233,6 @@ export class InboxComponent implements OnDestroy {
   ngOnDestroy(): void {
     clearTimeout(this.searchTimer);
     for (const timer of Object.values(this.filterTimers)) clearTimeout(timer);
-    this.discoveryPollSub?.unsubscribe();
     this.aiPollSub?.unsubscribe();
     this.sentinelObserver?.disconnect();
   }
@@ -438,23 +424,6 @@ export class InboxComponent implements OnDestroy {
     event.preventDefault();
   }
 
-  runDiscovery(): void {
-    if (this.discoveryRunning() || this.discoveryStarting()) return;
-    this.discoveryError.set(null);
-    this.discoveryStarting.set(true);
-    this.discoveryApi.startDiscoveryRun().subscribe({
-      next: (res) => {
-        this.discoveryStarting.set(false);
-        this.discoveryProgress.set({ status: 'running', done: 0, total: 0, stage: 'starting' });
-        this.pollDiscovery(res.token ?? '');
-      },
-      error: () => {
-        this.discoveryStarting.set(false);
-        this.discoveryError.set(DISCOVERY_START_ERROR);
-      },
-    });
-  }
-
   requestAiScoring(): void {
     if (this.aiRunning() || this.aiStarting()) return;
     this.aiRunError.set(null);
@@ -494,28 +463,6 @@ export class InboxComponent implements OnDestroy {
         this.aiRunError.set(err.status === 422 ? NO_KEY_MESSAGE : AI_RUN_ERROR);
       },
     });
-  }
-
-  private pollDiscovery(token: string): void {
-    this.discoveryPollSub?.unsubscribe();
-    this.discoveryPollSub = timer(0, DISCOVERY_POLL_MS)
-      .pipe(switchMap(() => this.discoveryApi.getDiscoveryRunProgress({ token })))
-      .subscribe({
-        next: (progress) => {
-          this.discoveryProgress.set(progress);
-          if (progress.status === 'done' || progress.status === 'error') {
-            this.discoveryPollSub?.unsubscribe();
-            this.discoveryPollSub = null;
-            this.resetAndFetch();
-          }
-        },
-        error: () => {
-          this.discoveryPollSub?.unsubscribe();
-          this.discoveryPollSub = null;
-          this.discoveryProgress.set(null);
-          this.discoveryError.set(DISCOVERY_POLL_ERROR);
-        },
-      });
   }
 
   private pollAiRun(token: string): void {
@@ -577,6 +524,7 @@ export class InboxComponent implements OnDestroy {
         this.listError.set(null);
         const newItems = res.items ?? [];
         this.items.update((current) => (isFirst ? newItems : [...current, ...newItems]));
+        this.total.set(res.total ?? this.items().length);
         this.hasMore.set(res.has_more ?? false);
         this.page = page;
         this.loading.set(false);

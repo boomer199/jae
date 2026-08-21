@@ -219,49 +219,43 @@
       </div>
     }
 
-    <!-- Step 5: Scoring preset -->
+    <!-- Step 5: Scoring (walkthrough — users tune it themselves) -->
     @if (step() === 'scoring') {
-      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">How should JAE rank jobs?</h1>
-      <p class="mb-5 max-w-prose text-sm text-muted">
-        Pick a starting point and JAE ranks every job it finds to match. You can fine-tune all of
-        this later in Settings → Scoring.
+      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">How JAE ranks your jobs</h1>
+      <p class="mb-4 max-w-prose text-sm text-muted">
+        Every job JAE finds gets a 0–100 fit score, and your inbox is sorted best-first. It works
+        out of the box — but a couple of minutes of setup makes it much sharper.
       </p>
 
-      <div class="flex flex-col gap-2">
-        @for (preset of presets(); track preset.key) {
-          <button
-            type="button"
-            class="flex items-start gap-3 rounded-control border border-line px-3 py-2.5 text-left hover:bg-raised"
-            [class.bg-accent-soft]="selectedPreset() === preset.key"
-            [class.border-accent]="selectedPreset() === preset.key"
-            (click)="selectedPreset.set(preset.key!)"
-          >
-            <span
-              class="mt-0.5 flex size-4 flex-none items-center justify-center rounded-full border border-line text-[10px] text-on-accent"
-              [class.bg-accent]="selectedPreset() === preset.key"
-            >
-              @if (selectedPreset() === preset.key) { ✓ }
-            </span>
-            <span class="min-w-0">
-              <span class="block text-sm font-medium text-ink">{{ preset.label }}</span>
-              <span class="block text-xs text-muted">{{ preset.description }}</span>
-            </span>
-          </button>
-        }
-      </div>
+      <ol class="flex flex-col gap-3">
+        <li class="flex gap-3">
+          <span class="mt-0.5 flex size-5 flex-none items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">1</span>
+          <p class="text-sm text-muted">
+            <span class="font-medium text-ink">Fill in your Candidate Profile.</span> Skills,
+            seniority, locations, comp — the more you add, the better every score and AI draft.
+          </p>
+        </li>
+        <li class="flex gap-3">
+          <span class="mt-0.5 flex size-5 flex-none items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">2</span>
+          <p class="text-sm text-muted">
+            <span class="font-medium text-ink">Tune what matters in Settings → Scoring.</span>
+            Drag each dimension's importance up or down. The defaults never exclude jobs.
+          </p>
+        </li>
+        <li class="flex gap-3">
+          <span class="mt-0.5 flex size-5 flex-none items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">3</span>
+          <p class="text-sm text-muted">
+            <span class="font-medium text-ink">Use "must-have" sparingly.</span> Mark a dimension a
+            must-have only when you truly want jobs that miss it pushed to the bottom.
+          </p>
+        </li>
+      </ol>
 
       <div class="mt-6 flex items-center justify-between">
         <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('roles')">
           Back
         </button>
-        <div class="flex items-center gap-3">
-          <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('key')">
-            Skip
-          </button>
-          <button jae-button [disabled]="savingScoring()" (click)="continueFromScoring()">
-            {{ savingScoring() ? 'Saving…' : 'Continue' }}
-          </button>
-        </div>
+        <button jae-button (click)="continueFromScoring()">Got it</button>
       </div>
     }
 
@@ -289,6 +283,16 @@
         }
       </div>
       <p class="mt-2 text-xs text-muted">Validating checks your key with Anthropic at no token cost.</p>
+
+      <div class="mt-6 rounded-control border border-line bg-bg p-4">
+        <p class="text-sm font-medium text-ink">When you finish</p>
+        <p class="mt-1 text-sm leading-relaxed text-muted">
+          JAE starts scoring the job catalog against your profile — your inbox fills with ranked
+          jobs within a minute or two. Then take a few minutes in <span class="text-ink">Settings</span>
+          to explore: the more you fill in (Candidate Profile, Scoring, Writing samples), the sharper
+          your matches and the AI-tailored résumés and cover letters become.
+        </p>
+      </div>
 
       <div class="mt-6 flex items-center justify-between">
         <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('scoring')">

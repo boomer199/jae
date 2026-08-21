@@ -11,7 +11,7 @@ import { MaterialsService } from '../api/services/materials.service';
 import { ScoringService } from '../api/services/scoring.service';
 import { SettingsConfigService } from '../api/services/settings-config.service';
 import { SettingsCoreService } from '../api/services/settings-core.service';
-import { ScoringPreset } from '../api/models/scoring-preset';
+import { ROLE_TYPE_PRESETS } from './role-type-presets';
 import { TextFieldComponent } from '../ui/text-field/text-field.component';
 import { TextAreaComponent } from '../ui/text-area/text-area.component';
 import { SelectComponent, SelectOption } from '../ui/select/select.component';
@@ -39,25 +39,10 @@ const STEPS: StepMeta[] = [
   { key: 'key', label: 'API key', required: false },
 ];
 
-// Common targets a new user can pick with one tap. Each becomes a RoleType (key + display_name)
-// that JAE hunts for in discovery and scores every posting against (the role_match dimension +
-// the AI prompt). Users can still add their own below.
-const SUGGESTIONS: RoleSuggestion[] = [
-  { key: 'swe_intern', label: 'Software Engineer — Internship' },
-  { key: 'swe_newgrad', label: 'Software Engineer — New Grad' },
-  { key: 'software_engineer', label: 'Software Engineer' },
-  { key: 'frontend_engineer', label: 'Frontend Engineer' },
-  { key: 'backend_engineer', label: 'Backend Engineer' },
-  { key: 'fullstack_engineer', label: 'Full-Stack Engineer' },
-  { key: 'ml_engineer', label: 'Machine Learning Engineer' },
-  { key: 'data_scientist', label: 'Data Scientist' },
-  { key: 'data_engineer', label: 'Data Engineer' },
-  { key: 'data_analyst', label: 'Data Analyst' },
-  { key: 'devops_sre', label: 'DevOps / SRE' },
-  { key: 'mobile_engineer', label: 'Mobile Engineer' },
-  { key: 'product_manager', label: 'Product Manager' },
-  { key: 'security_engineer', label: 'Security Engineer' },
-];
+// Common targets a new user can pick with one tap (shared with Settings → Role types). Each becomes
+// a RoleType that JAE hunts for in discovery and scores every posting against. Cross-industry, not
+// just tech — users can still add their own below.
+const SUGGESTIONS: RoleSuggestion[] = ROLE_TYPE_PRESETS;
 
 const DEGREE_OPTIONS: SelectOption[] = [
   { value: '', label: 'Select…' },
@@ -144,10 +129,6 @@ export class WelcomeComponent {
   readonly savingRoles = signal(false);
   readonly rolesError = signal('');
 
-  // Step 5 — scoring preset (mirrors Settings → Scoring; a one-tap starting point)
-  readonly presets = signal<ScoringPreset[]>([]);
-  readonly selectedPreset = signal('balanced');
-  readonly savingScoring = signal(false);
 
   // Step 5 — API key
   readonly apiKey = signal('');
@@ -156,7 +137,6 @@ export class WelcomeComponent {
   readonly validation = signal<{ ok: boolean; error: string | null } | null>(null);
 
   constructor() {
-    this.scoringApi.listScoringPresets().subscribe((presets) => this.presets.set(presets));
     this.coreApi.getProfile().subscribe((profile) => {
       this.facts = profile.facts ?? '';
       this.structuredProfile = asRecord(profile.structured_profile);
@@ -299,21 +279,9 @@ export class WelcomeComponent {
     }
   }
 
-  // ----- Step 5: scoring preset -----------------------------------------------------------
-  presetDescription(): string {
-    return this.presets().find((p) => p.key === this.selectedPreset())?.description ?? '';
-  }
-
-  async continueFromScoring(): Promise<void> {
-    this.savingScoring.set(true);
-    try {
-      await firstValueFrom(
-        this.scoringApi.applyScoringPreset({ body: { preset: this.selectedPreset() } }),
-      );
-      this.step.set('key');
-    } finally {
-      this.savingScoring.set(false);
-    }
+  // ----- Step 5: scoring (explainer only; users tune it themselves in Settings) -----------
+  continueFromScoring(): void {
+    this.step.set('key');
   }
 
   // ----- Step 6: API key ------------------------------------------------------------------
@@ -345,10 +313,19 @@ export class WelcomeComponent {
         this.savingKey.set(false);
       }
     }
+    this.kickBacklogScoring();
     await this.router.navigateByUrl('/dashboard');
   }
 
   async skip(): Promise<void> {
+    this.kickBacklogScoring();
     await this.router.navigateByUrl('/dashboard');
+  }
+
+  /** Kick off deterministic scoring of the catalog backlog against the new user's profile so their
+   * inbox fills with ranked jobs instead of an unscored pile. Best-effort, fire-and-forget — the
+   * inbox also tops up scoring lazily on load. */
+  private kickBacklogScoring(): void {
+    this.scoringApi.runDeterministicScoring().subscribe({ error: () => undefined });
   }
 }

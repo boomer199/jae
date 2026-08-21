@@ -1,7 +1,10 @@
 <header>
   <h2 class="text-xl font-semibold tracking-tight text-ink">Role types</h2>
   <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
-    The roles you're targeting. Inactive roles stay in your history but drop out of new scoring.
+    Role types are the jobs you're targeting. JAE hunts for postings that match them and ranks
+    every job it finds by how well it fits — so adding the roles you actually want gives you
+    broader, better-matched results. Inactive roles stay in your history but drop out of new
+    scoring.
   </p>
 </header>
 
@@ -41,6 +44,27 @@
       <p class="px-4 py-3 text-sm text-muted">No role types yet — add one below.</p>
     }
   </jae-card>
+
+  @if (presetOptions().length) {
+    <div class="mt-4 max-w-xl">
+      <p class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">
+        Quick add
+      </p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        @for (preset of presetOptions(); track preset.key) {
+          <button
+            jae-button
+            variant="ghost"
+            type="button"
+            [disabled]="adding()"
+            (click)="addPreset(preset)"
+          >
+            + {{ preset.label }}
+          </button>
+        }
+      </div>
+    </div>
+  }
 
   <jae-card class="mt-4 flex max-w-xl items-end gap-3 p-4">
     <jae-text-field label="New role type" [(value)]="newLabel" class="flex-1" />

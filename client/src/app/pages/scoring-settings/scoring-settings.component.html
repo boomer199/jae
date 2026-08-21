@@ -26,23 +26,12 @@
   </div>
 } @else {
   <section class="mt-8">
-    <h3 class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Start from a preset</h3>
-    <p class="mt-1.5 text-xs leading-relaxed text-muted">Fills the fields below — you can fine-tune after.</p>
-    <div class="mt-3 max-w-xs">
-      <jae-select label="Preset" [options]="presetOptions()" [value]="selectedPreset()" (valueChange)="onPresetChange($event)" />
-    </div>
-    @if (applyingPreset()) {
-      <p class="mt-2 text-xs text-muted">Applying…</p>
-    } @else if (presetError()) {
-      <p class="mt-2 text-xs font-semibold text-danger">{{ presetError() }}</p>
-    } @else if (presetDescription()) {
-      <p class="mt-2 max-w-prose text-xs leading-relaxed text-muted">{{ presetDescription() }}</p>
-    }
-  </section>
-
-  <section class="mt-8">
     <h3 class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">What matters to you</h3>
-    <p class="mt-1.5 text-xs leading-relaxed text-muted">The free deterministic pass — tune each dimension below.</p>
+    <p class="mt-1.5 max-w-prose text-xs leading-relaxed text-muted">
+      The free deterministic pass — tune each dimension below. The defaults are balanced and won't
+      exclude anything; make a dimension a must-have only when you truly want jobs that miss it
+      skipped.
+    </p>
     <div class="mt-3 overflow-hidden rounded-card bg-surface divide-y divide-line">
       @for (dim of dims(); track dim.key) {
         <jae-dimension-card [dimension]="dim" (changed)="onDimensionChanged($event)" />
@@ -51,17 +40,11 @@
   </section>
 
   <section class="mt-8 rounded-card bg-surface p-6">
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="min-w-0">
-        <h3 class="text-base font-semibold text-ink">Preview — your top jobs</h3>
-        <p class="mt-1 text-xs leading-relaxed text-muted">
-          @if (previewing()) {
-            Updating…
-          } @else if (hasPreviewed()) {
-            Re-ranked from {{ previewScoredCount() }} scored {{ previewScoredCount() === 1 ? 'job' : 'jobs' }}.
-          } @else {
-            Adjust anything above to see your jobs re-rank.
-          }
+        <h3 class="text-base font-semibold text-ink">Apply your changes</h3>
+        <p class="mt-1 max-w-prose text-xs leading-relaxed text-muted">
+          Save keeps your settings; re-score applies them to every job now, so your inbox re-ranks.
         </p>
       </div>
       <div class="flex flex-col items-end gap-1">
@@ -76,36 +59,6 @@
         }
       </div>
     </div>
-
-    @if (previewError()) {
-      <p class="mt-4 text-sm font-semibold text-danger">{{ previewError() }}</p>
-    } @else if (hasPreviewed() && previewScoredCount() === 0) {
-      <p class="mt-4 rounded-control border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
-        Score some jobs first to see a live preview.
-      </p>
-    } @else if (previewItems().length > 0) {
-      <ol class="mt-4 divide-y divide-line">
-        @for (item of previewItems(); track $index) {
-          <li class="flex items-center justify-between gap-3 py-2">
-            <span class="flex min-w-0 items-baseline gap-1">
-              <span class="w-6 shrink-0 font-mono text-xs tabular-nums text-muted">{{ $index + 1 }}</span>
-              <span class="truncate text-sm text-ink">
-                <span class="font-medium">{{ item.company }}</span>
-                <span class="text-muted"> · {{ item.title }}</span>
-              </span>
-            </span>
-            <span class="shrink-0 font-mono text-sm tabular-nums text-accent-text">{{ round(item.score) }}</span>
-          </li>
-        }
-      </ol>
-    }
-
-    <p class="mt-3 text-xs leading-relaxed text-muted">
-      Preview reflects weight + must-have changes. Keyword edits need a re-score.
-    </p>
-    <p class="mt-1 text-xs leading-relaxed text-muted">
-      Re-score now applies keyword/threshold changes to every job.
-    </p>
   </section>
 
   <hr class="mt-10 border-line" />

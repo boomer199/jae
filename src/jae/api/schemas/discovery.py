@@ -74,10 +74,8 @@ class JobsPageSchema(Schema):
     items = fields.List(fields.Nested(JobListItemSchema))
     page = fields.Integer()
     per_page = fields.Integer()
-    # `has_more` replaces an exact `total`: computing the count meant a second full scan of the
-    # ~82k-active-row job⟕user-state join per request (the dominant cost of the inbox load). We
-    # instead over-fetch one row and report whether another page exists, which the infinite
-    # scroll is all it needs.
+    # Full result-set count for the "N jobs" header (counted without ORDER BY to avoid a temp sort).
+    total = fields.Integer()
     has_more = fields.Boolean()
 
 

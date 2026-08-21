@@ -10,9 +10,6 @@
     </p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
-    <button jae-button variant="ghost" [disabled]="discoveryRunning() || discoveryStarting()" (click)="runDiscovery()">
-      {{ discoveryStarting() ? 'Starting…' : discoveryRunning() ? 'Running…' : 'Run discovery' }}
-    </button>
     <button
       jae-button
       variant="ghost"
@@ -24,28 +21,8 @@
   </div>
 </header>
 
-@if (discoveryError()) {
-  <p class="mt-3 text-xs font-medium text-danger">{{ discoveryError() }}</p>
-}
 @if (aiRunError()) {
   <p class="mt-3 text-xs font-medium text-danger">{{ aiRunError() }}</p>
-}
-
-@if (discoveryProgress(); as progress) {
-  <div class="mt-4 rounded-card bg-surface p-4">
-    <div class="flex items-center justify-between gap-3">
-      <span class="text-sm font-medium text-ink">Discovery — {{ progress.stage ?? 'Working…' }}</span>
-      <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{{ progress.status }}</span>
-    </div>
-    <div class="mt-2 h-1.5 overflow-hidden rounded-control bg-raised">
-      <div
-        class="h-full bg-accent transition-[width] duration-300"
-        [class.animate-pulse]="progress.status === 'running' && !progress.total"
-        [style.width.%]="progress.total ? ((progress.done ?? 0) / progress.total) * 100 : 8"
-      ></div>
-    </div>
-    <div class="mt-1.5 font-mono text-xs tabular-nums text-muted">{{ progress.done ?? 0 }} / {{ progress.total || '…' }}</div>
-  </div>
 }
 
 @if (aiProgress(); as progress) {

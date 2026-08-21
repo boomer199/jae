@@ -445,34 +445,7 @@ describe('InboxComponent', () => {
     expect(listJobsSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('Run discovery starts a run, polls progress to done, and refetches the list', async () => {
-    vi.useFakeTimers();
-    try {
-      const { fixture, http } = setup();
-      flushInitialJobs(http);
-      fixture.detectChanges();
-
-      const el = () => fixture.nativeElement as HTMLElement;
-      const runButton = findButton(el(), 'Run discovery');
-      runButton.dispatchEvent(new Event('click'));
-
-      http.expectOne((r) => r.url.endsWith('/api/discovery/run') && r.method === 'POST').flush({ token: 'tok-disc' });
-      await vi.advanceTimersByTimeAsync(0);
-      fixture.detectChanges();
-
-      http
-        .expectOne((r) => r.url.endsWith('/api/discovery/runs/tok-disc'))
-        .flush({ status: 'done', done: 3, total: 3, stage: 'done' });
-      fixture.detectChanges();
-
-      flushInitialJobs(http);
-      fixture.detectChanges();
-
-      expect(el().textContent).toContain('done');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  // (Run discovery removed — discovery is a global crawl users can't trigger.)
 
   it('Run AI scoring estimates, shows the cost-confirm dialog, confirms with expected_count, and polls to done', async () => {
     vi.useFakeTimers();

@@ -15,3 +15,13 @@ h1, h2, h3, h4 {
   letter-spacing: -0.011em;
   text-wrap: balance;
 }
+
+/* While the authenticated app shell is mounted, the viewport is fixed and only <main> scrolls.
+   Without this the document itself can scroll on tall content (e.g. a full pipeline column),
+   dragging the sticky sidebar off-screen. Toggled by ShellComponent so public pages still scroll
+   normally. */
+html.jae-shell-locked,
+html.jae-shell-locked body {
+  height: 100%;
+  overflow: hidden;
+}

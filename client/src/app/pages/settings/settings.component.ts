@@ -42,7 +42,7 @@ const GROUPS: SettingsGroup[] = [
   {
     heading: 'AI & alerts',
     links: [
-      { label: 'Anthropic', path: 'anthropic' },
+      { label: 'AI provider', path: 'anthropic' },
       { label: 'Notifications', path: 'notifications' },
       { label: 'Email intake', path: 'email-intake' },
     ],

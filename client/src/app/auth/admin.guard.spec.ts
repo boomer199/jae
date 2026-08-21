@@ -1,13 +1,12 @@
-/** Unit tests for adminGuard — allows when GET /api/admin/stats succeeds, redirects to /dashboard
- * when it 403s (the non-admin path). */
+/** Unit tests for adminGuard — allows when the loaded /me setup marks the user an admin, and
+ * redirects everyone else to /dashboard. */
 import { vi } from 'vitest';
-import { of, throwError } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { adminGuard } from './admin.guard';
-import { AdminService } from '../api/services/admin.service';
+import { AuthStore } from './auth.service';
 
 function run(): Promise<boolean | ReturnType<Router['parseUrl']>> {
   return TestBed.runInInjectionContext(() =>
@@ -26,15 +25,25 @@ describe('adminGuard', () => {
     });
   });
 
-  it('allows an admin (stats probe succeeds)', async () => {
-    vi.spyOn(TestBed.inject(AdminService), 'adminGetStats').mockReturnValue(of({}));
+  it('allows an admin (loaded setup says is_admin)', async () => {
+    const auth = TestBed.inject(AuthStore);
+    auth.setup.set({ has_api_key: true, role_type_count: 1, is_admin: true });
     expect(await run()).toBe(true);
   });
 
-  it('redirects a non-admin to /dashboard (stats probe 403s)', async () => {
-    vi.spyOn(TestBed.inject(AdminService), 'adminGetStats').mockReturnValue(
-      throwError(() => ({ status: 403 })),
-    );
+  it('redirects a non-admin to /dashboard', async () => {
+    const auth = TestBed.inject(AuthStore);
+    auth.setup.set({ has_api_key: true, role_type_count: 1, is_admin: false });
     expect(String(await run())).toContain('/dashboard');
+  });
+
+  it('loads /me once when setup is not yet available, then checks admin', async () => {
+    const auth = TestBed.inject(AuthStore);
+    // setup starts null; loadMe is stubbed to populate an admin setup.
+    const loadMe = vi.spyOn(auth, 'loadMe').mockImplementation(async () => {
+      auth.setup.set({ has_api_key: true, role_type_count: 1, is_admin: true });
+    });
+    expect(await run()).toBe(true);
+    expect(loadMe).toHaveBeenCalledTimes(1);
   });
 });
