@@ -271,6 +271,17 @@ export class NotificationsSectionComponent {
   readonly connecting = signal(false);
   readonly connectError = signal<string | null>(null);
 
+  // Edit-Slack-channel form. The webhook is never returned (only a masked hint), so the URL field
+  // starts blank and is only sent when the user types a replacement — otherwise the webhook is kept.
+  readonly editingChannelId = signal<number | null>(null);
+  readonly editWebhookUrl = signal('');
+  readonly editQuietStart = signal('');
+  readonly editQuietEnd = signal('');
+  readonly editTimezone = signal('UTC');
+  readonly editChannelActive = signal(true);
+  readonly savingChannelEdit = signal(false);
+  readonly editChannelError = signal<string | null>(null);
+
   // Test-ping
   readonly testingChannelId = signal<number | null>(null);
   readonly testResults = signal<Record<number, TestPingState>>({});
@@ -432,6 +443,49 @@ export class NotificationsSectionComponent {
     this.channelsApi.deleteChannel({ channel_id: channelId }).subscribe(() => {
       this.channels.update((list) => list.filter((c) => c.id !== channelId));
     });
+  }
+
+  /** Open the inline edit form for a channel, seeding quiet hours / timezone / active from it.
+   * The webhook URL stays blank (it's never returned) and is only changed if the user types one. */
+  startEditChannel(channel: NotificationChannel): void {
+    this.editingChannelId.set(channel.id ?? null);
+    this.editWebhookUrl.set('');
+    this.editQuietStart.set(channel.quiet_start ?? '');
+    this.editQuietEnd.set(channel.quiet_end ?? '');
+    this.editTimezone.set(channel.timezone ?? 'UTC');
+    this.editChannelActive.set(channel.is_active ?? true);
+    this.editChannelError.set(null);
+  }
+
+  cancelEditChannel(): void {
+    this.editingChannelId.set(null);
+  }
+
+  async saveChannelEdit(channelId: number): Promise<void> {
+    this.savingChannelEdit.set(true);
+    this.editChannelError.set(null);
+    const webhookUrl = this.editWebhookUrl().trim();
+    try {
+      const updated = await firstValueFrom(
+        this.channelsApi.updateChannel({
+          channel_id: channelId,
+          body: {
+            // Only send the webhook if the user typed a replacement — blank means keep the current.
+            ...(webhookUrl ? { webhook_url: webhookUrl } : {}),
+            quiet_start: this.editQuietStart().trim() || null,
+            quiet_end: this.editQuietEnd().trim() || null,
+            timezone: this.editTimezone().trim() || 'UTC',
+            is_active: this.editChannelActive(),
+          },
+        }),
+      );
+      this.channels.update((list) => list.map((c) => (c.id === channelId ? updated : c)));
+      this.editingChannelId.set(null);
+    } catch {
+      this.editChannelError.set('Could not save changes. Check the fields and try again.');
+    } finally {
+      this.savingChannelEdit.set(false);
+    }
   }
 
   toggleNewChannel(channelId: number, checked: boolean): void {

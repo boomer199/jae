@@ -39,42 +39,82 @@
     <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">Slack channels</h3>
     <jae-card class="mt-3 divide-y divide-line">
       @for (channel of channels(); track channel.id) {
-        <div class="flex items-center justify-between gap-4 p-4">
-          <div class="min-w-0">
+        @if (editingChannelId() === channel.id) {
+          <div class="flex flex-col gap-3 p-4">
+            <jae-text-field
+              label="New webhook URL (leave blank to keep current)"
+              [(value)]="editWebhookUrl"
+            />
+            <div class="flex flex-wrap gap-3">
+              <jae-text-field label="Quiet hours start (HH:MM)" [(value)]="editQuietStart" class="w-48" />
+              <jae-text-field label="Quiet hours end (HH:MM)" [(value)]="editQuietEnd" class="w-48" />
+              <jae-text-field label="Timezone" [(value)]="editTimezone" class="w-40" />
+            </div>
+            <label class="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                aria-label="Channel active"
+                class="h-4 w-4 rounded-control border border-line bg-surface accent-accent"
+                [checked]="editChannelActive()"
+                (change)="editChannelActive.set($any($event.target).checked)"
+              />
+              Active (send notifications to this channel)
+            </label>
+            @if (editChannelError()) {
+              <p class="text-xs font-semibold text-danger">{{ editChannelError() }}</p>
+            }
             <div class="flex items-center gap-2">
-              <span class="font-semibold text-ink">{{ channel.type }}</span>
-              @if (!channel.is_active) {
-                <span class="text-xs font-medium text-muted">(inactive)</span>
+              <button
+                jae-button
+                [disabled]="savingChannelEdit()"
+                (click)="saveChannelEdit(channel.id!)"
+              >
+                {{ savingChannelEdit() ? 'Saving…' : 'Save changes' }}
+              </button>
+              <button jae-button variant="ghost" [disabled]="savingChannelEdit()" (click)="cancelEditChannel()">
+                Cancel
+              </button>
+            </div>
+          </div>
+        } @else {
+          <div class="flex items-center justify-between gap-4 p-4">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-ink">{{ channel.type }}</span>
+                @if (!channel.is_active) {
+                  <span class="text-xs font-medium text-muted">(inactive)</span>
+                }
+              </div>
+              <p class="mt-1 truncate font-mono text-xs text-muted">{{ channel.config_hint }}</p>
+              @if (channel.quiet_start || channel.quiet_end) {
+                <p class="mt-1 text-xs text-muted">
+                  Quiet hours {{ channel.quiet_start || '—' }}–{{ channel.quiet_end || '—' }} ({{ channel.timezone }})
+                </p>
+              }
+              @if (testResult(channel.id); as result) {
+                <p
+                  class="mt-1.5 text-xs font-semibold"
+                  [class.text-ok]="result.ok"
+                  [class.text-danger]="!result.ok"
+                >
+                  {{ result.ok ? 'Test ping sent.' : 'Test ping failed: ' + (result.error || 'unknown error') }}
+                </p>
               }
             </div>
-            <p class="mt-1 truncate font-mono text-xs text-muted">{{ channel.config_hint }}</p>
-            @if (channel.quiet_start || channel.quiet_end) {
-              <p class="mt-1 text-xs text-muted">
-                Quiet hours {{ channel.quiet_start || '—' }}–{{ channel.quiet_end || '—' }} ({{ channel.timezone }})
-              </p>
-            }
-            @if (testResult(channel.id); as result) {
-              <p
-                class="mt-1.5 text-xs font-semibold"
-                [class.text-ok]="result.ok"
-                [class.text-danger]="!result.ok"
+            <div class="flex flex-none items-center gap-2">
+              <button jae-button variant="ghost" (click)="startEditChannel(channel)">Edit channel</button>
+              <button
+                jae-button
+                variant="ghost"
+                [disabled]="testingChannelId() === channel.id"
+                (click)="testPing(channel.id!)"
               >
-                {{ result.ok ? 'Test ping sent.' : 'Test ping failed: ' + (result.error || 'unknown error') }}
-              </p>
-            }
+                {{ testingChannelId() === channel.id ? 'Pinging…' : 'Send test ping' }}
+              </button>
+              <button jae-button variant="danger" (click)="removeChannel(channel.id!)">Delete</button>
+            </div>
           </div>
-          <div class="flex flex-none items-center gap-2">
-            <button
-              jae-button
-              variant="ghost"
-              [disabled]="testingChannelId() === channel.id"
-              (click)="testPing(channel.id!)"
-            >
-              {{ testingChannelId() === channel.id ? 'Pinging…' : 'Send test ping' }}
-            </button>
-            <button jae-button variant="danger" (click)="removeChannel(channel.id!)">Delete</button>
-          </div>
-        </div>
+        }
       } @empty {
         <p class="p-4 text-sm text-muted">No Slack channel connected yet.</p>
       }

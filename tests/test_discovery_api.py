@@ -512,7 +512,8 @@ def test_jobs_list_search_and_date_filter_combine_with_sort_and_pagination(
         "/api/jobs?q=stripe&posted_after=2026-01-01&sort=deterministic_score&per_page=1&page=1",
         headers=h,
     ).get_json()
-    assert body["total"] == 2
+    # Two rows match "stripe" + posted_after; with per_page=1 the first page reports more remain.
+    assert body["has_more"] is True
     assert body["items"][0]["company"] == "Stripe"
     assert body["items"][0]["title"] == "Data Eng"
 
@@ -521,6 +522,7 @@ def test_jobs_list_search_and_date_filter_combine_with_sort_and_pagination(
         headers=h,
     ).get_json()
     assert body2["items"][0]["title"] == "SWE"
+    assert body2["has_more"] is False  # only two matches, so page 2 is the last
 
 
 def test_jobs_list_posted_after_garbage_is_422(client: FlaskClient) -> None:

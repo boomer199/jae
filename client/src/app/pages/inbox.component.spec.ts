@@ -416,13 +416,13 @@ describe('InboxComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain(message ?? '');
   });
 
-  it('loadMore loads the next page and appends items, stopping once total is reached', async () => {
+  it('loadMore loads the next page and appends items, stopping once has_more is false', async () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([{ path: '**', children: [] }]), provideHttpClient(), provideHttpClientTesting()],
     });
     const jobsService = TestBed.inject(JobsService);
-    const page1 = { items: [{ id: 1, company: 'A', title: 'Job A' }], page: 1, per_page: 1, total: 2 };
-    const page2 = { items: [{ id: 2, company: 'B', title: 'Job B' }], page: 2, per_page: 1, total: 2 };
+    const page1 = { items: [{ id: 1, company: 'A', title: 'Job A' }], page: 1, per_page: 1, has_more: true };
+    const page2 = { items: [{ id: 2, company: 'B', title: 'Job B' }], page: 2, per_page: 1, has_more: false };
     const listJobsSpy = vi
       .spyOn(jobsService, 'listJobs')
       .mockReturnValueOnce(of(page1))
@@ -440,7 +440,7 @@ describe('InboxComponent', () => {
     expect(listJobsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
     expect(component.items().map((j) => j.id)).toEqual([1, 2]);
 
-    // Total (2) reached -- a further call must not fire another request.
+    // has_more is now false -- a further call must not fire another request.
     component.loadMore();
     expect(listJobsSpy).toHaveBeenCalledTimes(2);
   });

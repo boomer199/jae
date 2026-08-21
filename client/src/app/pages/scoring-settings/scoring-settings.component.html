@@ -2,8 +2,8 @@
   <header>
     <h2 class="text-xl font-semibold tracking-tight text-ink">Scoring</h2>
     <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
-      Tune how the free deterministic pass weighs each dimension, and the threshold that gates the
-      paid AI pass. Nothing is sent until Save.
+      Shape how the free deterministic pass ranks your jobs — set what matters, watch the effect
+      live, then re-score. The paid AI pass is set up further down.
     </p>
   </header>
   <button jae-button [disabled]="saving()" (click)="save()">{{ saving() ? 'Saving…' : 'Save' }}</button>
@@ -25,8 +25,93 @@
     <jae-skeleton height="6rem" />
   </div>
 } @else {
+  <section class="mt-8">
+    <h3 class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Start from a preset</h3>
+    <p class="mt-1.5 text-xs leading-relaxed text-muted">Fills the fields below — you can fine-tune after.</p>
+    <div class="mt-3 max-w-xs">
+      <jae-select label="Preset" [options]="presetOptions()" [value]="selectedPreset()" (valueChange)="onPresetChange($event)" />
+    </div>
+    @if (applyingPreset()) {
+      <p class="mt-2 text-xs text-muted">Applying…</p>
+    } @else if (presetError()) {
+      <p class="mt-2 text-xs font-semibold text-danger">{{ presetError() }}</p>
+    } @else if (presetDescription()) {
+      <p class="mt-2 max-w-prose text-xs leading-relaxed text-muted">{{ presetDescription() }}</p>
+    }
+  </section>
+
+  <section class="mt-8">
+    <h3 class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">What matters to you</h3>
+    <p class="mt-1.5 text-xs leading-relaxed text-muted">The free deterministic pass — tune each dimension below.</p>
+    <div class="mt-3 overflow-hidden rounded-card bg-surface divide-y divide-line">
+      @for (dim of dims(); track dim.key) {
+        <jae-dimension-card [dimension]="dim" (changed)="onDimensionChanged($event)" />
+      }
+    </div>
+  </section>
+
   <section class="mt-8 rounded-card bg-surface p-6">
-    <h3 class="font-mono text-[0.7rem] font-medium uppercase tracking-[0.14em] text-muted">AI scoring</h3>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0">
+        <h3 class="text-base font-semibold text-ink">Preview — your top jobs</h3>
+        <p class="mt-1 text-xs leading-relaxed text-muted">
+          @if (previewing()) {
+            Updating…
+          } @else if (hasPreviewed()) {
+            Re-ranked from {{ previewScoredCount() }} scored {{ previewScoredCount() === 1 ? 'job' : 'jobs' }}.
+          } @else {
+            Adjust anything above to see your jobs re-rank.
+          }
+        </p>
+      </div>
+      <div class="flex flex-col items-end gap-1">
+        <button jae-button variant="ghost" [disabled]="rescoring()" (click)="rescoreNow()">
+          {{ rescoring() ? 'Re-scoring…' : 'Re-score now' }}
+        </button>
+        @if (rescoreResult() !== null) {
+          <span class="text-xs font-semibold text-ok">Re-scored {{ rescoreResult() }} jobs</span>
+        }
+        @if (rescoreError()) {
+          <span class="text-xs font-semibold text-danger">{{ rescoreError() }}</span>
+        }
+      </div>
+    </div>
+
+    @if (previewError()) {
+      <p class="mt-4 text-sm font-semibold text-danger">{{ previewError() }}</p>
+    } @else if (hasPreviewed() && previewScoredCount() === 0) {
+      <p class="mt-4 rounded-control border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
+        Score some jobs first to see a live preview.
+      </p>
+    } @else if (previewItems().length > 0) {
+      <ol class="mt-4 divide-y divide-line">
+        @for (item of previewItems(); track $index) {
+          <li class="flex items-center justify-between gap-3 py-2">
+            <span class="flex min-w-0 items-baseline gap-1">
+              <span class="w-6 shrink-0 font-mono text-xs tabular-nums text-muted">{{ $index + 1 }}</span>
+              <span class="truncate text-sm text-ink">
+                <span class="font-medium">{{ item.company }}</span>
+                <span class="text-muted"> · {{ item.title }}</span>
+              </span>
+            </span>
+            <span class="shrink-0 font-mono text-sm tabular-nums text-accent-text">{{ round(item.score) }}</span>
+          </li>
+        }
+      </ol>
+    }
+
+    <p class="mt-3 text-xs leading-relaxed text-muted">
+      Preview reflects weight + must-have changes. Keyword edits need a re-score.
+    </p>
+    <p class="mt-1 text-xs leading-relaxed text-muted">
+      Re-score now applies keyword/threshold changes to every job.
+    </p>
+  </section>
+
+  <hr class="mt-10 border-line" />
+
+  <section class="mt-8 rounded-card bg-surface p-6">
+    <h3 class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">AI scoring — paid</h3>
     <p class="mt-1.5 text-xs leading-relaxed text-muted">
       Jobs at or above this deterministic score become eligible for the paid AI pass.
     </p>
@@ -131,10 +216,4 @@
     (confirmed)="confirmAiRun()"
     (cancelled)="cancelAiRun()"
   />
-
-  <div class="mt-6 overflow-hidden rounded-card bg-surface divide-y divide-line">
-    @for (dim of dims(); track dim.key) {
-      <jae-dimension-card [dimension]="dim" (changed)="onDimensionChanged($event)" />
-    }
-  </div>
 }

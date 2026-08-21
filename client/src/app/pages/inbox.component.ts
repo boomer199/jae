@@ -97,7 +97,9 @@ export class InboxComponent implements OnDestroy {
   private readonly initial = this.prefs.snapshot();
 
   readonly items = signal<JobListItem[]>([]);
-  readonly total = signal(0);
+  // Whether the server has another page beyond what's loaded (replaces an exact total — the
+  // backend no longer runs a full COUNT to produce the inbox list; see JobsPageSchema.has_more).
+  readonly hasMore = signal(false);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
   readonly listError = signal<string | null>(null);
@@ -176,8 +178,10 @@ export class InboxComponent implements OnDestroy {
   });
 
   readonly countLabel = computed(() => {
-    const total = this.total();
-    return total === 1 ? '1 job' : `${total} jobs`;
+    const n = this.items().length;
+    // The exact total isn't fetched anymore; show the loaded count with a "+" when more remain.
+    const suffix = this.hasMore() ? '+' : '';
+    return `${n === 1 ? '1 job' : `${n} jobs`}${suffix}`;
   });
 
   readonly sortDescription = computed(() => SORT_DESCRIPTIONS[this.sort()]);
@@ -339,7 +343,7 @@ export class InboxComponent implements OnDestroy {
 
   loadMore(): void {
     if (this.loading() || this.loadingMore()) return;
-    if (this.items().length >= this.total()) return;
+    if (!this.hasMore()) return;
     this.fetchPage(this.page + 1);
   }
 
@@ -573,7 +577,7 @@ export class InboxComponent implements OnDestroy {
         this.listError.set(null);
         const newItems = res.items ?? [];
         this.items.update((current) => (isFirst ? newItems : [...current, ...newItems]));
-        this.total.set(res.total ?? this.items().length);
+        this.hasMore.set(res.has_more ?? false);
         this.page = page;
         this.loading.set(false);
         this.loadingMore.set(false);
@@ -598,7 +602,6 @@ export class InboxComponent implements OnDestroy {
     if (index === -1) return null;
     const item = items[index];
     this.items.update((current) => current.filter((job) => job.id !== jobId));
-    this.total.update((t) => Math.max(0, t - 1));
     this.selected.update((current) => {
       if (!current.has(jobId)) return current;
       const next = new Set(current);
@@ -615,7 +618,6 @@ export class InboxComponent implements OnDestroy {
       next.splice(Math.min(index, next.length), 0, item);
       return next;
     });
-    this.total.update((t) => t + 1);
   }
 
   private moveFocus(delta: number): void {

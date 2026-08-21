@@ -31,7 +31,12 @@ def test_provider_defaults_to_anthropic_and_existing_key_flow_unchanged(
     models = client.get("/api/settings/models", headers=h).get_json()
     assert models["provider"] == "anthropic"
     assert models["default_model_scoring"] == "claude-haiku-4-5"
-    assert models["choices"] == ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8"]
+    assert models["choices"] == [
+        "claude-haiku-4-5",
+        "claude-sonnet-5",
+        "claude-opus-5",
+        "claude-fable-5",
+    ]
 
 
 def test_selecting_openai_stores_provider_and_resets_model_defaults(client: FlaskClient) -> None:
@@ -49,10 +54,16 @@ def test_selecting_openai_stores_provider_and_resets_model_defaults(client: Flas
     assert client.get("/api/settings/api-key", headers=h).get_json()["provider"] == "openai"
     models = client.get("/api/settings/models", headers=h).get_json()
     assert models["provider"] == "openai"
-    assert models["default_model_scoring"] == "gpt-4o-mini"
-    assert models["default_model_drafting"] == "gpt-4o"
-    assert models["choices"] == ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"]
-    assert [p["key"] for p in models["providers"]] == ["anthropic", "openai", "xai"]
+    assert models["default_model_scoring"] == "gpt-5.6-luna"
+    assert models["default_model_drafting"] == "gpt-5.6-terra"
+    assert models["choices"] == ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.1"]
+    assert [p["key"] for p in models["providers"]] == [
+        "anthropic",
+        "openai",
+        "xai",
+        "google",
+        "deepseek",
+    ]
 
 
 def test_put_api_key_validates_against_the_selected_provider(client: FlaskClient) -> None:
@@ -87,7 +98,7 @@ def test_put_models_accepts_cross_provider_models_and_rejects_unknown(client: Fl
     ok = client.put(
         "/api/settings/models",
         headers=h,
-        json={"default_model_scoring": "gpt-4o-mini", "default_model_drafting": "grok-3"},
+        json={"default_model_scoring": "gpt-5.6-luna", "default_model_drafting": "grok-4"},
     )
     assert ok.status_code == 200
     bad = client.put(

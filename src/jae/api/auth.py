@@ -23,6 +23,7 @@ from jae.api.schemas.auth import (
     VerifyEmailQuerySchema,
     VerifyEmailResultSchema,
 )
+from jae.core.account import delete_user
 from jae.core.models import CandidateProfile, User, UserSettings
 from jae.core.security import current_user_id, hash_password, verify_password
 from jae.core.tokens import (
@@ -143,6 +144,21 @@ class VerifyEmail(MethodView):
         return {"email_verified": True}
 
 
+@blp.route("/resend-verification")
+class ResendVerification(MethodView):
+    @blp.doc(operationId="resendVerification")
+    @blp.response(200, StatusSchema)
+    @jwt_required()
+    def post(self) -> dict[str, Any]:
+        """Re-send the email-verification link to the signed-in user. Always 200 (also when the
+        address is already verified, so the response can't be used to probe state). Verification is
+        non-blocking, so a mail failure is swallowed rather than surfaced."""
+        user = db.session.get(User, current_user_id())
+        if user is not None and not user.email_verified:
+            send_verification_email(user.email, generate_email_verify_token(user.id))
+        return {"status": "ok"}
+
+
 @blp.route("/password-reset/request")
 class PasswordResetRequest(MethodView):
     @blp.doc(operationId="passwordResetRequest")
@@ -198,3 +214,10 @@ class Me(MethodView):
                 "is_admin": user.is_admin,
             },
         }
+
+    @blp.doc(operationId="deleteAccount")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self) -> None:
+        """Permanently delete the current user's account and every row they own."""
+        delete_user(current_user_id())

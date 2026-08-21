@@ -27,11 +27,17 @@ class _Out:
 
 
 def test_provider_registry_defaults_and_fallback() -> None:
-    assert provider.PROVIDER_CHOICES == ["anthropic", "openai", "xai"]
+    assert provider.PROVIDER_CHOICES == ["anthropic", "openai", "xai", "google", "deepseek"]
     assert provider.spec_for("anthropic").default_scoring == "claude-haiku-4-5"
-    assert provider.defaults_for("openai") == ("gpt-4o-mini", "gpt-4o")
-    assert provider.cheap_model_for("xai") == "grok-3-mini"
-    assert "gpt-4o" in provider.ALL_MODEL_CHOICES and "grok-3" in provider.ALL_MODEL_CHOICES
+    assert "claude-opus-5" in provider.spec_for("anthropic").models
+    assert provider.defaults_for("openai") == ("gpt-5.6-luna", "gpt-5.6-terra")
+    assert provider.cheap_model_for("xai") == "grok-4-fast"
+    assert provider.cheap_model_for("google") == "gemini-2.5-flash-lite"
+    assert provider.cheap_model_for("deepseek") == "deepseek-chat"
+    assert "gpt-5.6-sol" in provider.ALL_MODEL_CHOICES and "grok-4" in provider.ALL_MODEL_CHOICES
+    # OpenAI's GPT-5 family needs max_completion_tokens; other compat providers keep max_tokens.
+    assert provider.spec_for("openai").token_param == "max_completion_tokens"
+    assert provider.spec_for("deepseek").token_param == "max_tokens"
     # An unknown provider falls back to anthropic rather than raising.
     assert provider.spec_for("nonsense").key == "anthropic"
 
@@ -85,6 +91,8 @@ def test_openai_structured_call_parses_output_and_returns_usage() -> None:
     assert post.call_args.args[0] == "https://api.openai.com/v1/chat/completions"
     sent = post.call_args.kwargs["json"]
     assert sent["model"] == "gpt-4o"
+    assert sent["max_completion_tokens"] == 100  # OpenAI uses max_completion_tokens, not max_tokens
+    assert "max_tokens" not in sent
     assert sent["messages"][0] == {"role": "system", "content": "trusted system prompt"}
     assert sent["messages"][1] == {"role": "user", "content": "untrusted posting"}
     schema = sent["response_format"]["json_schema"]["schema"]

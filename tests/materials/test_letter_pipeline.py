@@ -300,6 +300,58 @@ def test_render_cover_letter_builds_full_letter_with_greeting_and_signoff() -> N
     )
 
 
+def test_render_cover_letter_right_aligns_header_and_flows_greeting_into_body() -> None:
+    """Sender contact block + date are right-aligned; the greeting flows straight into the body
+    with no blank paragraph between them (matches the user's on-file letter formatting)."""
+    from io import BytesIO
+
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    profile = {
+        "identity": {"name": "Everett Villiger"},
+        "contact": {"email": "ec.villiger@gmail.com"},
+    }
+    job = letter.JobInfo(company="Nvidia", title="Eng", description="...", location="Albany, NY")
+    docx_bytes = letter.render_cover_letter(["First body line.", "Second."], profile, job)
+
+    doc = Document(BytesIO(docx_bytes))
+    paras = doc.paragraphs
+
+    # Sender name (first line), email, and date are all right-aligned. The name recurs as the
+    # sign-off, so anchor on the first paragraph rather than a text lookup.
+    assert paras[0].text == "Everett Villiger"
+    assert paras[0].alignment == WD_ALIGN_PARAGRAPH.RIGHT
+    email_line = next(p for p in paras if p.text == "ec.villiger@gmail.com")
+    assert email_line.alignment == WD_ALIGN_PARAGRAPH.RIGHT
+    date_line = next(
+        p
+        for p in paras
+        if p.text.startswith(
+            (
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            )
+        )
+    )
+    assert date_line.alignment == WD_ALIGN_PARAGRAPH.RIGHT
+
+    # The paragraph immediately after the greeting is the first body line — no blank gap.
+    all_texts = [p.text for p in paras]
+    greet_idx = all_texts.index("Dear Nvidia Hiring Team,")
+    assert all_texts[greet_idx + 1] == "First body line."
+
+
 def test_clean_location_reformats_scraped_us_location_else_passes_through() -> None:
     assert letter._clean_location("USA NY Albany") == "Albany, NY"
     assert letter._clean_location("USA CA San Francisco") == "San Francisco, CA"

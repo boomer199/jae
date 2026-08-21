@@ -9,6 +9,7 @@ from io import BytesIO
 from typing import Any
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
 
 from jae.ai import provider as ai_provider
@@ -435,26 +436,30 @@ def _recipient_lines(job: JobInfo) -> list[str]:
 
 def _build_default_docx(paragraphs: list[str], profile: dict[str, Any], job: JobInfo) -> bytes:
     """The one cover-letter format JAE produces, mirroring the candidate's own on-file letters:
-    the sender contact block (name / email / phone / location), the date, the addressee block,
-    a 'Dear {Company} Hiring Team,' greeting, the grounded body as real paragraphs (one DOCX
-    paragraph each, a blank line between), then a 'Thank you for your consideration.' closing and
-    a 'Sincerely,' + name sign-off. Default paragraph spacing is zeroed so header lines stack
-    tightly and blank paragraphs read as a single clean line gap, like a typed letter."""
+    the sender contact block (name / email / phone / location) and date right-aligned at the top,
+    the addressee block, a 'Dear {Company} Hiring Team,' greeting that flows straight into the
+    grounded body (no blank gap) as real paragraphs (one DOCX paragraph each, a blank line
+    between), then a 'Thank you for your consideration.' closing and a 'Sincerely,' + name
+    sign-off. Default paragraph spacing is zeroed so header lines stack tightly and blank
+    paragraphs read as a single clean line gap, like a typed letter."""
     document = Document()
     normal = document.styles["Normal"].paragraph_format
     normal.space_before = Pt(0)
     normal.space_after = Pt(0)
 
+    # Sender contact block + date are right-aligned, stacked tight (name / email / date).
     for line in _contact_lines(profile):
-        document.add_paragraph(line)
-    document.add_paragraph("")
-    document.add_paragraph(_formatted_date())
+        para = document.add_paragraph(line)
+        para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    date_para = document.add_paragraph(_formatted_date())
+    date_para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     document.add_paragraph("")
     for line in _recipient_lines(job):
         document.add_paragraph(line)
     document.add_paragraph("")
-    document.add_paragraph(_greeting(job))  # "Dear {Company} Hiring Team,"
-    document.add_paragraph("")
+    # Greeting flows straight into the body with no blank gap:
+    # "Dear {Company} Hiring Team," then the first paragraph on the next line.
+    document.add_paragraph(_greeting(job))
     for i, paragraph in enumerate(paragraphs):
         if i:
             document.add_paragraph("")  # blank line between body paragraphs

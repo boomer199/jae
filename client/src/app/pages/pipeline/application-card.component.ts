@@ -1,13 +1,13 @@
-/** A single pipeline card -- company/title/tags (hover-to-remove, "+" picker to add)/days-in-stage/
- * score, a link to its detail page, and a keyboard-accessible "Move to" menu (the drag handle is
- * applied to the whole card by its parent kanban-column, via `cdkDrag`). */
+/** A single pipeline card -- company/title/tags (hover-to-remove, "+" picker to add)/days-in-stage,
+ * a link to its detail page, and a keyboard-accessible "Move to" menu (the drag handle is
+ * applied to the whole card by its parent kanban-column, via `cdkDrag`). No score: once an
+ * application exists, the job's discovery score is no longer relevant. */
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApplicationListItem } from '../../api/models/application-list-item';
 import { PipelineStage } from '../../api/models/pipeline-stage';
 import { Tag } from '../../api/models/tag';
 import { TagComponent } from '../../ui/tag/tag.component';
-import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
 
 export interface AddTagRequestedEvent {
   applicationId: number;
@@ -27,7 +27,7 @@ export interface RemoveTagRequestedEvent {
 @Component({
   selector: 'jae-application-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TagComponent, ScoreBadgeComponent],
+  imports: [RouterLink, TagComponent],
   templateUrl: './application-card.component.html',
   host: {
     class:
@@ -42,7 +42,7 @@ export class ApplicationCardComponent {
   readonly stages = input.required<PipelineStage[]>();
   /** The user's full tag set, so the picker can exclude ones already on this card. */
   readonly allTags = input<Tag[]>([]);
-  /** When true, render the condensed card (company + title + days + score; no picker/move menu). */
+  /** When true, render the condensed card (company + title + days; no picker/move menu). */
   readonly compact = input(false);
 
   /** Emits the chosen stage id when a "Move to" option is picked. */

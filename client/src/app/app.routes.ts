@@ -27,6 +27,7 @@ import { AutomationSectionComponent } from './pages/settings/sections/automation
 import { NotificationsSectionComponent } from './pages/settings/sections/notifications.component';
 import { EmailIntakeSectionComponent } from './pages/settings/sections/email-intake.component';
 import { RequestCompanySectionComponent } from './pages/settings/sections/request-company.component';
+import { AccountSectionComponent } from './pages/settings/sections/account.component';
 import { InboxComponent } from './pages/inbox.component';
 import { FavoritesComponent } from './pages/favorites/favorites.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
@@ -84,6 +85,7 @@ export const routes: Routes = [
           { path: 'notifications', component: NotificationsSectionComponent },
           { path: 'email-intake', component: EmailIntakeSectionComponent },
           { path: 'request-company', component: RequestCompanySectionComponent },
+          { path: 'account', component: AccountSectionComponent },
         ],
       },
     ],

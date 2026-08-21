@@ -43,6 +43,41 @@ class DeterministicRunResultSchema(Schema):
     scored = fields.Integer()
 
 
+class ScoringPresetSchema(Schema):
+    key = fields.String()
+    label = fields.String()
+    description = fields.String()
+
+
+class ApplyPresetSchema(Schema):
+    preset = fields.String(required=True)
+
+
+class PreviewDimensionSchema(Schema):
+    """One dimension's live-preview override: its weight and must-have gate. Config/keyword edits
+    aren't previewable (they change the raw scores), so they're intentionally absent here."""
+
+    key = fields.String(required=True)
+    weight = fields.Integer(load_default=0, validate=validate.Range(min=0, max=100))
+    required = fields.Boolean(load_default=False)
+    min_raw = fields.Integer(load_default=50, validate=validate.Range(min=0, max=100))
+
+
+class PreviewRequestSchema(Schema):
+    dimensions = fields.List(fields.Nested(PreviewDimensionSchema), load_default=list)
+
+
+class PreviewItemSchema(Schema):
+    company = fields.String()
+    title = fields.String()
+    score = fields.Integer()
+
+
+class PreviewResultSchema(Schema):
+    items = fields.List(fields.Nested(PreviewItemSchema))
+    scored_count = fields.Integer()
+
+
 class AiEstimateSchema(Schema):
     eligible = fields.Integer()
     capped = fields.Integer()

@@ -8,6 +8,7 @@ from flask import current_app
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
+from sqlalchemy import nulls_last
 
 from jae.api.schemas.scoring import (
     AiEstimateQuerySchema,
@@ -15,15 +16,24 @@ from jae.api.schemas.scoring import (
     AiRunProgressSchema,
     AiRunRequestSchema,
     AiRunTokenSchema,
+    ApplyPresetSchema,
     DeterministicRunResultSchema,
+    PreviewRequestSchema,
+    PreviewResultSchema,
+    ScoringPresetSchema,
     ScoringProfileSchema,
     ScoringProfileUpdateSchema,
 )
-from jae.core.models import ScoringDimension, ScoringProfile, UserSettings
+from jae.core.models import Job, JobUserState, ScoringDimension, ScoringProfile, UserSettings
 from jae.core.security import current_user_id
 from jae.extensions import db
-from jae.scoring import background, deterministic, estimate
+from jae.scoring import background, deterministic, estimate, presets
 from jae.scoring.profile import get_or_create_default_profile
+
+# Cap on the live-preview pool: recompute the user's top-N currently-scored jobs under the proposed
+# weights/gate and return the new top of that pool. Bounded so the preview stays instant.
+_PREVIEW_POOL = 800
+_PREVIEW_TOP = 10
 
 blp = Blueprint("Scoring", __name__, url_prefix="/api/scoring", description="Scoring")
 
@@ -93,6 +103,68 @@ class Profile(MethodView):
                     dim.config = entry["config"]
         db.session.commit()
         return _serialize_profile(profile)
+
+
+@blp.route("/presets")
+class Presets(MethodView):
+    @blp.doc(operationId="listScoringPresets")
+    @blp.response(200, ScoringPresetSchema(many=True))
+    @jwt_required()
+    def get(self) -> list[dict[str, str]]:
+        return presets.list_presets()
+
+
+@blp.route("/profile/apply-preset")
+class ApplyPreset(MethodView):
+    @blp.doc(operationId="applyScoringPreset")
+    @blp.arguments(ApplyPresetSchema)
+    @blp.response(200, ScoringProfileSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> dict[str, Any]:
+        profile = get_or_create_default_profile(current_user_id())
+        if data["preset"] not in presets.PRESETS:
+            abort(422, message=f"Unknown preset: {data['preset']!r}")
+        presets.apply_preset(profile, data["preset"])
+        return _serialize_profile(profile)
+
+
+@blp.route("/preview")
+class Preview(MethodView):
+    @blp.doc(operationId="previewScoring")
+    @blp.arguments(PreviewRequestSchema)
+    @blp.response(200, PreviewResultSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Instant, free live preview: re-rank the user's already-scored jobs under the proposed
+        weights + must-have gates (no scorer re-run, no cost). Reflects weight/gate changes only;
+        keyword edits need a full 'Re-score now'."""
+        uid = current_user_id()
+        overrides = {
+            d["key"]: {"weight": d["weight"], "required": d["required"], "min_raw": d["min_raw"]}
+            for d in data["dimensions"]
+        }
+        rows = (
+            db.session.query(Job.company, Job.title, JobUserState.deterministic_breakdown)
+            .join(JobUserState, JobUserState.job_id == Job.id)
+            .filter(
+                JobUserState.user_id == uid,
+                JobUserState.deterministic_breakdown.isnot(None),
+            )
+            .order_by(nulls_last(JobUserState.deterministic_score.desc()))
+            .limit(_PREVIEW_POOL)
+            .all()
+        )
+        scored = [
+            {
+                "company": company,
+                "title": title,
+                "score": deterministic.recompute_with_overrides(breakdown, overrides),
+            }
+            for company, title, breakdown in rows
+            if breakdown
+        ]
+        scored.sort(key=lambda item: item["score"], reverse=True)
+        return {"items": scored[:_PREVIEW_TOP], "scored_count": len(scored)}
 
 
 @blp.route("/deterministic/run")

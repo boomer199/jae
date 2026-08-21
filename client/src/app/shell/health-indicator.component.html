@@ -4,8 +4,9 @@
     [class.bg-ok]="h.db_ok"
     [class.bg-warn]="!h.db_ok"
   ></span>
-  <span>API <span class="font-mono text-ink">{{ h.version }}</span></span>
+  <span class="font-mono text-ink">v{{ version }}</span>
 } @else {
   <span class="inline-block size-2 rounded-full bg-danger"></span>
-  <span>API offline</span>
+  <span class="font-mono text-ink">v{{ version }}</span>
+  <span>offline</span>
 }

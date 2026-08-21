@@ -19,6 +19,7 @@ from jae.api.schemas.admin import (
     AdminUserDetailSchema,
     AdminUserSchema,
 )
+from jae.core.account import delete_user
 from jae.core.models import (
     Application,
     ImportRun,
@@ -147,6 +148,30 @@ class AdminUserDetail(MethodView):
         payload = _serialize_user(user, apps, overlays, spend)
         payload["activity"] = {"last_application_at": last_app, "last_spend_at": last_spend}
         return payload
+
+    @blp.doc(operationId="adminDeleteUser")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, user_id: int) -> None:
+        """Permanently delete a user and all their data (admin-only, logged). Can't delete
+        yourself here (use Settings) or the last remaining admin."""
+        _admin_or_403()
+        target = _user_or_404(user_id)
+        if target.id == current_user_id():
+            abort(409, message="Delete your own account from Settings, not the admin console.")
+        if target.is_admin:
+            admin_count = int(
+                db.session.scalar(select(func.count(User.id)).where(User.is_admin.is_(True))) or 0
+            )
+            if admin_count <= 1:
+                abort(409, message="Cannot delete the last remaining admin.")
+        _log.warning(
+            "admin_delete_user",
+            actor_id=current_user_id(),
+            target_id=target.id,
+            target_email=target.email,
+        )
+        delete_user(target.id)
 
 
 @blp.route("/users/<int:user_id>/admin")

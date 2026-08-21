@@ -1,31 +1,34 @@
 <header>
   <h2 class="text-xl font-semibold tracking-tight text-ink">Candidate Profile</h2>
   <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
-    Who you are and what you're after. Facts and the structured profile below ground scoring and
-    the materials JAE drafts. Your base résumé is uploaded under
-    <span class="text-ink">Application materials</span>.
+    Who you are and what you're after. This grounds how JAE scores jobs and drafts your materials.
+    Your base résumé is uploaded under <span class="text-ink">Application materials</span>.
   </p>
 </header>
 
-@if (loading()) {
-  <jae-card class="mt-8 max-w-2xl p-6">
-    <jae-skeleton height="10rem" />
-  </jae-card>
-} @else {
-  <jae-card class="mt-8 max-w-2xl p-6">
-    <p class="mb-2 text-xs text-muted">
-      Anything you want JAE to know and weave into drafts — awards, context, preferences.
-    </p>
-    <jae-text-area label="Facts &amp; extra info" [rows]="8" [(value)]="facts" />
-    <div class="mt-4 flex items-center gap-3 border-t border-line pt-4">
-      <button jae-button [disabled]="saving()" (click)="save()">
-        {{ saving() ? 'Saving…' : 'Save' }}
-      </button>
-      @if (saved()) {
-        <span class="text-xs font-semibold text-ok">Saved.</span>
-      }
-    </div>
-  </jae-card>
-}
-
 <jae-structured-profile />
+
+<section class="mt-12">
+  <h3 class="text-lg font-semibold tracking-tight text-ink">Extra info</h3>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
+    Anything else you want JAE to know and weave into drafts — awards, context, or preferences that
+    don't fit the fields above.
+  </p>
+  @if (loading()) {
+    <jae-card class="mt-4 max-w-2xl p-6">
+      <jae-skeleton height="8rem" />
+    </jae-card>
+  } @else {
+    <jae-card class="mt-4 max-w-2xl p-6">
+      <jae-text-area label="Extra info" [rows]="7" [(value)]="facts" />
+      <div class="mt-4 flex items-center gap-3 border-t border-line pt-4">
+        <button jae-button [disabled]="saving()" (click)="save()">
+          {{ saving() ? 'Saving…' : 'Save' }}
+        </button>
+        @if (saved()) {
+          <span class="text-xs font-semibold text-ok">Saved.</span>
+        }
+      </div>
+    </jae-card>
+  }
+</section>

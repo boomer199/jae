@@ -134,6 +134,23 @@ export class AdminComponent {
       });
   }
 
+  /** Permanently delete a user and all their data (with a confirm). */
+  deleteUser(user: AdminUser): void {
+    if (this.busy() || user.id == null) return;
+    if (!confirm(`Permanently delete ${user.email} and all their data? This cannot be undone.`)) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(null);
+    this.api.adminDeleteUser({ user_id: user.id }).subscribe({
+      next: () => {
+        this.users.update((list) => list.filter((u) => u.id !== user.id));
+        this.busy.set(false);
+      },
+      error: (e) => this.fail(e),
+    });
+  }
+
   /** "View as": start impersonating this user and open their dashboard. */
   async impersonate(user: AdminUser): Promise<void> {
     if (this.busy() || user.id == null || !user.email) return;

@@ -1,7 +1,10 @@
 <div class="flex min-h-dvh items-center justify-center bg-bg px-4 py-10">
   <div class="w-full max-w-[600px] rounded-card border border-line bg-surface p-8">
-    <div class="mb-1 font-serif text-2xl font-semibold text-ink">Set up your job search</div>
-    <p class="mb-6 text-sm text-muted">Three steps, then run your first analysis.</p>
+    <div class="mb-1 font-serif text-2xl font-semibold text-ink">Let's get you set up</div>
+    <p class="mb-6 text-sm text-muted">
+      Only the résumé and your target roles are required — you can skip the rest and add them
+      later from Settings.
+    </p>
 
     <!-- Progress stepper -->
     <ol class="mb-7 flex items-center gap-2 text-xs font-semibold">
@@ -45,10 +48,11 @@
 
     <!-- Step 1: Resume -->
     @if (step() === 'resume') {
-      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">Add your resume</h1>
+      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">Add your résumé</h1>
       <p class="mb-4 max-w-prose text-sm text-muted">
-        This is the foundation. JAE scores every job against it and grounds the tailored résumés
-        and cover letters it drafts for you. Your full text is kept as-is.
+        Everything starts here. JAE compares each job to your résumé and uses it to draft tailored
+        résumés and cover letters. We keep your text exactly as you write it. This becomes your
+        Candidate Profile in Settings.
       </p>
 
       <div class="mb-4 flex gap-2">
@@ -107,8 +111,8 @@
     @if (step() === 'about') {
       <h1 class="mb-1 font-serif text-xl font-semibold text-ink">About you</h1>
       <p class="mb-5 max-w-prose text-sm text-muted">
-        A few plain facts JAE weaves into drafts and uses to match internships to your degree
-        level. Nothing here is inferred — you tell us, we store it.
+        A few facts about you. JAE uses these to match roles to your level and to fill in drafts.
+        We only store what you enter here — nothing is guessed.
       </p>
 
       <div class="flex flex-col gap-4">
@@ -116,6 +120,15 @@
         <jae-select label="Degree level" [options]="degreeOptions" [(value)]="degreeLevel" />
         <jae-text-field label="Graduation year" [(value)]="gradYear" />
         <jae-select label="Experience level" [options]="experienceOptions" [(value)]="experienceLevel" />
+        <jae-text-area
+          label="Extra info"
+          [rows]="4"
+          [(value)]="extraInfo"
+        />
+        <p class="-mt-2 text-xs text-muted">
+          Anything else worth knowing — work authorization, locations you'll relocate to, a portfolio
+          link. This becomes the “Extra info” on your Candidate Profile.
+        </p>
       </div>
 
       <div class="mt-6 flex items-center justify-between">
@@ -135,11 +148,12 @@
 
     <!-- Step 3: Cover letters -->
     @if (step() === 'letters') {
-      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">Cover letter examples</h1>
+      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">Writing samples</h1>
       <p class="mb-4 max-w-prose text-sm text-muted">
-        Paste 2–5 cover letters you've written before, each separated by a line containing only
-        <span class="font-mono text-ink">---</span>. JAE learns your voice from them — how you
-        write, not what you wrote.
+        Paste 2–5 cover letters you've written before, separated by a line with only
+        <span class="font-mono text-ink">---</span>. JAE matches your voice from these when it
+        drafts. They show up under Settings → Writing samples, where you can add outreach notes
+        and bios too.
       </p>
 
       <jae-text-area label="Cover letters (separate with ---)" [rows]="12" [(value)]="coverLettersText" />
@@ -163,31 +177,32 @@
     @if (step() === 'roles') {
       <h1 class="mb-1 font-serif text-xl font-semibold text-ink">What roles are you targeting?</h1>
       <p class="mb-5 max-w-prose text-sm text-muted">
-        This tells JAE what to hunt for and score every posting against. Pick what fits or name
-        your own — you can change these anytime.
+        A role type is a job you want. JAE hunts for postings that match it and ranks every one it
+        finds by how well it fits. Pick as many as apply, or add your own — change them anytime in
+        Settings → Role types.
       </p>
 
-      <div class="flex flex-col gap-2">
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         @for (suggestion of suggestions; track suggestion.key) {
           <button
             type="button"
-            class="flex items-center gap-3 rounded-control border border-line px-3 py-2.5 text-left text-sm hover:bg-raised"
+            class="flex items-center gap-2.5 rounded-control border border-line px-3 py-2 text-left text-sm hover:bg-raised"
             [class.bg-accent-soft]="isSelected(suggestion.key)"
             [class.border-accent]="isSelected(suggestion.key)"
             (click)="toggle(suggestion.key)"
           >
             <span
-              class="flex size-4 items-center justify-center rounded-control border border-line text-[10px] text-on-accent"
+              class="flex size-4 flex-none items-center justify-center rounded-control border border-line text-[10px] text-on-accent"
               [class.bg-accent]="isSelected(suggestion.key)"
             >
               @if (isSelected(suggestion.key)) { ✓ }
             </span>
-            <span class="text-ink">{{ suggestion.label }}</span>
+            <span class="min-w-0 truncate text-ink">{{ suggestion.label }}</span>
           </button>
         }
-        <div class="mt-1">
-          <jae-text-field label="Custom…" [(value)]="customLabel" />
-        </div>
+      </div>
+      <div class="mt-3">
+        <jae-text-field label="Add your own role" [(value)]="customLabel" />
       </div>
 
       @if (rolesError()) {
@@ -204,12 +219,59 @@
       </div>
     }
 
-    <!-- Step 5: API key -->
+    <!-- Step 5: Scoring preset -->
+    @if (step() === 'scoring') {
+      <h1 class="mb-1 font-serif text-xl font-semibold text-ink">How should JAE rank jobs?</h1>
+      <p class="mb-5 max-w-prose text-sm text-muted">
+        Pick a starting point and JAE ranks every job it finds to match. You can fine-tune all of
+        this later in Settings → Scoring.
+      </p>
+
+      <div class="flex flex-col gap-2">
+        @for (preset of presets(); track preset.key) {
+          <button
+            type="button"
+            class="flex items-start gap-3 rounded-control border border-line px-3 py-2.5 text-left hover:bg-raised"
+            [class.bg-accent-soft]="selectedPreset() === preset.key"
+            [class.border-accent]="selectedPreset() === preset.key"
+            (click)="selectedPreset.set(preset.key!)"
+          >
+            <span
+              class="mt-0.5 flex size-4 flex-none items-center justify-center rounded-full border border-line text-[10px] text-on-accent"
+              [class.bg-accent]="selectedPreset() === preset.key"
+            >
+              @if (selectedPreset() === preset.key) { ✓ }
+            </span>
+            <span class="min-w-0">
+              <span class="block text-sm font-medium text-ink">{{ preset.label }}</span>
+              <span class="block text-xs text-muted">{{ preset.description }}</span>
+            </span>
+          </button>
+        }
+      </div>
+
+      <div class="mt-6 flex items-center justify-between">
+        <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('roles')">
+          Back
+        </button>
+        <div class="flex items-center gap-3">
+          <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('key')">
+            Skip
+          </button>
+          <button jae-button [disabled]="savingScoring()" (click)="continueFromScoring()">
+            {{ savingScoring() ? 'Saving…' : 'Continue' }}
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- Step 6: API key -->
     @if (step() === 'key') {
       <h1 class="mb-1 font-serif text-xl font-semibold text-ink">Add your Anthropic API key</h1>
       <p class="mb-5 max-w-prose text-sm text-muted">
-        JAE scores and drafts with your own Anthropic account, so you stay in control of spend.
-        Validate it for free now, or add it later from Settings.
+        JAE scores and drafts with your own API key, so you control the spend and nothing runs
+        without you. You can switch to OpenAI or another provider later in Settings. Validate it
+        now for free, or skip and add it from Settings.
       </p>
 
       <jae-text-field label="Anthropic API key" type="password" [(value)]="apiKey" />
@@ -229,7 +291,7 @@
       <p class="mt-2 text-xs text-muted">Validating checks your key with Anthropic at no token cost.</p>
 
       <div class="mt-6 flex items-center justify-between">
-        <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('roles')">
+        <button type="button" class="text-xs font-medium text-muted hover:text-ink" (click)="goTo('scoring')">
           Back
         </button>
         <div class="flex items-center gap-3">

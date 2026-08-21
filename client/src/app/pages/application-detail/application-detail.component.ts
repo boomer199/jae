@@ -2,7 +2,7 @@
  * control, the linked job posting, a tags editor (add/remove/create), notes, and the full
  * stage-transition history. Route: /applications/:id. */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { ApplicationsService } from '../../api/services/applications.service';
 import { StagesService } from '../../api/services/stages.service';
@@ -49,6 +49,7 @@ export class ApplicationDetailComponent {
   private readonly tagsApi = inject(TagsService);
   private readonly followUpsApi = inject(FollowUpsService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   readonly application = signal<ApplicationDetail | null>(null);
   readonly stages = signal<PipelineStage[]>([]);
@@ -68,6 +69,11 @@ export class ApplicationDetailComponent {
   readonly newFollowUpDueAt = signal('');
   readonly newFollowUpKind = signal<Kind>('nudge');
   readonly addingFollowUp = signal(false);
+
+  // Untrack (delete) this application — for something tracked by accident. Two-step confirm.
+  readonly untrackConfirming = signal(false);
+  readonly untracking = signal(false);
+  readonly untrackError = signal<string | null>(null);
 
   /** Transition history, newest first (the API returns them oldest-first, storage order). */
   readonly historyDesc = computed<ApplicationTransition[]>(() =>
@@ -175,6 +181,22 @@ export class ApplicationDetailComponent {
         current ? { ...current, tags: (current.tags ?? []).filter((t) => t.id !== tagId) } : current,
       );
     });
+  }
+
+  /** Untrack this application (delete it) — the job returns to the catalog. Navigates to the
+   * pipeline on success. Two-step: `untrackConfirming` must be set first. */
+  async untrack(): Promise<void> {
+    const app = this.application();
+    if (!app?.id) return;
+    this.untracking.set(true);
+    this.untrackError.set(null);
+    try {
+      await firstValueFrom(this.applicationsApi.deleteApplication({ application_id: app.id }));
+      await this.router.navigateByUrl('/pipeline');
+    } catch {
+      this.untrackError.set("Couldn't untrack this application — please try again.");
+      this.untracking.set(false);
+    }
   }
 
   createTag(): void {

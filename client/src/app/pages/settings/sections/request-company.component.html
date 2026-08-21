@@ -35,7 +35,7 @@
       @for (req of requests(); track req.id) {
         <li class="py-3">
           <div class="flex items-center justify-between gap-3">
-            <p class="min-w-0 truncate text-sm text-ink">{{ req.company_name }}</p>
+            <p class="min-w-0 truncate text-sm text-ink">{{ req.company_name || req.label || req.key }}</p>
             <span [class]="statusBadgeClass(req.status)">{{ formatStatus(req.status) }}</span>
           </div>
           @if (req.careers_url) {

@@ -20,7 +20,18 @@ from jae.api.schemas.pipeline import (
     StageMoveSchema,
 )
 from jae.api.schemas.settings import TagSchema
-from jae.core.models import Application, ApplicationTag, Job, Note, Stage, StageTransition, Tag
+from jae.core.models import (
+    Application,
+    ApplicationTag,
+    EmailMessage,
+    FollowUp,
+    Job,
+    Note,
+    PreparedMaterial,
+    Stage,
+    StageTransition,
+    Tag,
+)
 from jae.core.security import current_user_id
 from jae.extensions import db
 from jae.followups.rules import apply_rules_on_stage_entry
@@ -161,6 +172,29 @@ class ApplicationItem(MethodView):
     @jwt_required()
     def get(self, application_id: int) -> dict[str, Any]:
         return _detail(_owned_or_404(Application, application_id))
+
+    @blp.doc(operationId="deleteApplication")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, application_id: int) -> None:
+        """Untrack an application (e.g. it was tracked by accident): delete it and its pipeline
+        children — tags, notes, stage transitions, follow-ups, prepared materials. Matched inbox
+        emails are kept but unlinked so email history survives; the underlying job stays in the
+        catalog and can be tracked again. Order matters on Postgres (FKs are enforced there even
+        though SQLite skips them by default): clear the email links before deleting transitions."""
+        app = _owned_or_404(Application, application_id)
+        # Unlink (never delete) any inbox emails tied to this application. applied_transition_id
+        # must be cleared first — it FKs stage_transition.id, which we delete just below.
+        db.session.query(EmailMessage).filter_by(matched_application_id=app.id).update(
+            {"matched_application_id": None, "applied_transition_id": None},
+            synchronize_session=False,
+        )
+        for child in (PreparedMaterial, FollowUp, Note, ApplicationTag, StageTransition):
+            db.session.query(child).filter_by(application_id=app.id).delete(
+                synchronize_session=False
+            )
+        db.session.delete(app)
+        db.session.commit()
 
 
 @blp.route("/<int:application_id>/stage")

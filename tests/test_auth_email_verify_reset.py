@@ -37,6 +37,33 @@ def test_register_mints_verify_token_and_calls_sender(client: FlaskClient) -> No
     assert verify.get_json()["email_verified"] is True
 
 
+def test_resend_verification_sends_when_unverified_and_noops_when_verified(
+    client: FlaskClient,
+) -> None:
+    with patch("jae.api.auth.send_verification_email"):
+        reg = _register(client)
+    h = {"Authorization": f"Bearer {reg.get_json()['access']}"}
+
+    # Unverified: resend actually sends and returns 200.
+    with patch("jae.api.auth.send_verification_email") as mock_send:
+        resp = client.post("/api/auth/resend-verification", headers=h)
+    assert resp.status_code == 200
+    assert resp.get_json()["status"] == "ok"
+    mock_send.assert_called_once()
+
+    # Verify the account, then resend again: still 200, but nothing is sent (already verified).
+    to_addr, token = mock_send.call_args.args
+    client.get(f"/api/auth/verify-email?token={token}")
+    with patch("jae.api.auth.send_verification_email") as mock_send_2:
+        resp2 = client.post("/api/auth/resend-verification", headers=h)
+    assert resp2.status_code == 200
+    mock_send_2.assert_not_called()
+
+
+def test_resend_verification_requires_auth(client: FlaskClient) -> None:
+    assert client.post("/api/auth/resend-verification").status_code == 401
+
+
 def test_verify_email_valid_token_marks_verified(client: FlaskClient, app: Flask) -> None:
     from jae.core.models import User
     from jae.core.tokens import generate_email_verify_token

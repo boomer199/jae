@@ -6,7 +6,7 @@ from jae.ai.provider import ALL_MODEL_CHOICES, PROVIDER_CHOICES
 
 # Anthropic-only default set (kept for callers that still reference it); model *validation* accepts
 # any known provider's model via ALL_MODEL_CHOICES, so an outright-unknown id still 422s.
-MODEL_CHOICES = ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8"]
+MODEL_CHOICES = ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5"]
 
 
 class ProfileSchema(Schema):

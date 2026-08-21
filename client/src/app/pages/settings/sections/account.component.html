@@ -1,0 +1,44 @@
+<header>
+  <h2 class="text-xl font-semibold tracking-tight text-ink">Account</h2>
+  <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted">
+    Manage your account. You can log out any time from the sidebar.
+  </p>
+</header>
+
+<jae-card class="mt-8 max-w-2xl p-6">
+  <h3 class="text-sm font-semibold text-danger">Delete account</h3>
+  <p class="mt-1.5 text-sm leading-relaxed text-muted">
+    Permanently delete your account and everything in it — profile, applications, materials,
+    favorites, watch rules, and emails. This cannot be undone.
+  </p>
+  @if (error()) {
+    <p class="mt-2 text-xs font-semibold text-danger">{{ error() }}</p>
+  }
+  @if (!confirming()) {
+    <button jae-button variant="danger" type="button" class="mt-4" (click)="confirming.set(true)">
+      Delete account
+    </button>
+  } @else {
+    <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+      <span class="text-sm text-ink">This is permanent. Are you sure?</span>
+      <button
+        jae-button
+        variant="danger"
+        type="button"
+        [disabled]="deleting()"
+        (click)="deleteAccount()"
+      >
+        {{ deleting() ? 'Deleting…' : 'Yes, delete everything' }}
+      </button>
+      <button
+        jae-button
+        variant="ghost"
+        type="button"
+        [disabled]="deleting()"
+        (click)="confirming.set(false)"
+      >
+        Cancel
+      </button>
+    </div>
+  }
+</jae-card>

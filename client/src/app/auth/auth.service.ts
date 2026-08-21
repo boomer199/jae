@@ -6,6 +6,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { AuthService as AuthApi } from '../api/services/auth.service';
 import { AdminService } from '../api/services/admin.service';
+import { FavoritesStoreService } from '../pages/favorites-store.service';
 
 const REFRESH_KEY = 'jae_refresh';
 // Holds {adminRefresh, targetEmail} while an admin is impersonating a user, so the session can be
@@ -22,6 +23,8 @@ export interface Setup {
 export class AuthStore {
   private readonly api = inject(AuthApi);
   private readonly admin = inject(AdminService);
+  // Per-user cache that must be dropped whenever the acting identity changes (see reset() calls).
+  private readonly favorites = inject(FavoritesStoreService);
   readonly accessToken = signal<string | null>(null);
   readonly setup = signal<Setup | null>(null);
   /** True once loadMe() sees an admin caller; drives the shell's Admin nav link. */
@@ -107,6 +110,7 @@ export class AuthStore {
     const r = await firstValueFrom(this.admin.adminImpersonateUser({ user_id: userId }));
     localStorage.setItem(IMPERSONATION_KEY, JSON.stringify({ adminRefresh, targetEmail }));
     this.store(r.access!, r.refresh!);
+    this.favorites.reset(); // drop the admin's cached favorites so the page refetches as the target
     await this.loadMe();
     this.impersonating.set(targetEmail);
   }
@@ -119,6 +123,7 @@ export class AuthStore {
     const adminRefresh = raw ? ((JSON.parse(raw).adminRefresh as string | null) ?? null) : null;
     if (adminRefresh) {
       localStorage.setItem(REFRESH_KEY, adminRefresh);
+      this.favorites.reset(); // drop the target's cached favorites so we refetch as the admin
       await this.refresh();
       await this.loadMe();
     } else {
@@ -131,6 +136,7 @@ export class AuthStore {
     this.setup.set(null);
     this.emailVerified.set(null);
     this.impersonating.set(null);
+    this.favorites.reset(); // never carry one user's favorites into the next login
     localStorage.removeItem(REFRESH_KEY);
     localStorage.removeItem(IMPERSONATION_KEY);
   }

@@ -3,13 +3,14 @@
  * indicator, wrapping every authenticated JAE page.
  */
 
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HealthIndicatorComponent } from './health-indicator.component';
 import { NAV_GROUPS, NavItem } from './nav';
 import { EmailsUnreadStore } from '../pages/emails-unread.store';
 import { TourComponent } from '../pages/tour.component';
 import { AuthStore } from '../auth/auth.service';
+import { AuthService as AuthApi } from '../api/services/auth.service';
 
 @Component({
   selector: 'jae-shell',
@@ -20,6 +21,7 @@ import { AuthStore } from '../auth/auth.service';
 export class ShellComponent {
   private readonly emailsUnread = inject(EmailsUnreadStore);
   private readonly auth = inject(AuthStore);
+  private readonly authApi = inject(AuthApi);
   private readonly router = inject(Router);
 
   protected readonly groups = NAV_GROUPS;
@@ -27,6 +29,23 @@ export class ShellComponent {
   protected readonly isAdmin = this.auth.isAdmin;
   /** Non-null (target email) while an admin is impersonating a user — drives the exit banner. */
   protected readonly impersonating = this.auth.impersonating;
+  /** null while loading, false for an unverified address (drives the non-blocking nudge banner). */
+  protected readonly emailVerified = this.auth.emailVerified;
+  protected readonly resendingVerification = signal(false);
+  protected readonly verificationResent = signal(false);
+
+  /** Re-send the verification email for the signed-in user. Never blocks anything — it's a nudge. */
+  protected resendVerification(): void {
+    if (this.resendingVerification()) return;
+    this.resendingVerification.set(true);
+    this.authApi.resendVerification().subscribe({
+      next: () => {
+        this.verificationResent.set(true);
+        this.resendingVerification.set(false);
+      },
+      error: () => this.resendingVerification.set(false),
+    });
+  }
 
   /** Clear the session and return to the public homepage. */
   protected logout(): void {

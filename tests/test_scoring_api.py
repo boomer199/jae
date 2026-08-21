@@ -472,3 +472,94 @@ def test_registry_populated_at_app_boot(app: Any) -> None:
             "source_quality",
             "application_friction",
         }
+
+
+def _dim_config(app: Any, user_email: str, key: str) -> dict[str, Any]:
+    """Read one dimension's stored config for the user's default profile."""
+    from jae.core.models import ScoringDimension, ScoringProfile
+    from jae.extensions import db
+
+    with app.app_context():
+        uid = _user_id(app, user_email)
+        profile = db.session.query(ScoringProfile).filter_by(user_id=uid, role_type_id=None).one()
+        dim = db.session.query(ScoringDimension).filter_by(profile_id=profile.id, key=key).one()
+        return {"weight": dim.weight, "config": dict(dim.config or {})}
+
+
+def test_list_presets_returns_named_starting_points(client: FlaskClient) -> None:
+    h = _auth(client)
+    presets = client.get("/api/scoring/presets", headers=h).get_json()
+    keys = [p["key"] for p in presets]
+    assert "balanced" in keys and "swe_intern" in keys
+    for p in presets:
+        assert p["label"] and p["description"]
+
+
+def test_apply_preset_sets_gate_and_weights_then_balanced_clears_it(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    client.get("/api/scoring/profile", headers=h)  # lazily create the 9 dimensions
+
+    # swe_intern makes seniority a must-have (intern) and bumps role_match's weight.
+    resp = client.post(
+        "/api/scoring/profile/apply-preset", headers=h, json={"preset": "swe_intern"}
+    )
+    assert resp.status_code == 200
+    seniority = _dim_config(app, "a@example.com", "seniority_fit")
+    assert seniority["config"]["required"] is True
+    assert seniority["config"]["desired_levels"] == ["intern"]
+    assert _dim_config(app, "a@example.com", "role_match")["weight"] == 28
+
+    # balanced clears every gate and restores default weights.
+    client.post("/api/scoring/profile/apply-preset", headers=h, json={"preset": "balanced"})
+    seniority_after = _dim_config(app, "a@example.com", "seniority_fit")
+    assert "required" not in seniority_after["config"]
+    assert _dim_config(app, "a@example.com", "role_match")["weight"] == 20  # DEFAULT
+
+
+def test_apply_unknown_preset_is_422(client: FlaskClient) -> None:
+    h = _auth(client)
+    client.get("/api/scoring/profile", headers=h)
+    resp = client.post("/api/scoring/profile/apply-preset", headers=h, json={"preset": "nope"})
+    assert resp.status_code == 422
+
+
+def test_preview_reranks_scored_jobs_under_new_weights(client: FlaskClient, app: Any) -> None:
+    h = _auth(client)
+    from jae.core.models import Job
+    from jae.extensions import db
+    from jae.jobs.overlay import get_or_create_job_user_state
+
+    uid = _user_id(app, "a@example.com")
+    with app.app_context():
+        low = Job(dedup_hash="p1", company="LowCo", title="A", source_key="greenhouse")
+        high = Job(dedup_hash="p2", company="HighCo", title="B", source_key="greenhouse")
+        db.session.add_all([low, high])
+        db.session.commit()
+        # low scores high on role_match, low on skills_match; high is the reverse.
+        s_low = get_or_create_job_user_state(uid, low.id)
+        s_low.deterministic_score = 50
+        s_low.deterministic_breakdown = {
+            "role_match": {"raw": 90, "weight": 20, "required": False, "min_raw": 50},
+            "skills_match": {"raw": 10, "weight": 20, "required": False, "min_raw": 50},
+        }
+        s_high = get_or_create_job_user_state(uid, high.id)
+        s_high.deterministic_score = 50
+        s_high.deterministic_breakdown = {
+            "role_match": {"raw": 10, "weight": 20, "required": False, "min_raw": 50},
+            "skills_match": {"raw": 90, "weight": 20, "required": False, "min_raw": 50},
+        }
+        db.session.commit()
+
+    # Weight skills_match heavily -> HighCo should top the re-rank.
+    body = {
+        "dimensions": [
+            {"key": "role_match", "weight": 1},
+            {"key": "skills_match", "weight": 99},
+        ]
+    }
+    result = client.post("/api/scoring/preview", headers=h, json=body).get_json()
+    assert result["scored_count"] == 2
+    assert result["items"][0]["company"] == "HighCo"
+    assert result["items"][0]["score"] > result["items"][1]["score"]

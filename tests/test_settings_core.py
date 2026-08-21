@@ -89,17 +89,17 @@ def test_models_get_put_and_validation(client: FlaskClient) -> None:
     h = _auth(client)
     got = client.get("/api/settings/models", headers=h).get_json()
     assert got["default_model_scoring"] == "claude-haiku-4-5"
-    assert "claude-opus-4-8" in got["choices"]
+    assert "claude-opus-5" in got["choices"]
     ok = client.put(
         "/api/settings/models",
         headers=h,
         json={
-            "default_model_scoring": "claude-opus-4-8",
+            "default_model_scoring": "claude-opus-5",
             "default_model_drafting": "claude-sonnet-5",
         },
     )
     assert ok.status_code == 200
-    assert ok.get_json()["default_model_scoring"] == "claude-opus-4-8"
+    assert ok.get_json()["default_model_scoring"] == "claude-opus-5"
     bad = client.put(
         "/api/settings/models",
         headers=h,

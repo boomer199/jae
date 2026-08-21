@@ -257,6 +257,44 @@ def test_applications_list_returns_stage_tags_days_and_job_summary(
     assert item["job"]["company"] == "Acme"
 
 
+def test_delete_application_untracks_and_keeps_the_catalog_job(
+    client: FlaskClient, app: Any
+) -> None:
+    h = _auth(client)
+    job_id = _make_job(app, "a@example.com")
+    application_id = _track(client, h, job_id)
+    # Give it children so the delete must clear them FK-safely.
+    tag_id = client.post("/api/tags", headers=h, json={"name": "oops"}).get_json()["id"]
+    client.post(f"/api/applications/{application_id}/tags", headers=h, json={"tag_id": tag_id})
+    client.post(f"/api/applications/{application_id}/notes", headers=h, json={"body": "oops"})
+
+    with app.app_context():
+        from sqlalchemy import text
+
+        from jae.extensions import db
+
+        db.session.execute(text("PRAGMA foreign_keys=ON"))  # enforce FKs like Postgres does
+
+    assert client.delete(f"/api/applications/{application_id}", headers=h).status_code == 204
+    # Application is gone; the catalog job survives and can be tracked again.
+    assert client.get(f"/api/applications/{application_id}", headers=h).status_code == 404
+    with app.app_context():
+        from jae.core.models import Application, Job
+        from jae.extensions import db
+
+        assert db.session.get(Application, application_id) is None
+        assert db.session.get(Job, job_id) is not None
+    assert client.post(f"/api/jobs/{job_id}/track", headers=h).status_code in (200, 201)
+
+
+def test_delete_application_requires_ownership(client: FlaskClient, app: Any) -> None:
+    ha = _auth(client, "owner@example.com")
+    hb = _auth(client, "intruder@example.com")
+    job_id = _make_job(app, "owner@example.com")
+    application_id = _track(client, ha, job_id)
+    assert client.delete(f"/api/applications/{application_id}", headers=hb).status_code == 404
+
+
 def test_applications_list_is_user_scoped(client: FlaskClient, app: Any) -> None:
     ha = _auth(client, "a@example.com")
     hb = _auth(client, "b@example.com")

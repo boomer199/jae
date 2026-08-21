@@ -1,6 +1,6 @@
-/** Unit tests for ScoringSettingsComponent — dimension rendering, the debounced AI-threshold
- * estimate, Save, and the cost-confirm-gated AI-scoring run + progress-poll flow (incl. the
- * no-key 422 path). */
+/** Unit tests for ScoringSettingsComponent — presets, per-dimension rendering, the free live
+ * preview + "Re-score now", the debounced AI-threshold estimate, Save, and the cost-confirm-gated
+ * AI-scoring run + progress-poll flow (incl. the no-key 422 path). */
 import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -26,6 +26,11 @@ const PROFILE = {
   ],
 };
 
+const PRESETS = [
+  { key: 'balanced', label: 'Balanced', description: 'A sensible default across every dimension.' },
+  { key: 'comp_first', label: 'Comp-first', description: 'Prioritize pay above everything else.' },
+];
+
 const AI_ESTIMATE = { eligible: 3, capped: 3, model: 'claude-haiku-4-5', est_cost_usd: 0.03 };
 
 function setup() {
@@ -38,24 +43,124 @@ function setup() {
   return { fixture, http };
 }
 
+// The initial load fires three requests: the profile, the presets list, and (after the profile
+// resolves) the AI cost estimate. The live preview is debounced (setTimeout) so it does not fire
+// under real timers within a synchronous test.
 async function flushInitialLoad(http: HttpTestingController) {
   http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET').flush(PROFILE);
+  http.expectOne((r) => r.url.endsWith('/api/scoring/presets') && r.method === 'GET').flush(PRESETS);
   http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
 }
 
 describe('ScoringSettingsComponent', () => {
-  it('renders a weight slider and intent textarea per loaded dimension', async () => {
+  it('renders each dimension with a plain-language title, importance slider, and intent note', async () => {
     const { fixture, http } = setup();
     await flushInitialLoad(http);
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Role match');
+    expect(el.textContent).toContain('Role title match');
     expect(el.textContent).toContain('Location');
-    expect(el.querySelectorAll('input[type="range"][aria-label="Role match weight"]').length).toBe(1);
+    expect(el.textContent).toContain('How much this matters');
+    // Location is not a must-have, so its importance slider is visible; role_match is a must-have
+    // so its slider is hidden.
+    expect(el.querySelectorAll('input[type="range"][aria-label="Location weight"]').length).toBe(1);
+    expect(el.querySelectorAll('input[type="range"][aria-label="Role title match weight"]').length).toBe(0);
     expect(el.querySelectorAll('textarea').length).toBeGreaterThanOrEqual(2);
     const textareas = Array.from(el.querySelectorAll('textarea')) as HTMLTextAreaElement[];
     expect(textareas.some((t) => t.value === 'Target backend roles.')).toBe(true);
+  });
+
+  it('lists presets and applies the chosen one, refreshing the profile and showing its description', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const presetSelect = Array.from(el.querySelectorAll('select')).find(
+      (s) => s.getAttribute('aria-label') !== 'Recency window for AI scoring',
+    ) as HTMLSelectElement;
+    expect(presetSelect).toBeTruthy();
+    // Placeholder + the two presets.
+    expect(presetSelect.querySelectorAll('option').length).toBe(3);
+
+    presetSelect.value = 'comp_first';
+    presetSelect.dispatchEvent(new Event('change'));
+
+    const req = http.expectOne((r) => r.url.endsWith('/api/scoring/profile/apply-preset') && r.method === 'POST');
+    expect(req.request.body).toEqual({ preset: 'comp_first' });
+    req.flush(PROFILE);
+    await Promise.resolve();
+    await Promise.resolve();
+    // Applying a preset refreshes the AI estimate off the returned profile.
+    http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+    await fixture.whenStable();
+
+    expect(el.textContent).toContain('Prioritize pay above everything else.');
+  });
+
+  it('renders a debounced live preview of the top jobs after a weight/gate change', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      await flushInitialLoad(http);
+      fixture.detectChanges();
+
+      // The preview is scheduled on load with a ~350ms debounce; advance past it.
+      await vi.advanceTimersByTimeAsync(400);
+      const req = http.expectOne((r) => r.url.endsWith('/api/scoring/preview') && r.method === 'POST');
+      expect(req.request.body.dimensions.length).toBe(2);
+      const roleDim = req.request.body.dimensions.find((d: { key: string }) => d.key === 'role_match');
+      expect(roleDim).toEqual({ key: 'role_match', weight: 20, required: true, min_raw: 60 });
+      req.flush({ items: [{ company: 'Acme', title: 'Backend Engineer', score: 88.4 }], scored_count: 5 });
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.textContent).toContain('Acme');
+      expect(el.textContent).toContain('Backend Engineer');
+      expect(el.textContent).toContain('88');
+      expect(el.textContent).toContain('Re-ranked from 5 scored jobs');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a gentle empty state when there are no scored jobs to preview', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, http } = setup();
+      await flushInitialLoad(http);
+      fixture.detectChanges();
+
+      await vi.advanceTimersByTimeAsync(400);
+      http.expectOne((r) => r.url.endsWith('/api/scoring/preview') && r.method === 'POST').flush({ items: [], scored_count: 0 });
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.textContent).toContain('Score some jobs first to see a live preview');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('"Re-score now" runs the deterministic pass and reports how many jobs were scored', async () => {
+    const { fixture, http } = setup();
+    await flushInitialLoad(http);
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const rescoreButton = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Re-score now');
+    expect(rescoreButton).toBeTruthy();
+    rescoreButton?.dispatchEvent(new Event('click'));
+
+    http.expectOne((r) => r.url.endsWith('/api/scoring/deterministic/run') && r.method === 'POST').flush({ scored: 42 });
+    await Promise.resolve();
+    await Promise.resolve();
+    // A re-score refreshes the AI estimate too.
+    http.expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate')).flush(AI_ESTIMATE);
+    await fixture.whenStable();
+
+    expect(el.textContent).toContain('Re-scored 42 jobs');
   });
 
   it('shows the debounced AI-threshold estimate as "≈N · est $X"', async () => {
@@ -269,6 +374,7 @@ describe('ScoringSettingsComponent', () => {
     http
       .expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET')
       .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+    http.expectOne((r) => r.url.endsWith('/api/scoring/presets') && r.method === 'GET').flush(PRESETS);
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
@@ -280,6 +386,7 @@ describe('ScoringSettingsComponent', () => {
   it('resets estimating and surfaces an error when the AI estimate call fails', async () => {
     const { fixture, http } = setup();
     http.expectOne((r) => r.url.endsWith('/api/scoring/profile') && r.method === 'GET').flush(PROFILE);
+    http.expectOne((r) => r.url.endsWith('/api/scoring/presets') && r.method === 'GET').flush(PRESETS);
     http
       .expectOne((r) => r.url.endsWith('/api/scoring/ai/estimate'))
       .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
@@ -357,7 +464,7 @@ describe('ScoringSettingsComponent', () => {
     }
   });
 
-  it('renders the required toggle ON and its threshold control when config.required is true', async () => {
+  it('renders the must-have toggle ON and its threshold control when config.required is true', async () => {
     const { fixture, http } = setup();
     await flushInitialLoad(http);
     await fixture.whenStable();
@@ -371,13 +478,13 @@ describe('ScoringSettingsComponent', () => {
     expect(threshold).toBeTruthy();
     expect(threshold.value).toBe('60');
 
-    // A dimension not marked required renders the toggle OFF with no threshold control.
+    // A dimension not marked must-have renders the toggle OFF with no threshold control.
     const locationToggle = el.querySelector('#location-required') as HTMLInputElement;
     expect(locationToggle.checked).toBe(false);
     expect(el.querySelector('#location-min-raw')).toBeNull();
   });
 
-  it('toggling Required on and saving sends that dimension\'s config.required and min_raw, preserving other config keys', async () => {
+  it('toggling Must-have on and saving sends that dimension\'s config.required and min_raw, preserving other config keys', async () => {
     const { fixture, http } = setup();
     await flushInitialLoad(http);
     await fixture.whenStable();
@@ -412,12 +519,12 @@ describe('ScoringSettingsComponent', () => {
     await fixture.whenStable();
   });
 
-  it('shows an inline hint about the required-dimension gate', async () => {
+  it('shows an inline hint about the must-have gate', async () => {
     const { fixture, http } = setup();
     await flushInitialLoad(http);
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('capped below 60');
+    expect(el.textContent).toContain('pushed to the bottom');
   });
 });

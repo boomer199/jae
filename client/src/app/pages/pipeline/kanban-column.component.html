@@ -29,7 +29,8 @@
     [cdkDropListData]="applications()"
     [cdkDropListConnectedTo]="connectedListIds()"
     (cdkDropListDropped)="dropped.emit($event)"
-    class="flex min-h-24 flex-1 flex-col gap-3 rounded-card p-1"
+    class="flex min-h-24 max-h-[calc(100dvh-12rem)] flex-1 flex-col gap-3 overflow-y-auto
+           overscroll-contain rounded-card p-1"
   >
     @for (application of applications(); track application.id) {
       <jae-application-card

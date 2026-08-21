@@ -51,6 +51,10 @@ const GROUPS: SettingsGroup[] = [
     heading: 'Job catalog',
     links: [{ label: 'Request a company', path: 'request-company' }],
   },
+  {
+    heading: 'Account',
+    links: [{ label: 'Account', path: 'account' }],
+  },
 ];
 
 @Component({

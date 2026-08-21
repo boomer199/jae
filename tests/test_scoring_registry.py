@@ -62,8 +62,13 @@ def test_model_prices_table() -> None:
     from jae.scoring import defaults
 
     assert defaults.MODEL_PRICES["claude-haiku-4-5"] == (1.0, 5.0)
-    assert defaults.MODEL_PRICES["claude-sonnet-5"] == (3.0, 15.0)
-    assert defaults.MODEL_PRICES["claude-opus-4-8"] == (5.0, 25.0)
+    assert defaults.MODEL_PRICES["claude-sonnet-5"] == (2.0, 10.0)
+    assert defaults.MODEL_PRICES["claude-opus-5"] == (5.0, 25.0)
+    assert defaults.MODEL_PRICES["claude-fable-5"] == (10.0, 50.0)
+    # OpenAI-compatible providers added alongside Anthropic.
+    assert defaults.MODEL_PRICES["gpt-5.6-luna"] == (0.2, 1.2)
+    assert defaults.MODEL_PRICES["gemini-2.5-flash"] == (0.3, 2.5)
+    assert defaults.MODEL_PRICES["deepseek-chat"] == (0.28, 0.88)
 
 
 def test_output_budget_and_neutral_constants() -> None:

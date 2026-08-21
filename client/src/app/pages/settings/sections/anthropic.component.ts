@@ -145,4 +145,4 @@ export class AnthropicSectionComponent {
   }
 }
 
-type ProviderId = 'anthropic' | 'openai' | 'xai';
+type ProviderId = 'anthropic' | 'openai' | 'xai' | 'google' | 'deepseek';

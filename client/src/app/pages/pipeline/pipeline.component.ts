@@ -14,7 +14,6 @@ import { Tag } from '../../api/models/tag';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
 import { TagComponent } from '../../ui/tag/tag.component';
-import { ScoreBadgeComponent } from '../../ui/score-badge/score-badge.component';
 import { KanbanColumnComponent, MoveRequestedEvent } from './kanban-column.component';
 import { AddTagRequestedEvent, CreateTagRequestedEvent, RemoveTagRequestedEvent } from './application-card.component';
 
@@ -25,7 +24,7 @@ const dropListIdFor = (stage: PipelineStage): string => `stage-${stage.id}`;
 @Component({
   selector: 'jae-pipeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, EmptyStateComponent, SkeletonComponent, TagComponent, ScoreBadgeComponent, KanbanColumnComponent],
+  imports: [RouterLink, EmptyStateComponent, SkeletonComponent, TagComponent, KanbanColumnComponent],
   templateUrl: './pipeline.component.html',
 })
 export class PipelineComponent {

@@ -22,13 +22,16 @@ if typing.TYPE_CHECKING:
 ANTHROPIC = "anthropic"
 OPENAI = "openai"
 XAI = "xai"
+GOOGLE = "google"
+DEEPSEEK = "deepseek"
 
 
 @dataclass(frozen=True)
 class ProviderSpec:
     """Static per-provider metadata: display label, the OpenAI-compatible REST base (empty for
-    Anthropic, which uses its own SDK), the selectable model ids, and the provider-appropriate
-    default scoring/drafting/cheap models."""
+    Anthropic, which uses its own SDK), the selectable model ids, the provider-appropriate
+    default scoring/drafting/cheap models, and the completion-token parameter name (OpenAI's
+    GPT-5 family rejects `max_tokens` and requires `max_completion_tokens`)."""
 
     key: str
     label: str
@@ -37,17 +40,19 @@ class ProviderSpec:
     default_scoring: str
     default_drafting: str
     cheap_model: str
+    token_param: str = "max_tokens"
 
 
 # Model ids and prices (see scoring.defaults.MODEL_PRICES) are the providers' current public
 # offerings; these are BYO-key, so the running cost is the user's. Defaults lean cheap for
-# scoring, mid for drafting, matching the Anthropic haiku/sonnet split.
+# scoring, mid for drafting, matching the Anthropic haiku/sonnet split. OpenAI/xAI/Google/DeepSeek
+# all speak the OpenAI chat/completions dialect and share OpenAICompatClient.
 PROVIDERS: dict[str, ProviderSpec] = {
     ANTHROPIC: ProviderSpec(
         key=ANTHROPIC,
         label="Anthropic (Claude)",
         base_url="",
-        models=("claude-haiku-4-5", "claude-sonnet-5", "claude-opus-4-8"),
+        models=("claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5"),
         default_scoring="claude-haiku-4-5",
         default_drafting="claude-sonnet-5",
         cheap_model="claude-haiku-4-5",
@@ -56,19 +61,38 @@ PROVIDERS: dict[str, ProviderSpec] = {
         key=OPENAI,
         label="OpenAI",
         base_url="https://api.openai.com/v1",
-        models=("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"),
-        default_scoring="gpt-4o-mini",
-        default_drafting="gpt-4o",
-        cheap_model="gpt-4o-mini",
+        models=("gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.1"),
+        default_scoring="gpt-5.6-luna",
+        default_drafting="gpt-5.6-terra",
+        cheap_model="gpt-5.6-luna",
+        token_param="max_completion_tokens",
     ),
     XAI: ProviderSpec(
         key=XAI,
         label="xAI (Grok)",
         base_url="https://api.x.ai/v1",
-        models=("grok-3-mini", "grok-3", "grok-2"),
-        default_scoring="grok-3-mini",
-        default_drafting="grok-3",
-        cheap_model="grok-3-mini",
+        models=("grok-4-fast", "grok-4", "grok-3"),
+        default_scoring="grok-4-fast",
+        default_drafting="grok-4",
+        cheap_model="grok-4-fast",
+    ),
+    GOOGLE: ProviderSpec(
+        key=GOOGLE,
+        label="Google (Gemini)",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        models=("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"),
+        default_scoring="gemini-2.5-flash",
+        default_drafting="gemini-2.5-pro",
+        cheap_model="gemini-2.5-flash-lite",
+    ),
+    DEEPSEEK: ProviderSpec(
+        key=DEEPSEEK,
+        label="DeepSeek",
+        base_url="https://api.deepseek.com",
+        models=("deepseek-chat", "deepseek-reasoner"),
+        default_scoring="deepseek-chat",
+        default_drafting="deepseek-reasoner",
+        cheap_model="deepseek-chat",
     ),
 }
 
@@ -225,7 +249,8 @@ class _Messages:
         chat_messages = [{"role": "system", "content": system}, *messages]
         request: dict[str, Any] = {
             "model": model,
-            "max_tokens": max_tokens,
+            # OpenAI's GPT-5 family rejects `max_tokens`; the spec supplies the right key name.
+            self._client._token_param: max_tokens,
             "messages": chat_messages,
         }
         if output_format is not None:
@@ -256,9 +281,10 @@ class OpenAICompatClient:
     SDK the JAE call sites touch — `.messages.stream(...)` and `.models.list()` — so those call
     sites need no per-provider branching. One structured /chat/completions call per request."""
 
-    def __init__(self, api_key: str, base_url: str) -> None:
+    def __init__(self, api_key: str, base_url: str, token_param: str = "max_tokens") -> None:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
+        self._token_param = token_param
         self.messages = _Messages(self)
         self.models = _Models(self)
 
@@ -300,7 +326,7 @@ def make_client(provider: str, api_key: str) -> OpenAICompatClient:
     spec = spec_for(provider)
     if not spec.base_url:
         raise ValueError(f"{provider!r} has no OpenAI-compatible endpoint; use the Anthropic SDK.")
-    return OpenAICompatClient(api_key, spec.base_url)
+    return OpenAICompatClient(api_key, spec.base_url, spec.token_param)
 
 
 def validate_key(provider: str, plaintext: str) -> dict[str, object]:

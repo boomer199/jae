@@ -162,8 +162,11 @@ class Jobs(MethodView):
             )
         else:
             query = query.order_by(Job.discovered_at.desc())
-        total = query.count()
-        rows = query.offset((page - 1) * per_page).limit(per_page).all()
+        # Over-fetch one row instead of a full COUNT: len(rows) > per_page tells us another page
+        # exists without a second full-scan of the join. See JobsPageSchema.has_more.
+        rows = query.offset((page - 1) * per_page).limit(per_page + 1).all()
+        has_more = len(rows) > per_page
+        rows = rows[:per_page]
         return {
             "items": [
                 {
@@ -182,7 +185,7 @@ class Jobs(MethodView):
             ],
             "page": page,
             "per_page": per_page,
-            "total": total,
+            "has_more": has_more,
         }
 
 

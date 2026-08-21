@@ -38,6 +38,15 @@ export class FavoritesStoreService {
     });
   }
 
+  /** Clears the cache and the one-time latch so the next `ensureLoaded()` re-fetches. Call this
+   * whenever the acting identity changes (login, logout, impersonate, exit impersonation) — the
+   * root singleton otherwise keeps the previous user's favorites across an SPA identity swap. */
+  reset(): void {
+    this.loadStarted = false;
+    this.favorites.set([]);
+    this.loaded.set(false);
+  }
+
   isFavorited(company: string | undefined): boolean {
     if (!company) return false;
     return this.byCompany().has(company.toLowerCase());

@@ -164,3 +164,39 @@ def recompute_from_breakdown(breakdown: dict[str, Any], weights: dict[str, int])
         return base
     gate_pass = all(raw is not None and raw >= min_raw for raw, min_raw in required_checks)
     return _gate_band(base, gate_pass)
+
+
+def recompute_with_overrides(
+    breakdown: dict[str, Any], overrides: dict[str, dict[str, Any]]
+) -> int:
+    """Like recompute_from_breakdown, but each dimension's weight AND gate (required / min_raw) come
+    from `overrides[key]` when present (falling back to the stored entry otherwise). This backs the
+    live preview so dragging a weight or toggling a must-have re-ranks instantly from the stored
+    raws — no scorer re-run. Config/keyword edits change the raws themselves and are therefore NOT
+    reflected here; those need a full 'Re-score now' pass."""
+    weighted_sum = 0
+    weight_total = 0
+    required_checks: list[tuple[Any, int]] = []
+    required_keys: list[str] = []
+    for key, entry in breakdown.items():
+        if key == "_gate":
+            continue
+        raw = entry.get("raw")
+        ov = overrides.get(key, {})
+        required = bool(ov["required"]) if "required" in ov else bool(entry.get("required"))
+        min_raw = int(ov.get("min_raw", entry.get("min_raw", DEFAULT_MIN_RAW)))
+        weight = int(ov.get("weight", entry.get("weight", 0)))
+        if required:
+            required_keys.append(key)
+            required_checks.append((raw, min_raw))
+            continue
+        if raw is None or weight <= 0:
+            continue
+        weighted_sum += weight * int(raw)
+        weight_total += weight
+
+    base = round(weighted_sum / weight_total) if weight_total > 0 else NEUTRAL
+    if not required_keys:
+        return base
+    gate_pass = all(raw is not None and raw >= min_raw for raw, min_raw in required_checks)
+    return _gate_band(base, gate_pass)

@@ -23,10 +23,10 @@ describe('WelcomeComponent', () => {
     await fixture.whenStable();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Set up your job search');
-    expect(text).toContain('Add your resume');
+    expect(text).toContain("Let's get you set up");
+    expect(text).toContain('Add your résumé');
     expect(text).toContain('Required');
-    expect(text).toContain('Step 1 of 5');
+    expect(text).toContain('Step 1 of 6');
     expect(fixture.componentInstance.resumeText()).toBe('My existing resume');
   });
 });

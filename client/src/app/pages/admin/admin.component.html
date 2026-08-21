@@ -137,12 +137,21 @@
                   </button>
                   <button
                     jae-button
-                    [variant]="u.is_active ? 'danger' : 'primary'"
+                    variant="ghost"
                     type="button"
                     [disabled]="busy()"
                     (click)="toggleActive(u)"
                   >
                     {{ u.is_active ? 'Disable' : 'Enable' }}
+                  </button>
+                  <button
+                    jae-button
+                    variant="danger"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="deleteUser(u)"
+                  >
+                    Delete
                   </button>
                 </div>
               </td>
