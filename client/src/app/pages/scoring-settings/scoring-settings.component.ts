@@ -12,7 +12,6 @@ import { AiRunProgress } from '../../api/models/ai-run-progress';
 import { ScoringDimension } from '../../api/models/scoring-dimension';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { SkeletonComponent } from '../../ui/skeleton/skeleton.component';
-import { SelectComponent } from '../../ui/select/select.component';
 import { CostConfirmDialogComponent } from '../../ui/cost-confirm-dialog/cost-confirm-dialog.component';
 import { DimensionCardComponent, DimensionState } from './dimension-card.component';
 
@@ -68,7 +67,7 @@ function toDimensionState(dim: ScoringDimension): DimensionState {
 @Component({
   selector: 'jae-scoring-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, SkeletonComponent, SelectComponent, DimensionCardComponent, CostConfirmDialogComponent],
+  imports: [ButtonComponent, SkeletonComponent, DimensionCardComponent, CostConfirmDialogComponent],
   templateUrl: './scoring-settings.component.html',
 })
 export class ScoringSettingsComponent implements OnDestroy {
