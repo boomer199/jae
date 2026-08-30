@@ -604,3 +604,33 @@ def test_job_still_returned_by_another_source_stays_active(app: Flask, monkeypat
         refreshed = db.session.query(Job).filter_by(title="Shared Role").one()
         assert refreshed.is_active is True
         assert refreshed.job_source_id == owning_source_id  # ownership doesn't change
+
+
+def test_prune_old_raw_jobs_keeps_recent_deletes_old(app: Flask) -> None:
+    """RawJob retention: rows for import runs older than RAW_JOB_RETENTION_DAYS are purged; recent
+    ones stay. RawJob is write-only staging, so this only trims disk, never live data."""
+    from datetime import UTC, datetime, timedelta
+
+    from jae.core.models import ImportRun, RawJob
+    from jae.scraping import runner
+
+    with app.app_context():
+        now = datetime.now(UTC).replace(tzinfo=None)
+        old_run = ImportRun(status="done", started_at=now - timedelta(days=5))
+        recent_run = ImportRun(status="done", started_at=now - timedelta(hours=1))
+        db.session.add_all([old_run, recent_run])
+        db.session.commit()
+        db.session.add_all(
+            [
+                RawJob(import_run_id=old_run.id, source_key="s", payload={"x": 1}),
+                RawJob(import_run_id=old_run.id, source_key="s", payload={"x": 2}),
+                RawJob(import_run_id=recent_run.id, source_key="s", payload={"x": 3}),
+            ]
+        )
+        db.session.commit()
+
+        deleted = runner._prune_old_raw_jobs()
+
+        assert deleted == 2
+        assert db.session.query(RawJob).filter_by(import_run_id=old_run.id).count() == 0
+        assert db.session.query(RawJob).filter_by(import_run_id=recent_run.id).count() == 1

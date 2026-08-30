@@ -50,8 +50,10 @@ import dataclasses
 import time
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
+
+from sqlalchemy import select
 
 from jae.core.models import ImportRun, ImportRunSource, Job, JobSource, RawJob
 from jae.extensions import db
@@ -206,9 +208,32 @@ def run_global_discovery(*, progress: dict[str, Any] | None = None) -> int:
     run.status = "done"
     run.finished_at = datetime.now(UTC)
     db.session.commit()
+    # Keep the write-only RawJob staging table bounded: prune payloads older than the retention
+    # window each run, so the raw scrape audit trail can't grow the DB without limit.
+    _prune_old_raw_jobs()
     if progress is not None:
         progress.update({"done": total, "total": total, "stage": "done"})
     return run.id
+
+
+# How many days of raw scrape payloads to keep in the RawJob staging table for debugging. RawJob
+# is write-only (nothing reads it after normalization into Job), so anything older is pure disk.
+RAW_JOB_RETENTION_DAYS = 3
+
+
+def _prune_old_raw_jobs() -> int:
+    """Delete staged RawJob rows whose import run started more than RAW_JOB_RETENTION_DAYS ago,
+    keeping the staging table to the last few days for debugging. Returns the number deleted.
+    Uses a naive UTC cutoff so the comparison matches the tz-stripped values SQLite stores."""
+    cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=RAW_JOB_RETENTION_DAYS)
+    old_runs = select(ImportRun.id).where(ImportRun.started_at < cutoff)
+    deleted = (
+        db.session.query(RawJob)
+        .filter(RawJob.import_run_id.in_(old_runs))
+        .delete(synchronize_session=False)
+    )
+    db.session.commit()
+    return int(deleted)
 
 
 def _delist_stale_jobs(succeeded_source_ids: set[int], seen_hashes_this_run: set[str]) -> None:
