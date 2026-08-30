@@ -435,6 +435,53 @@ class FavoriteCompany(db.Model):  # type: ignore[name-defined, misc]
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
 
 
+class Contact(db.Model):  # type: ignore[name-defined, misc]
+    """A user's networking contact (recruiter/referrer/employee/friend). company is a free-text
+    join key (there is no first-class Company table), with optional nullable anchors to a tracked
+    Application or FavoriteCompany. draft_subject/draft_body hold the latest AI outreach draft."""
+
+    __tablename__ = "contact"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    company: Mapped[str] = mapped_column(String(255), default="")
+    title: Mapped[str] = mapped_column(String(255), default="")
+    relationship: Mapped[str] = mapped_column(String(32), default="other")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    linkedin_url: Mapped[str] = mapped_column(String(512), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="to_reach_out")
+    application_id: Mapped[int | None] = mapped_column(
+        ForeignKey("application.id"), index=True, default=None
+    )
+    favorite_company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("favorite_company.id"), index=True, default=None
+    )
+    draft_subject: Mapped[str] = mapped_column(String(255), default="")
+    draft_body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=_utcnow, onupdate=_utcnow)
+
+
+class ContactInteraction(db.Model):  # type: ignore[name-defined, misc]
+    """A logged touchpoint OR a future reminder on a Contact, in one table (the FollowUp shape):
+    due_at is set only for reminders (status pending -> done/dismissed); a null due_at is a logged
+    past interaction. The timeline orders by created_at desc."""
+
+    __tablename__ = "contact_interaction"
+    __table_args__ = (
+        Index("ix_contact_interaction_user_status_due", "user_id", "status", "due_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contact.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(Text, default="")
+    due_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    status: Mapped[str] = mapped_column(String(16), default="done")
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+
 class WatchRule(db.Model):  # type: ignore[name-defined, misc]
     """A user's WORD-1 (title) / WORD-2 (description) keyword watch, scoped to favorites or
     all jobs, fanning out to one or more NotificationChannels via channel_ids.
