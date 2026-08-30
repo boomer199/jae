@@ -16,7 +16,7 @@ from jae.api.schemas.contacts import (
     ContactQuerySchema,
     ContactUpdateSchema,
 )
-from jae.core.models import Contact, ContactInteraction
+from jae.core.models import Application, Contact, ContactInteraction, FavoriteCompany
 from jae.core.security import current_user_id
 from jae.extensions import db
 
@@ -33,6 +33,22 @@ def _owned_or_404[T: _OwnedRow](model: type[T], row_id: int) -> T:
         abort(404, message="Not found.")
     assert row is not None
     return row
+
+
+def _validate_optional_anchors(data: dict[str, Any]) -> None:
+    """A contact's optional application_id/favorite_company_id must reference the caller's own
+    rows (mirrors favorites._validate_job_source): 422 on a missing or foreign reference."""
+    uid = current_user_id()
+    application_id = data.get("application_id")
+    if application_id is not None:
+        application = db.session.get(Application, application_id)
+        if application is None or application.user_id != uid:
+            abort(422, message="Unknown application_id.")
+    favorite_company_id = data.get("favorite_company_id")
+    if favorite_company_id is not None:
+        favorite = db.session.get(FavoriteCompany, favorite_company_id)
+        if favorite is None or favorite.user_id != uid:
+            abort(422, message="Unknown favorite_company_id.")
 
 
 def _detail(contact: Contact) -> dict[str, Any]:
@@ -82,6 +98,7 @@ class Contacts(MethodView):
     @blp.response(201, ContactListItemWithDraftSchema)
     @jwt_required()
     def post(self, data: dict[str, Any]) -> Contact:
+        _validate_optional_anchors(data)
         contact = Contact(user_id=current_user_id(), **data)
         db.session.add(contact)
         db.session.commit()
@@ -102,6 +119,7 @@ class ContactItem(MethodView):
     @jwt_required()
     def patch(self, data: dict[str, Any], contact_id: int) -> Contact:
         contact = _owned_or_404(Contact, contact_id)
+        _validate_optional_anchors(data)
         for key, value in data.items():
             setattr(contact, key, value)
         db.session.commit()
