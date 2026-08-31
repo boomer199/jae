@@ -108,3 +108,38 @@ def test_add_interaction_unknown_contact_404(client: FlaskClient) -> None:
     h = _auth(client)
     resp = client.post("/api/contacts/999999/interactions", headers=h, json={"kind": "note"})
     assert resp.status_code == 404
+
+
+def _reminder(client: FlaskClient, h: dict[str, str], cid: int) -> dict:
+    due = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    return client.post(
+        f"/api/contacts/{cid}/interactions",
+        headers=h,
+        json={"kind": "reminder", "body": "Ping", "due_at": due},
+    ).get_json()
+
+
+def test_patch_reminder_cannot_clear_due_at(client: FlaskClient) -> None:
+    # Clearing a reminder's due_at would leave a pending reminder the due-query can never surface.
+    h = _auth(client)
+    cid = _contact(client, h)
+    created = _reminder(client, h, cid)
+    resp = client.patch(
+        f"/api/contacts/{cid}/interactions/{created['id']}", headers=h, json={"due_at": None}
+    )
+    assert resp.status_code == 422
+    # The bad PATCH did not persist — the reminder keeps its original due date.
+    detail = client.get(f"/api/contacts/{cid}", headers=h).get_json()
+    assert detail["interactions"][0]["due_at"] is not None
+
+
+def test_patch_reminder_can_change_due_at(client: FlaskClient) -> None:
+    h = _auth(client)
+    cid = _contact(client, h)
+    created = _reminder(client, h, cid)
+    new_due = (datetime.now(UTC) + timedelta(days=5)).isoformat()
+    resp = client.patch(
+        f"/api/contacts/{cid}/interactions/{created['id']}", headers=h, json={"due_at": new_due}
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["due_at"] is not None

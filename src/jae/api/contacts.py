@@ -186,6 +186,11 @@ class ContactInteractionItem(MethodView):
         interaction = _owned_interaction_or_404(contact_id, interaction_id)
         for key, value in data.items():
             setattr(interaction, key, value)
+        # A reminder must always keep a due date; clearing it would leave a "pending" reminder
+        # the due-date query (due_at <= now) can never surface — a silently lost nudge.
+        if interaction.kind == "reminder" and interaction.due_at is None:
+            db.session.rollback()
+            abort(422, message="A reminder requires a due_at.")
         db.session.commit()
         return interaction
 
