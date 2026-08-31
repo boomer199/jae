@@ -11,6 +11,9 @@ from flask_smorest import Blueprint, abort
 from jae.api.schemas.contacts import (
     ContactCreateSchema,
     ContactDetailSchema,
+    ContactInteractionCreateSchema,
+    ContactInteractionSchema,
+    ContactInteractionUpdateSchema,
     ContactListItemSchema,
     ContactListItemWithDraftSchema,
     ContactQuerySchema,
@@ -134,4 +137,63 @@ class ContactItem(MethodView):
             synchronize_session=False
         )
         db.session.delete(contact)
+        db.session.commit()
+
+
+def _owned_interaction_or_404(contact_id: int, interaction_id: int) -> ContactInteraction:
+    """The interaction must be the caller's AND belong to the given contact (which is also the
+    caller's — verified by the route first fetching the contact via _owned_or_404)."""
+    row = _owned_or_404(ContactInteraction, interaction_id)
+    if row.contact_id != contact_id:
+        abort(404, message="Not found.")
+    return row
+
+
+@blp.route("/<int:contact_id>/interactions")
+class ContactInteractions(MethodView):
+    @blp.doc(operationId="addContactInteraction")
+    @blp.arguments(ContactInteractionCreateSchema)
+    @blp.response(201, ContactInteractionSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any], contact_id: int) -> ContactInteraction:
+        _owned_or_404(Contact, contact_id)
+        is_reminder = data["kind"] == "reminder"
+        interaction = ContactInteraction(
+            user_id=current_user_id(),
+            contact_id=contact_id,
+            kind=data["kind"],
+            body=data["body"],
+            # A reminder is a future nudge (pending, with a due date); anything else is a logged
+            # touchpoint (done, no due date) even if a due_at was accidentally supplied.
+            due_at=data["due_at"] if is_reminder else None,
+            status="pending" if is_reminder else "done",
+        )
+        db.session.add(interaction)
+        db.session.commit()
+        return interaction
+
+
+@blp.route("/<int:contact_id>/interactions/<int:interaction_id>")
+class ContactInteractionItem(MethodView):
+    @blp.doc(operationId="updateContactInteraction")
+    @blp.arguments(ContactInteractionUpdateSchema)
+    @blp.response(200, ContactInteractionSchema)
+    @jwt_required()
+    def patch(
+        self, data: dict[str, Any], contact_id: int, interaction_id: int
+    ) -> ContactInteraction:
+        _owned_or_404(Contact, contact_id)
+        interaction = _owned_interaction_or_404(contact_id, interaction_id)
+        for key, value in data.items():
+            setattr(interaction, key, value)
+        db.session.commit()
+        return interaction
+
+    @blp.doc(operationId="deleteContactInteraction")
+    @blp.response(204)
+    @jwt_required()
+    def delete(self, contact_id: int, interaction_id: int) -> None:
+        _owned_or_404(Contact, contact_id)
+        interaction = _owned_interaction_or_404(contact_id, interaction_id)
+        db.session.delete(interaction)
         db.session.commit()
