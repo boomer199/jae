@@ -4,6 +4,7 @@ cost-gated outreach draft estimate/run/progress endpoints. All rows are user-sco
 
 from typing import Any, Protocol
 
+from flask import current_app
 from flask.views import MethodView
 from flask_jwt_extended import jwt_required
 from flask_smorest import Blueprint, abort
@@ -18,10 +19,16 @@ from jae.api.schemas.contacts import (
     ContactListItemWithDraftSchema,
     ContactQuerySchema,
     ContactUpdateSchema,
+    OutreachEstimateSchema,
+    OutreachRunProgressSchema,
+    OutreachRunRequestSchema,
+    OutreachRunTokenSchema,
 )
-from jae.core.models import Application, Contact, ContactInteraction, FavoriteCompany
+from jae.core.models import Application, Contact, ContactInteraction, FavoriteCompany, UserSettings
 from jae.core.security import current_user_id
 from jae.extensions import db
+from jae.outreach import background as outreach_background
+from jae.outreach import estimate as outreach_estimate
 
 blp = Blueprint("Contacts", __name__, url_prefix="/api/contacts", description="Networking contacts")
 
@@ -202,3 +209,57 @@ class ContactInteractionItem(MethodView):
         interaction = _owned_interaction_or_404(contact_id, interaction_id)
         db.session.delete(interaction)
         db.session.commit()
+
+
+@blp.route("/<int:contact_id>/outreach/estimate")
+class ContactOutreachEstimate(MethodView):
+    @blp.doc(operationId="getOutreachEstimate")
+    @blp.response(200, OutreachEstimateSchema)
+    @jwt_required()
+    def get(self, contact_id: int) -> dict[str, Any]:
+        _owned_or_404(Contact, contact_id)
+        return outreach_estimate.estimate_outreach(current_user_id())
+
+
+@blp.route("/<int:contact_id>/outreach/run")
+class ContactOutreachRun(MethodView):
+    @blp.doc(operationId="runOutreach")
+    @blp.arguments(OutreachRunRequestSchema)
+    @blp.response(202, OutreachRunTokenSchema)
+    @jwt_required()
+    def post(self, data: dict[str, Any], contact_id: int) -> dict[str, str]:
+        uid = current_user_id()
+        _owned_or_404(Contact, contact_id)
+
+        settings = db.session.query(UserSettings).filter_by(user_id=uid).one_or_none()
+        if settings is None or not settings.anthropic_api_key_encrypted:
+            abort(422, message="Add your Anthropic key in Settings.")
+
+        application_id = data.get("application_id")
+        if application_id is not None:
+            _owned_or_404(Application, application_id)
+
+        try:
+            token = outreach_background.start_run(
+                current_app._get_current_object(),  # type: ignore[attr-defined]
+                uid,
+                contact_id,
+                data["intent"],
+                application_id=application_id,
+            )
+        except outreach_background.AlreadyRunningError as exc:
+            abort(409, message=str(exc))
+        return {"token": token}
+
+
+@blp.route("/outreach/run/<string:token>")
+class ContactOutreachProgress(MethodView):
+    @blp.doc(operationId="getOutreachRunProgress")
+    @blp.response(200, OutreachRunProgressSchema)
+    @jwt_required()
+    def get(self, token: str) -> dict[str, Any]:
+        state = outreach_background.progress(token, user_id=current_user_id())
+        if state is None:
+            abort(404, message="Unknown run token.")
+        assert state is not None
+        return state
