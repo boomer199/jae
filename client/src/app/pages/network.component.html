@@ -1,0 +1,97 @@
+<div class="mx-auto max-w-2xl">
+  <header>
+    <h1 class="text-2xl font-semibold tracking-tight text-ink">Network</h1>
+    <p class="mt-2 text-sm leading-relaxed text-muted">
+      Your professional contacts — recruiters, referrers, and people at companies you're targeting.
+      Log touchpoints, set reminders, and draft outreach in your voice.
+    </p>
+  </header>
+
+  <!-- Add a contact -->
+  <section class="mt-12">
+    <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Add a contact</h2>
+    <div class="mt-4 flex flex-wrap items-end gap-3">
+      <div class="min-w-40 flex-1"><jae-text-field label="Name" [(value)]="newName" /></div>
+      <div class="min-w-40 flex-1"><jae-text-field label="Company" [(value)]="newCompany" /></div>
+      <div class="w-40">
+        <jae-select
+          label="Relationship"
+          [options]="relationshipOptions"
+          [value]="newRelationship()"
+          (valueChange)="onRelationshipChange($event)"
+        />
+      </div>
+      <button jae-button variant="primary" [disabled]="adding() || !newName().trim()" (click)="addContact()">
+        {{ adding() ? 'Adding…' : 'Add contact' }}
+      </button>
+    </div>
+  </section>
+
+  <!-- Your contacts -->
+  <section class="mt-12">
+    <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Your contacts</h2>
+      <div class="flex items-end gap-3">
+        <div class="w-40">
+          <jae-select
+            label="Status"
+            [options]="statusFilterOptions"
+            [value]="statusFilter()"
+            (valueChange)="onStatusFilterChange($event)"
+          />
+        </div>
+        <label class="block w-48 max-w-full">
+          <span class="mb-1.5 block text-xs font-semibold text-muted">Search</span>
+          <input
+            type="text"
+            aria-label="Search contacts"
+            placeholder="Name or company"
+            class="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink
+                   placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent"
+            [value]="query()"
+            (input)="query.set($any($event.target).value)"
+          />
+        </label>
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="mt-4 divide-y divide-line border-y border-line" aria-hidden="true">
+        @for (n of [0, 1, 2, 3]; track n) {
+          <div class="flex items-center gap-3 py-3"><jae-skeleton width="12rem" height="1rem" /></div>
+        }
+      </div>
+    } @else if (loadError()) {
+      <p class="mt-4 text-sm font-semibold text-danger">{{ loadError() }}</p>
+    } @else if (contacts().length === 0) {
+      <jae-empty-state
+        class="mt-4 block"
+        title="No contacts yet"
+        message="Add a recruiter, referrer, or someone at a company you're targeting to start tracking outreach."
+      />
+    } @else {
+      <div class="mt-4 divide-y divide-line border-y border-line">
+        @for (contact of filtered(); track contact.id) {
+          <a
+            [routerLink]="['/contacts', contact.id]"
+            data-testid="contact-row"
+            class="flex items-center justify-between gap-3 py-3 hover:bg-raised"
+          >
+            <span class="min-w-0">
+              <span data-testid="contact-name" class="block truncate text-sm font-medium text-ink">{{ contact.name }}</span>
+              <span class="block truncate text-xs text-muted">
+                {{ contact.company || '—' }}{{ contact.title ? ' · ' + contact.title : '' }}
+              </span>
+            </span>
+            <span class="flex flex-none items-center gap-2">
+              <jae-tag>{{ contact.relationship }}</jae-tag>
+              <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{{ statusText(contact.status) }}</span>
+            </span>
+          </a>
+        } @empty {
+          <p class="py-8 text-center text-sm text-muted">No contacts match your filter.</p>
+        }
+      </div>
+    }
+  </section>
+</div>

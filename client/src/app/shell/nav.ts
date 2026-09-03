@@ -31,6 +31,10 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Network',
+    items: [{ label: 'Network', path: '/network' }],
+  },
+  {
     label: 'Prepare',
     items: [{ label: 'Materials', path: '/materials' }],
   },
