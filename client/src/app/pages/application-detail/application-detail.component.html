@@ -197,6 +197,10 @@
         >
           View full posting →
         </a>
+
+        <button jae-button variant="ghost" class="mt-4" [disabled]="addingContact()" (click)="addContactForThisApplication()">
+          {{ addingContact() ? 'Adding…' : 'Add a contact here' }}
+        </button>
       </section>
 
       <section>

@@ -4,8 +4,11 @@
  * substring filter and a filled star-button to unfavorite per row; empty state when there are none.
  */
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { FavoritesStoreService } from '../favorites-store.service';
 import { FavoritesService } from '../../api/services/favorites.service';
+import { ContactsService } from '../../api/services/contacts.service';
 import { CompanySearchResult } from '../../api/models/company-search-result';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
@@ -26,6 +29,8 @@ const SEARCH_DEBOUNCE_MS = 250;
 export class FavoritesComponent implements OnDestroy {
   protected readonly store = inject(FavoritesStoreService);
   private readonly searchApi = inject(FavoritesService);
+  private readonly contactsApi = inject(ContactsService);
+  private readonly router = inject(Router);
 
   readonly query = signal('');
 
@@ -48,6 +53,9 @@ export class FavoritesComponent implements OnDestroy {
   readonly companySearchResults = signal<CompanySearchResult[]>([]);
   readonly companySearchLoading = signal(false);
   private companySearchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Add-contact shortcut — tracks the company currently in flight (at most one row busy).
+  readonly addingContactFor = signal<string | null>(null);
 
   constructor() {
     this.store.ensureLoaded();
@@ -90,5 +98,17 @@ export class FavoritesComponent implements OnDestroy {
   addFromSearch(result: CompanySearchResult): void {
     if (!result.company) return;
     void this.store.toggle(result.company, result.job_source_id ?? undefined);
+  }
+
+  /** Add-contact shortcut: creates a Contact prefilled with this favorite's company, then
+   * navigates to the new contact's detail page. */
+  async addContactForCompany(company: string): Promise<void> {
+    this.addingContactFor.set(company);
+    try {
+      const created = await firstValueFrom(this.contactsApi.createContact({ body: { name: 'New contact', company } }));
+      await this.router.navigateByUrl(`/contacts/${created.id}`);
+    } finally {
+      this.addingContactFor.set(null);
+    }
   }
 }

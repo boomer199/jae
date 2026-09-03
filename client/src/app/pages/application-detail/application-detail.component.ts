@@ -8,6 +8,7 @@ import { ApplicationsService } from '../../api/services/applications.service';
 import { StagesService } from '../../api/services/stages.service';
 import { TagsService } from '../../api/services/tags.service';
 import { FollowUpsService } from '../../api/services/follow-ups.service';
+import { ContactsService } from '../../api/services/contacts.service';
 import { ApplicationDetail } from '../../api/models/application-detail';
 import { ApplicationTransition } from '../../api/models/application-transition';
 import { PipelineStage } from '../../api/models/pipeline-stage';
@@ -48,6 +49,7 @@ export class ApplicationDetailComponent {
   private readonly stagesApi = inject(StagesService);
   private readonly tagsApi = inject(TagsService);
   private readonly followUpsApi = inject(FollowUpsService);
+  private readonly contactsApi = inject(ContactsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -74,6 +76,9 @@ export class ApplicationDetailComponent {
   readonly untrackConfirming = signal(false);
   readonly untracking = signal(false);
   readonly untrackError = signal<string | null>(null);
+
+  // Add-contact shortcut — creates a Contact prefilled from this application and jumps to it.
+  readonly addingContact = signal(false);
 
   /** Transition history, newest first (the API returns them oldest-first, storage order). */
   readonly historyDesc = computed<ApplicationTransition[]>(() =>
@@ -196,6 +201,24 @@ export class ApplicationDetailComponent {
     } catch {
       this.untrackError.set("Couldn't untrack this application — please try again.");
       this.untracking.set(false);
+    }
+  }
+
+  /** Add-contact shortcut: creates a Contact prefilled with this application's company and links
+   * it back via `application_id`, then navigates to the new contact's detail page. */
+  async addContactForThisApplication(): Promise<void> {
+    const app = this.application();
+    if (!app?.id) return;
+    this.addingContact.set(true);
+    try {
+      const created = await firstValueFrom(
+        this.contactsApi.createContact({
+          body: { name: 'New contact', company: app.job?.company ?? '', application_id: app.id },
+        }),
+      );
+      await this.router.navigateByUrl(`/contacts/${created.id}`);
+    } finally {
+      this.addingContact.set(false);
     }
   }
 

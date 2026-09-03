@@ -120,7 +120,15 @@
               [company]="favorite.company"
               (toggled)="remove(favorite.company)"
             ></button>
-            <span data-testid="favorite-name" class="text-sm text-ink">{{ favorite.company }}</span>
+            <span data-testid="favorite-name" class="flex-1 text-sm text-ink">{{ favorite.company }}</span>
+            <button
+              jae-button
+              variant="ghost"
+              [disabled]="addingContactFor() === favorite.company"
+              (click)="addContactForCompany(favorite.company)"
+            >
+              {{ addingContactFor() === favorite.company ? 'Adding…' : 'Add contact' }}
+            </button>
           </div>
         } @empty {
           <p class="py-8 text-center text-sm text-muted">No companies match “{{ query() }}”.</p>
