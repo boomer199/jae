@@ -31,6 +31,7 @@ import { AccountSectionComponent } from './pages/settings/sections/account.compo
 import { InboxComponent } from './pages/inbox.component';
 import { FavoritesComponent } from './pages/favorites/favorites.component';
 import { NetworkComponent } from './pages/network.component';
+import { ContactDetailComponent } from './pages/contact-detail.component';
 import { JobDetailComponent } from './pages/job-detail/job-detail.component';
 import { PipelineComponent } from './pages/pipeline/pipeline.component';
 import { ApplicationDetailComponent } from './pages/application-detail/application-detail.component';
@@ -62,6 +63,7 @@ export const routes: Routes = [
       { path: 'inbox', component: InboxComponent },
       { path: 'favorites', component: FavoritesComponent },
       { path: 'network', component: NetworkComponent },
+      { path: 'contacts/:id', component: ContactDetailComponent },
       { path: 'jobs/:id', component: JobDetailComponent },
       { path: 'pipeline', component: PipelineComponent },
       { path: 'applications/:id', component: ApplicationDetailComponent },

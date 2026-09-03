@@ -1,0 +1,140 @@
+<a routerLink="/network" class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">
+  <span aria-hidden="true">←</span> Back to network
+</a>
+
+@if (loading()) {
+  <div class="mt-8 flex flex-col gap-3">
+    <jae-skeleton height="2rem" width="50%" />
+    <jae-skeleton height="8rem" />
+  </div>
+} @else if (notFound()) {
+  <jae-empty-state class="mt-8 block" title="Contact not found" message="This contact doesn't exist, or it doesn't belong to your account." />
+} @else if (contact(); as c) {
+  <header class="mt-6 flex flex-col gap-6 border-b border-line pb-8 sm:flex-row sm:items-start sm:justify-between">
+    <div class="min-w-0">
+      <p class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Contact</p>
+      <h1 class="mt-1.5 text-3xl font-semibold tracking-tight text-ink">{{ c.name }}</h1>
+      <p class="mt-1 text-sm text-muted">
+        {{ c.company || '—' }}{{ c.title ? ' · ' + c.title : '' }} · <jae-tag>{{ c.relationship }}</jae-tag>
+      </p>
+      @if (c.email) { <p class="mt-1 text-sm text-muted">{{ c.email }}</p> }
+      @if (c.linkedin_url) { <a [href]="c.linkedin_url" target="_blank" rel="noopener" class="mt-1 inline-block text-sm text-accent-text hover:underline">LinkedIn →</a> }
+    </div>
+    <div class="flex flex-none flex-col gap-2 sm:items-end">
+      <span class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Status</span>
+      <select
+        aria-label="Contact status"
+        class="cursor-pointer rounded-control bg-accent px-3 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+        (change)="onStatusChange($any($event.target).value)"
+      >
+        @for (s of statuses; track s) {
+          <option [value]="s" [selected]="s === c.status">{{ labelOf(s) }}</option>
+        }
+      </select>
+    </div>
+  </header>
+
+  <div class="mt-10 grid gap-x-12 gap-y-12 lg:grid-cols-12">
+    <div class="flex flex-col gap-14 lg:col-span-8">
+      <!-- Outreach draft -->
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Outreach draft</h2>
+        <div class="mt-5">
+          <jae-contact-outreach-panel [contactId]="contactId" (drafted)="reload()" />
+        </div>
+        @if (draftSubject() || draftBody()) {
+          <div class="mt-5 flex flex-col gap-3">
+            <label class="block">
+              <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Subject</span>
+              <input
+                aria-label="Draft subject"
+                class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink focus:outline-2 focus:outline-accent"
+                [value]="draftSubject()"
+                (input)="draftSubject.set($any($event.target).value)"
+              />
+            </label>
+            <jae-text-area label="Body" [rows]="8" [(value)]="draftBody" />
+            <button jae-button variant="ghost" class="self-start" (click)="copyDraft()">
+              {{ copied() ? 'Copied' : 'Copy' }}
+            </button>
+          </div>
+        }
+      </section>
+
+      <!-- Log a touchpoint -->
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Log a touchpoint</h2>
+        <div class="mt-5 flex flex-wrap items-end gap-3">
+          <label class="block">
+            <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Kind</span>
+            <select
+              aria-label="Touchpoint kind"
+              class="rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink focus:outline-2 focus:outline-accent"
+              (change)="onLogKind($any($event.target).value)"
+            >
+              @for (k of logKinds; track k) {
+                <option [value]="k" [selected]="k === newLogKind()">{{ labelOf(k) }}</option>
+              }
+            </select>
+          </label>
+          <div class="flex-1 min-w-56"><jae-text-area label="Note" [rows]="2" [(value)]="newLogBody" /></div>
+          <button jae-button variant="ghost" [disabled]="loggingBusy()" (click)="logTouchpoint()">
+            {{ loggingBusy() ? 'Logging…' : 'Log' }}
+          </button>
+        </div>
+      </section>
+
+      <!-- Add a reminder -->
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Add a reminder</h2>
+        <div class="mt-5 flex flex-wrap items-end gap-3">
+          <div class="flex-1 min-w-56"><jae-text-area label="What to do" [rows]="2" [(value)]="newReminderBody" /></div>
+          <label class="block">
+            <span class="mb-1.5 block font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Due</span>
+            <input
+              aria-label="Reminder due date"
+              type="date"
+              class="rounded-control border border-line bg-bg px-3 py-2 text-sm text-ink tabular-nums focus:outline-2 focus:outline-accent"
+              [value]="newReminderDue()"
+              (input)="newReminderDue.set($any($event.target).value)"
+            />
+          </label>
+          <button jae-button variant="ghost" [disabled]="reminderBusy() || !newReminderDue()" (click)="addReminder()">
+            {{ reminderBusy() ? 'Adding…' : 'Add reminder' }}
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Timeline -->
+    <aside class="flex flex-col gap-12 lg:col-span-4">
+      <section>
+        <h2 class="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted">Timeline</h2>
+        <div class="mt-4 divide-y divide-line" aria-label="Interaction timeline">
+          @for (i of interactions(); track i.id) {
+            <div class="py-3 first:pt-0">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-medium text-ink">{{ labelOf(i.kind) }}</span>
+                @if (i.kind === 'reminder') {
+                  <span class="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{{ i.status }}</span>
+                }
+              </div>
+              @if (i.body) { <p class="mt-1 whitespace-pre-wrap text-sm text-ink">{{ i.body }}</p> }
+              <p class="mt-1 font-mono text-[11px] text-muted tabular-nums">
+                @if (i.kind === 'reminder' && i.due_at) { Due {{ formatDate(i.due_at) }} · } {{ formatDate(i.created_at) }}
+              </p>
+              <div class="mt-2 flex items-center gap-2">
+                @if (i.kind === 'reminder' && i.status === 'pending') {
+                  <button jae-button variant="ghost" (click)="markReminderDone(i)">Mark done</button>
+                }
+                <button jae-button variant="ghost" (click)="deleteInteraction(i)">Delete</button>
+              </div>
+            </div>
+          } @empty {
+            <p class="py-4 text-sm text-muted">No touchpoints or reminders yet.</p>
+          }
+        </div>
+      </section>
+    </aside>
+  </div>
+}
