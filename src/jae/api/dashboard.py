@@ -1,7 +1,8 @@
 """Dashboard API blueprint -- the single-request "morning briefing" aggregate backing
-GET /api/dashboard: counts, per-stage pipeline stats, top matches, due follow-ups, and the
-reused spend-status budget summary. new_jobs/top_matches read the shared catalog LEFT JOINed
-to this user's job_user_state overlay (missing overlay row = "new"/null scores)."""
+GET /api/dashboard: counts, per-stage pipeline stats, top matches, due follow-ups, due contact
+reminders, and the reused spend-status budget summary. new_jobs/top_matches read the shared
+catalog LEFT JOINed to this user's job_user_state overlay (missing overlay row = "new"/null
+scores)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +17,8 @@ from jae.api.schemas.dashboard import DashboardSchema
 from jae.api.spend import spend_status_payload
 from jae.core.models import (
     Application,
+    Contact,
+    ContactInteraction,
     FavoriteCompany,
     FollowUp,
     Job,
@@ -125,6 +128,29 @@ def _due_follow_up_rows(user_id: int) -> list[tuple[FollowUp, Job]]:
     return due
 
 
+def _due_contact_reminder_rows(user_id: int) -> list[tuple[ContactInteraction, Contact]]:
+    """Pending contact reminders joined to their contact, filtered to due-now and sorted by
+    due_at in Python (SQLite strips tzinfo -- mirrors _due_follow_up_rows)."""
+    rows = (
+        db.session.query(ContactInteraction, Contact)
+        .join(Contact, ContactInteraction.contact_id == Contact.id)
+        .filter(
+            ContactInteraction.user_id == user_id,
+            ContactInteraction.kind == "reminder",
+            ContactInteraction.status == "pending",
+        )
+        .all()
+    )
+    now = datetime.now(UTC)
+    due = [
+        (interaction, contact)
+        for interaction, contact in rows
+        if interaction.due_at is not None and _aware(interaction.due_at) <= now
+    ]
+    due.sort(key=lambda pair: _aware(pair[0].due_at))
+    return due
+
+
 def _stale_applications(user_id: int) -> list[dict[str, Any]]:
     """Open-stage applications sitting untouched for >= _STALE_STAGE_DAYS, most-stale first (top 5)
     — the 'needs attention' nudge. 'Untouched' = days since the app entered its current stage (the
@@ -171,6 +197,7 @@ class Dashboard(MethodView):
     def get(self) -> dict[str, Any]:
         uid = current_user_id()
         due_rows = _due_follow_up_rows(uid)
+        reminder_rows = _due_contact_reminder_rows(uid)
         new_jobs = (
             db.session.query(Job)
             .outerjoin(
@@ -196,6 +223,7 @@ class Dashboard(MethodView):
                 "followups_due": len(due_rows),
                 "emails_unread": unread_email_count(uid),
                 "favorites": favorites,
+                "reminders_due": len(reminder_rows),
             },
             "pipeline": _pipeline_stats(uid),
             "top_matches": _top_matches(uid),
@@ -210,6 +238,17 @@ class Dashboard(MethodView):
                     "kind": follow_up.kind,
                 }
                 for follow_up, job in due_rows[:6]
+            ],
+            "reminders_due": [
+                {
+                    "interaction_id": interaction.id,
+                    "contact_id": contact.id,
+                    "name": contact.name,
+                    "company": contact.company,
+                    "due_at": interaction.due_at,
+                    "body": interaction.body,
+                }
+                for interaction, contact in reminder_rows[:6]
             ],
             "budget": spend_status_payload(uid),
         }

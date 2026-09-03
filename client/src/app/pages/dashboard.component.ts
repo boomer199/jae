@@ -1,6 +1,7 @@
 /**
  * Dashboard page — post-login "morning briefing": counts, top job matches, follow-ups due,
- * pipeline health, and background-spend budget, fetched from GET /api/dashboard on load.
+ * contact reminders due, pipeline health, and background-spend budget, fetched from
+ * GET /api/dashboard on load.
  */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -42,6 +43,7 @@ export class DashboardComponent {
   readonly topMatches = computed(() => this.data()?.top_matches ?? []);
   readonly staleApplications = computed(() => this.data()?.stale_applications ?? []);
   readonly followupsDue = computed(() => this.data()?.followups_due ?? []);
+  readonly remindersDue = computed(() => this.data()?.reminders_due ?? []);
   readonly pipeline = computed(() => this.data()?.pipeline ?? []);
   readonly budget = computed(() => this.data()?.budget ?? null);
 
@@ -56,6 +58,7 @@ export class DashboardComponent {
     () =>
       this.staleApplications().length > 0 ||
       this.followupsDue().length > 0 ||
+      this.remindersDue().length > 0 ||
       (this.counts()?.emails_unread ?? 0) > 0,
   );
 

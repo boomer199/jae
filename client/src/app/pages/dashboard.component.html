@@ -3,8 +3,8 @@
 } @else if (loading()) {
   <div class="max-w-5xl">
     <jae-skeleton height="2rem" width="14rem" />
-    <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      @for (i of [0, 1, 2, 3]; track i) {
+    <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
+      @for (i of [0, 1, 2, 3, 4]; track i) {
         <jae-skeleton height="4.5rem" />
       }
     </div>
@@ -19,7 +19,7 @@
     </header>
 
     <!-- Quick actions -->
-    <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
       <a
         routerLink="/inbox"
         class="rounded-card bg-surface p-4 transition-colors hover:bg-raised"
@@ -33,6 +33,13 @@
       >
         <div class="font-mono text-2xl tabular-nums text-ink">{{ counts()?.followups_due ?? 0 }}</div>
         <div class="mt-0.5 text-xs text-muted">Follow-ups due →</div>
+      </a>
+      <a
+        routerLink="/network"
+        class="rounded-card bg-surface p-4 transition-colors hover:bg-raised"
+      >
+        <div class="font-mono text-2xl tabular-nums text-ink">{{ counts()?.reminders_due ?? 0 }}</div>
+        <div class="mt-0.5 text-xs text-muted">Reminders due →</div>
       </a>
       <a
         routerLink="/emails"
@@ -58,7 +65,7 @@
       @if (!needsAttention()) {
         <p class="mt-3 text-sm text-muted">You're all caught up — nothing needs a nudge.</p>
       } @else {
-        <div class="mt-3 grid gap-8 md:grid-cols-2">
+        <div class="mt-3 grid gap-8 md:grid-cols-3">
           <div>
             <h3 class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">
               Stalled applications
@@ -105,6 +112,33 @@
                         </span>
                       </span>
                       <span class="font-mono text-xs tabular-nums text-muted">{{ formatDue(f.due_at) }}</span>
+                    </a>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="mt-2 text-sm text-muted">Nothing due.</p>
+            }
+          </div>
+          <div>
+            <h3 class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted">
+              Reminders due
+            </h3>
+            @if (remindersDue().length) {
+              <ul class="mt-2 divide-y divide-line border-t border-line">
+                @for (r of remindersDue(); track r.interaction_id) {
+                  <li>
+                    <a
+                      routerLink="/contacts/{{ r.contact_id }}"
+                      class="flex items-center justify-between gap-3 py-2.5 hover:bg-raised"
+                    >
+                      <span class="min-w-0">
+                        <span class="block truncate text-sm font-medium text-ink">{{ r.name }}</span>
+                        <span class="block truncate text-xs text-muted">
+                          {{ r.company || '—' }}{{ r.body ? ' · ' + r.body : '' }}
+                        </span>
+                      </span>
+                      <span class="font-mono text-xs tabular-nums text-muted">{{ formatDue(r.due_at) }}</span>
                     </a>
                   </li>
                 }

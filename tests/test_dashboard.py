@@ -338,15 +338,43 @@ def test_dashboard_applications_are_isolated_but_shared_catalog_is_visible_to_bo
         "followups_due": 0,
         "emails_unread": 0,
         "favorites": 0,
+        "reminders_due": 0,
     }
     assert len(body2["top_matches"]) == 6
     assert all(
         m["ai_score"] is None and m["deterministic_score"] is None for m in body2["top_matches"]
     )
     assert body2["followups_due"] == []
+    assert body2["reminders_due"] == []
     assert all(p["count"] == 0 for p in body2["pipeline"])
     assert body2["budget"]["month_to_date_usd"] == 0
 
     # User 1's own dashboard is unaffected by user 2 registering and viewing the same catalog.
     body1 = client.get("/api/dashboard", headers=ctx["headers"]).get_json()
     assert body1["counts"]["new_jobs"] == 8
+
+
+def test_dashboard_counts_due_contact_reminders(client: FlaskClient, app: Any) -> None:
+    h = _auth(client, "reminders@example.com")
+    cid = client.post("/api/contacts", headers=h, json={"name": "Dana"}).get_json()["id"]
+
+    overdue = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    future = (datetime.now(UTC) + timedelta(days=30)).isoformat()
+    client.post(
+        f"/api/contacts/{cid}/interactions",
+        headers=h,
+        json={"kind": "reminder", "body": "Ping Dana", "due_at": overdue},
+    )
+    client.post(
+        f"/api/contacts/{cid}/interactions",
+        headers=h,
+        json={"kind": "reminder", "body": "Later", "due_at": future},
+    )
+    # A logged note is never a due reminder.
+    client.post(f"/api/contacts/{cid}/interactions", headers=h, json={"kind": "note", "body": "hi"})
+
+    data = client.get("/api/dashboard", headers=h).get_json()
+    assert data["counts"]["reminders_due"] == 1
+    assert [r["contact_id"] for r in data["reminders_due"]] == [cid]
+    assert data["reminders_due"][0]["name"] == "Dana"
+    assert data["reminders_due"][0]["body"] == "Ping Dana"

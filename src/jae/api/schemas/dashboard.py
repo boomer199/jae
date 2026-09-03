@@ -1,5 +1,6 @@
 """Marshmallow schemas for GET /api/dashboard: the aggregate morning-briefing payload -- counts,
-pipeline stage stats, top matches, due follow-ups, and the reused spend-status budget summary."""
+pipeline stage stats, top matches, due follow-ups, due contact reminders, and the reused
+spend-status budget summary."""
 
 from marshmallow import Schema, fields
 
@@ -12,6 +13,7 @@ class DashboardCountsSchema(Schema):
     followups_due = fields.Integer()
     emails_unread = fields.Integer()
     favorites = fields.Integer()
+    reminders_due = fields.Integer()
 
 
 class PipelineStageStatSchema(Schema):
@@ -39,6 +41,15 @@ class FollowUpDueSchema(Schema):
     title = fields.String()
     due_at = UTCDateTime()
     kind = fields.String()
+
+
+class ContactReminderDueSchema(Schema):
+    interaction_id = fields.Integer()
+    contact_id = fields.Integer()
+    name = fields.String()
+    company = fields.String()
+    due_at = UTCDateTime()
+    body = fields.String()
 
 
 class DashboardBudgetSchema(Schema):
@@ -69,4 +80,5 @@ class DashboardSchema(Schema):
     top_matches = fields.List(fields.Nested(TopMatchSchema))
     stale_applications = fields.List(fields.Nested(StaleApplicationSchema))
     followups_due = fields.List(fields.Nested(FollowUpDueSchema))
+    reminders_due = fields.List(fields.Nested(ContactReminderDueSchema))
     budget = fields.Nested(DashboardBudgetSchema)
