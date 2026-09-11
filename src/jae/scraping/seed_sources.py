@@ -145,7 +145,14 @@ def _workday_catalog() -> list[tuple[str, str, dict[str, Any]]]:
         (
             t["key"],
             "workday",
-            {"tenant": t["tenant"], "dc": t["dc"], "site": t["site"], "name": t["name"]},
+            {
+                "tenant": t["tenant"],
+                "dc": t["dc"],
+                "site": t["site"],
+                "name": t["name"],
+                # Pass through an optional per-tenant Workday facet filter (e.g. scope P&G to US).
+                **({"applied_facets": t["applied_facets"]} if t.get("applied_facets") else {}),
+            },
         )
         for t in tenants
     ]

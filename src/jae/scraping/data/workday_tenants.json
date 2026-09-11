@@ -102,7 +102,8 @@
     "name": "Procter & Gamble",
     "tenant": "pg",
     "dc": "wd5",
-    "site": "1000"
+    "site": "1000",
+    "applied_facets": { "locationCountry": ["bc33aa3152ec42d4995f4791a106ed09"] }
   },
   {
     "key": "jnj",

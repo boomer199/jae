@@ -41,13 +41,17 @@ class WorkdayAdapter(SourceAdapter):
             return out
 
         list_url, job_prefix = _urls(tenant, dc, site, cfg.get("host", "myworkdayjobs"))
+        # Optional per-source Workday facet filter (e.g. {"locationCountry": ["<uuid>"]}) so a large
+        # multinational tenant can be scoped -- e.g. P&G to US roles, which Workday otherwise buries
+        # under its international postings. Absent/empty = no filter (default, unchanged behaviour).
+        applied_facets = cfg.get("applied_facets") or {}
         try:
             offset = 0
             for _ in range(MAX_PAGES):
                 if len(out) >= opts.max_items:
                     break
                 body = {
-                    "appliedFacets": {},
+                    "appliedFacets": applied_facets,
                     "limit": PAGE_SIZE,
                     "offset": offset,
                     "searchText": SEARCH_TEXT,
@@ -104,7 +108,12 @@ class WorkdayAdapter(SourceAdapter):
         try:
             payload = post_json(
                 list_url,
-                json_body={"appliedFacets": {}, "limit": 1, "offset": 0, "searchText": SEARCH_TEXT},
+                json_body={
+                    "appliedFacets": cfg.get("applied_facets") or {},
+                    "limit": 1,
+                    "offset": 0,
+                    "searchText": SEARCH_TEXT,
+                },
                 headers={"Content-Type": "application/json", "Accept": "application/json"},
                 timeout=5.0,
             )
