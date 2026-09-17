@@ -114,10 +114,12 @@ class HnAdapter(SourceAdapter):
         lines = [ln.strip() for ln in description.split("\n") if ln.strip()]
         first_line = lines[0] if lines else description[:200]
         company, title, location = _parse_first_line(first_line)
-        if not company:
-            company = first_line[:120]
-        if not title:
-            title = "Unknown Role"
+        # "Who is hiring" job posts follow "Company | Role | Location | ..."; a first line without
+        # that pipe structure is not a job (tool ads, "seeking work" posts, meta replies) -- skip it
+        # rather than emit a title-less "Unknown Role" row whose company is the raw comment text,
+        # which pollutes the catalog and company search.
+        if not company or not title:
+            return None
         comp_match = _COMP_RE.search(description)
         created_at = hit.get("created_at") or ""
         return RawJobData(

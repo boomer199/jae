@@ -72,6 +72,31 @@ def test_hn_returns_empty_on_none(monkeypatch: Any) -> None:
     assert HnAdapter().fetch(_Src("hn", {}, "hn"), FetchOptions()) == []
 
 
+def test_hn_skips_non_job_comments() -> None:
+    """A comment without the 'Company | Role | ...' structure (a tool ad, a 'seeking work' post) is
+    skipped -- not emitted as a title-less 'Unknown Role' row whose company is the raw comment."""
+    adapter = HnAdapter()
+    ad = {
+        "objectID": "48755610",
+        "comment_text": "Hi all, I built a new searcher: https://hacker-job.com. It extracts "
+        "information such as salary and visa requirements to facilitate better filtering. "
+        "Welcome to try it out",
+        "created_at": "2026-07-18T18:11:16Z",
+    }
+    assert adapter._parse_comment(ad) is None
+
+    real = {
+        "objectID": "1",
+        "comment_text": "Acme Corp | Backend Engineer | Remote (US) | $150k-$200k\n"
+        "We are hiring engineers to build delightful things. Apply via our site today.",
+        "created_at": "2026-07-18T00:00:00Z",
+    }
+    parsed = adapter._parse_comment(real)
+    assert parsed is not None
+    assert parsed.company == "Acme Corp"
+    assert parsed.title == "Backend Engineer"
+
+
 def test_simplify_parses_fixture(monkeypatch: Any) -> None:
     payload = json.loads((FIX / "simplify_listings.json").read_text())
     monkeypatch.setattr("jae.scraping.adapters.simplify.get_json", lambda *a, **k: payload)
