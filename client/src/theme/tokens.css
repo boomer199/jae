@@ -38,6 +38,8 @@
   --font-serif: 'Geist', system-ui, sans-serif;
   --font-sans: 'Geist', system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
-  --radius-card: 8px;
-  --radius-control: 6px;
+  /* "Sharpened": corners pulled in from 8px/6px toward flat, technical rectangles — the whole
+     app reads crisper. Cascades through every rounded-card / rounded-control utility at once. */
+  --radius-card: 2px;
+  --radius-control: 0px;
 }
